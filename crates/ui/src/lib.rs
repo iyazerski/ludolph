@@ -168,11 +168,13 @@ pub fn run(opts: Opts) -> Result<()> {
     let quick = App::new(spec(SIZE, MIN_SIZE))
         .windowless()
         .color_scheme(ColorScheme::Dark)
+        .unfocused_fps(30.0)
         // Keeps it out of screenshots and screen sharing, so it can stay open during a call.
         .exclude_from_capture(true);
     let main = App::new(spec(MAIN_SIZE, MAIN_MIN_SIZE))
         .windowless()
-        .color_scheme(ColorScheme::Dark);
+        .color_scheme(ColorScheme::Dark)
+        .unfocused_fps(30.0);
     let (quick_handle, main_handle) = (quick.handle(), main.handle());
     // Ludolph has only a dark look; setting it app-wide also themes native surfaces, menus,
     // dialogs, and Windows/Linux chrome under a light system.
