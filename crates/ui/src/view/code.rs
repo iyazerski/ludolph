@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use pulldown_cmark::Options;
 use rune::color::hex;
 use rune::{Color, Direction, El, TextStyle, Tx, col, icon, row, text};
-use rune_kit::markdown::{MarkdownStyle, Syntax};
+use rune_kit::markdown::{MarkdownStyle, Syntax, TableShrink};
 use rune_kit::syntax::{self, SyntaxTheme};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Markdown};
 
@@ -39,7 +39,8 @@ pub fn markdown_style(k: &Kit) -> MarkdownStyle {
     let style = MarkdownStyle::from_kit(k)
         .inline_code_bg(Color::TRANSPARENT)
         .inline_code_text(super::theme::inline_code(k))
-        .inline_code_pad(1.0);
+        .inline_code_pad(1.0)
+        .table_shrink(TableShrink::WidestFirst);
     COLORS
         .iter()
         .fold(style, |style, &(kind, c)| style.syntax(kind, c))
