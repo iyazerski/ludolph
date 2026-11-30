@@ -303,17 +303,17 @@ jobs:
 
           Ludolph needs [pi](https://pi.dev).
 
-          - **Mac (macOS 13+, Apple silicon):** [Ludolph.dmg](https://github.com/$GH_REPO/releases/download/v$VERSION/Ludolph.dmg), install in Terminal (skips the first-time warning): `curl -fsSL https://raw.githubusercontent.com/$GH_REPO/main/install.sh | sh`, or Homebrew: `brew install --cask iyazerski/tap/ludolph`
+          - **Mac (macOS 13+, Apple silicon):** [Ludolph.dmg](https://github.com/$GH_REPO/releases/download/v$VERSION/Ludolph.dmg), install in Terminal (skips the first-time warning): \`curl -fsSL https://raw.githubusercontent.com/$GH_REPO/main/install.sh | sh\`, or Homebrew: \`brew install --cask iyazerski/tap/ludolph\`
           - **Windows (with WSL):** [Ludolph-Setup.exe](https://github.com/$GH_REPO/releases/download/v$VERSION/Ludolph-Setup.exe) (guides WSL and pi setup; future updates install from Ludolph and keep the WSL engine in sync)
-          - **Linux (x86_64 & ARM64):** `curl -fsSL https://raw.githubusercontent.com/$GH_REPO/main/install.sh | sh` (installs `ludolph` to `~/.local/bin`)
+          - **Linux (x86_64 & ARM64):** \`curl -fsSL https://raw.githubusercontent.com/$GH_REPO/main/install.sh | sh\` (installs \`ludolph\` to \`~/.local/bin\`)
 
-          > The Mac and Windows apps aren't notarized by Apple or signed by Microsoft yet. On Mac (`.dmg` or Homebrew), open Ludolph once, then go to **System Settings → Privacy & Security → Open Anyway**. On Windows, click **More info → Run anyway**.
+          > The Mac and Windows apps aren't notarized by Apple or signed by Microsoft yet. On Mac (\`.dmg\` or Homebrew), open Ludolph once, then go to **System Settings → Privacy & Security → Open Anyway**. On Windows, click **More info → Run anyway**.
           >
-          > Check a download: `gh attestation verify Ludolph.dmg --repo $GH_REPO` ([more ways](https://github.com/$GH_REPO/blob/main/SECURITY.md#check-a-download)).
+          > Check a download: \`gh attestation verify Ludolph.dmg --repo $GH_REPO\` ([more ways](https://github.com/$GH_REPO/blob/main/SECURITY.md#check-a-download)).
 
           EOF
             if [ -n "$changes" ]; then
-              printf '## What'''s new\n\n%s\n\n**Full changelog:** https://github.com/%s/compare/%s...v%s\n' \
+              printf "## What's new\n\n%s\n\n**Full changelog:** https://github.com/%s/compare/%s...v%s\n" \
                 "$changes" "$GH_REPO" "$prev_tag" "$VERSION"
             else
               printf 'Build from %s.\n' "${GITHUB_SHA::7}"
