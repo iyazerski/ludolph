@@ -1150,8 +1150,11 @@ impl Engine {
         pi_setup::ask(&config.pi, &config.extensions, config.grace, request).await
     }
 
-    pub fn sign_in(&self) -> &SignIn {
-        &self.0.sign_in
+    pub fn sign_in(&self, target: sign_in::Target) -> &SignIn {
+        match target {
+            sign_in::Target::Accounts => &self.0.sign_in,
+            sign_in::Target::Mcp => &self.0.mcp_sign_in,
+        }
     }
 
     pub fn start_sign_in(&self, provider: &str, api_key: bool) -> Result<sign_in::State> {
@@ -1179,10 +1182,6 @@ impl Engine {
         self.pi_setup(json!({"topic": "setMcpEnabled", "server": server, "enabled": enabled}))
             .await?;
         self.mcp_servers().await
-    }
-
-    pub fn mcp_sign_in(&self) -> &SignIn {
-        &self.0.mcp_sign_in
     }
 
     pub fn start_mcp_sign_in(&self, server: &str, reauth: bool) -> Result<sign_in::State> {

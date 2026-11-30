@@ -142,6 +142,9 @@ pub struct State {
     next_attached: u64,
     /// Page generation: discard replies for pages the user has left.
     nav: u64,
+    /// Monotonic request IDs across settings opens so late replies never match a newer flow.
+    sign_in_starts: u64,
+    mcp_ops: u64,
     /// What the diff view reads and changes once its page is gone.
     scratch_diff: DiffState,
     list_feed: Option<Subscription>,
@@ -252,6 +255,8 @@ impl State {
             drafts: HashMap::new(),
             next_attached: 0,
             nav: 0,
+            sign_in_starts: 0,
+            mcp_ops: 0,
             scratch_diff: DiffState::default(),
             list_feed: None,
             models_feed: None,

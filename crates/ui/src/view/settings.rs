@@ -247,8 +247,8 @@ fn add_account(
     layer: &mut Vec<El>,
 ) -> Vec<El> {
     let accounts = &page.accounts;
-    let state = &accounts.sign_in;
-    let running = state.provider.is_some() && state.result.is_none();
+    let state = &accounts.sign_in.state;
+    let running = accounts.sign_in.is_running();
     let options: Vec<ComboboxOption> = list
         .iter()
         .filter(|a| a.source.is_none())
@@ -322,8 +322,8 @@ fn line(k: &Kit, says: String, color: Color) -> El {
 }
 
 fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
-    let accounts = &page.accounts;
-    let state = &accounts.sign_in;
+    let flow = &page.accounts.sign_in;
+    let state = &flow.state;
     let cancel = || {
         Button::new("Cancel")
             .variant(ButtonVariant::Outline)
@@ -342,7 +342,7 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
         })
         .collect();
     // pi's browser callback usually wins over a pasted code.
-    let pasted = |p: &&SignInPrompt| p.kind != PromptKind::ManualCode || accounts.paste;
+    let pasted = |p: &&SignInPrompt| p.kind != PromptKind::ManualCode || flow.paste;
     if let Some(prompt) = state.prompt.as_ref().filter(pasted) {
         let label = prompt.message.trim_end().trim_end_matches(':');
         if prompt.kind == PromptKind::Select {
@@ -357,7 +357,7 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
             rows.push(status_row(el().grow(1.0), cancel()));
             return rows;
         }
-        let mut field = TextInput::new(&accounts.answer)
+        let mut field = TextInput::new(&flow.answer)
             .label(label)
             .placeholder(prompt.placeholder.as_deref().unwrap_or(""))
             .width(Some(CONTROL))
@@ -366,6 +366,7 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
                     .settings_page_mut()
                     .expect("the field is on the settings page")
                     .accounts
+                    .sign_in
                     .answer
             })
             .on_submit(|s: &mut State, _| s.answer_sign_in(None));
@@ -509,7 +510,7 @@ fn mcp(page: &SettingsPage, k: &Kit) -> El {
                     row().pl(4.0).child(
                         Button::new("Try again")
                             .variant(ButtonVariant::Outline)
-                            .disabled(state.refreshing)
+                            .disabled(state.op.is_busy() || state.sign_in.is_running())
                             .on_press(State::load_mcp_servers)
                             .build(k),
                     ),
@@ -545,7 +546,7 @@ fn mcp(page: &SettingsPage, k: &Kit) -> El {
                     row().pl(4.0).child(
                         Button::new("Refresh")
                             .variant(ButtonVariant::Outline)
-                            .disabled(state.refreshing)
+                            .disabled(state.op.is_busy() || state.sign_in.is_running())
                             .on_press(State::load_mcp_servers)
                             .build(k),
                     ),
@@ -555,13 +556,13 @@ fn mcp(page: &SettingsPage, k: &Kit) -> El {
     }
 
     let enabled = list.servers.iter().filter(|s| s.enabled).count();
-    let header_action = if state.refreshing {
+    let header_action = if state.op.is_loading() {
         busy(14.0, k)
     } else {
         Button::new("Refresh")
             .variant(ButtonVariant::Ghost)
             .control_size(ControlSize::Regular)
-            .disabled(state.saving.is_some() || state.signing_out.is_some())
+            .disabled(state.op.is_busy() || state.sign_in.is_running())
             .on_press(State::load_mcp_servers)
             .build(k)
     };
@@ -583,7 +584,8 @@ fn mcp(page: &SettingsPage, k: &Kit) -> El {
     let mut rows = Vec::with_capacity(list.servers.len());
     for server in &list.servers {
         rows.push(mcp_row(page, server, k));
-        let active_for_server = state.sign_in.provider.as_deref() == Some(server.name.as_str());
+        let active_for_server =
+            state.sign_in.state.provider.as_deref() == Some(server.name.as_str());
         if active_for_server {
             rows.extend(mcp_sign_in_rows(page, &server.name, k));
         }
@@ -604,10 +606,11 @@ fn mcp(page: &SettingsPage, k: &Kit) -> El {
 
 fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
     let mcp = &page.mcp;
-    let signing_in_any = mcp.sign_in.provider.is_some() && mcp.sign_in.result.is_none();
-    let signing_in_this = signing_in_any && mcp.sign_in.provider.as_deref() == Some(&server.name);
-    let signing_out_this = mcp.signing_out.as_deref() == Some(&server.name);
-    let auth_busy = signing_in_any || mcp.signing_out.is_some() || mcp.saving.is_some();
+    let signing_in_any = mcp.sign_in.is_running();
+    let signing_in_this =
+        signing_in_any && mcp.sign_in.state.provider.as_deref() == Some(&server.name);
+    let signing_out_this = mcp.op.signing_out(&server.name);
+    let busy_all = signing_in_any || mcp.op.is_busy();
 
     let status = mcp_status(server, k);
     let top = row()
@@ -663,7 +666,7 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
                     controls = controls.child(
                         Button::new("Sign out")
                             .variant(ButtonVariant::Outline)
-                            .disabled(auth_busy)
+                            .disabled(busy_all)
                             .on_press(move |s: &mut State| s.mcp_sign_out(&name))
                             .build(k),
                     );
@@ -672,7 +675,7 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
                 controls = controls.child(
                     Button::new("Sign in")
                         .variant(ButtonVariant::Neutral)
-                        .disabled(auth_busy)
+                        .disabled(busy_all)
                         .on_press(move |s: &mut State| s.start_mcp_sign_in(&name, false))
                         .build(k),
                 );
@@ -684,14 +687,14 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
                         Button::new("Re-auth")
                             .variant(ButtonVariant::Outline)
                             .help("Sign in again in your browser")
-                            .disabled(auth_busy)
+                            .disabled(busy_all)
                             .on_press(move |s: &mut State| s.start_mcp_sign_in(&reauth_name, true))
                             .build(k),
                     )
                     .child(
                         Button::new("Sign out")
                             .variant(ButtonVariant::Outline)
-                            .disabled(auth_busy)
+                            .disabled(busy_all)
                             .on_press(move |s: &mut State| s.mcp_sign_out(&out_name))
                             .build(k),
                     );
@@ -700,7 +703,7 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
                 controls = controls.child(
                     Button::new("Sign out")
                         .variant(ButtonVariant::Outline)
-                        .disabled(auth_busy)
+                        .disabled(busy_all)
                         .on_press(move |s: &mut State| s.mcp_sign_out(&name))
                         .build(k),
                 );
@@ -712,7 +715,7 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
     let toggle = Switch::new(server.enabled)
         .hide_label()
         .label(format!("Enable {}", server.name))
-        .disabled(mcp.saving.is_some() || signing_in_this || signing_out_this)
+        .disabled(busy_all)
         .on_toggle(move |s: &mut State| s.toggle_mcp_server(&toggle_name))
         .build(k);
     controls = controls.child(toggle);
@@ -729,10 +732,10 @@ fn mcp_status(server: &McpServer, k: &Kit) -> El {
     }
     match server.state {
         McpState::Connected => {
-            let count = if server.tool_count == 1 {
+            let count = if server.tools.len() == 1 {
                 "1 tool".to_owned()
             } else {
-                format!("{} tools", server.tool_count)
+                format!("{} tools", server.tools.len())
             };
             badge = badge
                 .child(dot(k.c.success.icon))
@@ -766,8 +769,8 @@ fn mcp_status(server: &McpServer, k: &Kit) -> El {
 }
 
 fn mcp_sign_in_rows(page: &SettingsPage, server: &str, k: &Kit) -> Vec<El> {
-    let mcp = &page.mcp;
-    let state = &mcp.sign_in;
+    let flow = &page.mcp.sign_in;
+    let state = &flow.state;
     if let Some(result) = &state.result {
         let notice = if result.signed_in {
             line(k, format!("Signed in to {server}."), k.c.success.fg)
@@ -784,11 +787,11 @@ fn mcp_sign_in_rows(page: &SettingsPage, server: &str, k: &Kit) -> Vec<El> {
             .on_press(State::close_mcp_sign_in)
             .build(k)
     };
-    if mcp.paste
+    if flow.paste
         && let Some(prompt) = &state.prompt
     {
         let label = prompt.message.trim_end().trim_end_matches(':');
-        let field = TextInput::new(&mcp.answer)
+        let field = TextInput::new(&flow.answer)
             .label(label)
             .placeholder(
                 prompt
@@ -802,6 +805,7 @@ fn mcp_sign_in_rows(page: &SettingsPage, server: &str, k: &Kit) -> Vec<El> {
                     .settings_page_mut()
                     .expect("the field is on the settings page")
                     .mcp
+                    .sign_in
                     .answer
             })
             .on_submit(|s: &mut State, _| s.answer_mcp_sign_in())

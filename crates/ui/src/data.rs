@@ -501,6 +501,8 @@ pub struct Account {
 #[serde(rename_all = "camelCase")]
 pub struct SignIn {
     pub attempt: u64,
+    #[serde(default)]
+    pub revision: u64,
     pub provider: Option<String>,
     pub browser: Option<String>,
     pub device_code: Option<DeviceCode>,
@@ -573,11 +575,8 @@ pub struct McpServer {
     pub enabled: bool,
     pub state: McpState,
     pub transport: String,
-    pub tool_count: usize,
     #[serde(default)]
     pub tools: Vec<String>,
-    #[serde(default)]
-    pub resources: bool,
     #[serde(default)]
     pub oauth: bool,
     #[serde(default)]

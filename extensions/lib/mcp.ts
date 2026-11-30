@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import {
 	createMcpExtension,
@@ -53,7 +54,17 @@ export function setMcpEnabled(agentDir: string, name: string, enabled: boolean):
 	if (enabled) delete server.enabled;
 	else server.enabled = false;
 	const indent = (/^([ \t]+)\S/m.exec(text)?.[1]) || "  ";
-	writeFileSync(path, `${JSON.stringify(parsed, null, indent)}\n`);
+	const next = `${JSON.stringify(parsed, null, indent)}\n`;
+	const tmp = join(agentDir, `.mcp.json.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
+	try {
+		writeFileSync(tmp, next);
+		renameSync(tmp, path);
+	} catch (e) {
+		try {
+			unlinkSync(tmp);
+		} catch {}
+		throw e;
+	}
 }
 
 /**

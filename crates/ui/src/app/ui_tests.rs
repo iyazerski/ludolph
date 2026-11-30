@@ -1404,7 +1404,7 @@ fn mcp_settings_shows_tool_counts_toggles_and_auth_controls() {
         s.open_settings();
         s.show_settings_section(Section::Mcp);
         let page = s.settings_page_mut().unwrap();
-        page.mcp.refreshing = false;
+        page.mcp.op = super::settings::McpOp::Idle;
         page.mcp.list = Some(Ok(crate::data::McpList {
             servers: vec![
                 crate::data::McpServer {
@@ -1412,9 +1412,7 @@ fn mcp_settings_shows_tool_counts_toggles_and_auth_controls() {
                     enabled: true,
                     state: crate::data::McpState::Connected,
                     transport: "lspyx mcp serve".into(),
-                    tool_count: 3,
                     tools: vec!["explore".into(), "diagnostics".into(), "rename".into()],
-                    resources: false,
                     oauth: false,
                     has_stored_auth: false,
                     auth_provider: None,
@@ -1425,9 +1423,7 @@ fn mcp_settings_shows_tool_counts_toggles_and_auth_controls() {
                     enabled: true,
                     state: crate::data::McpState::Connected,
                     transport: "https://mcp.sentry.dev/mcp".into(),
-                    tool_count: 1,
                     tools: vec!["search_issues".into()],
-                    resources: false,
                     oauth: true,
                     has_stored_auth: true,
                     auth_provider: None,
@@ -1438,9 +1434,7 @@ fn mcp_settings_shows_tool_counts_toggles_and_auth_controls() {
                     enabled: true,
                     state: crate::data::McpState::NeedsAuth,
                     transport: "https://mcp.linear.app/mcp".into(),
-                    tool_count: 0,
                     tools: Vec::new(),
-                    resources: false,
                     oauth: true,
                     has_stored_auth: false,
                     auth_provider: None,
@@ -1451,9 +1445,7 @@ fn mcp_settings_shows_tool_counts_toggles_and_auth_controls() {
                     enabled: false,
                     state: crate::data::McpState::Disabled,
                     transport: "npx paused-mcp".into(),
-                    tool_count: 0,
                     tools: Vec::new(),
-                    resources: false,
                     oauth: false,
                     has_stored_auth: false,
                     auth_provider: None,
@@ -1510,8 +1502,9 @@ fn mcp_settings_shows_tool_counts_toggles_and_auth_controls() {
     // Active sign-in shows browser status and transitions to the redirect URL field on Paste URL.
     ui.update(|s, _| {
         let mcp = &mut s.settings_page_mut().unwrap().mcp;
-        mcp.sign_in = crate::data::SignIn {
+        mcp.sign_in.state = crate::data::SignIn {
             attempt: 1,
+            revision: 1,
             provider: Some("linear".into()),
             browser: Some("https://auth.linear.app/authorize".into()),
             prompt: Some(crate::data::SignInPrompt {
@@ -1537,6 +1530,88 @@ fn mcp_settings_shows_tool_counts_toggles_and_auth_controls() {
             .as_deref()
             .is_some_and(|l| l.contains("Paste the redirect URL"))
     }));
+
+    // While a list refresh is running, toggles are ignored so stale refreshes can't race mutations.
+    ui.update(|s, _| {
+        s.settings_page_mut().unwrap().mcp.sign_in = Default::default();
+        s.load_mcp_servers();
+        s.toggle_mcp_server("local");
+        let page = s.settings_page().unwrap();
+        assert!(page.mcp.op.is_loading());
+        let local = page
+            .mcp
+            .list
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .servers
+            .iter()
+            .find(|s| s.name == "local")
+            .unwrap();
+        assert!(local.enabled, "toggle during loading must be ignored");
+    });
+
+    // Older sign-in snapshots within the same attempt can't resurrect a finished prompt,
+    // and any terminal MCP sign-in result refreshes the list (even on post-auth failure).
+    ui.update(|s, tx| {
+        s.settings_page_mut().unwrap().mcp.op = super::settings::McpOp::Idle;
+        s.start_mcp_sign_in("linear", false);
+        let start = s.sign_in_starts;
+        s.started_sign_in_flow(
+            super::settings::SignInTarget::Mcp,
+            start,
+            Ok(crate::data::SignIn {
+                attempt: 1,
+                revision: 1,
+                provider: Some("linear".into()),
+                ..Default::default()
+            }),
+            tx,
+        );
+        s.show_sign_in_flow(
+            super::settings::SignInTarget::Mcp,
+            crate::data::SignIn {
+                attempt: 1,
+                revision: 3,
+                provider: Some("linear".into()),
+                result: Some(crate::data::SignInResult {
+                    signed_in: false,
+                    error: Some("Signed in, but failed to reconnect".into()),
+                }),
+                ..Default::default()
+            },
+            tx,
+        );
+        // Late revision 2 carrying the prompt arrives after completion (revision 3).
+        s.show_sign_in_flow(
+            super::settings::SignInTarget::Mcp,
+            crate::data::SignIn {
+                attempt: 1,
+                revision: 2,
+                provider: Some("linear".into()),
+                prompt: Some(crate::data::SignInPrompt {
+                    id: "p1".into(),
+                    kind: crate::data::PromptKind::ManualCode,
+                    message: "Paste redirect URL".into(),
+                    placeholder: None,
+                    options: Vec::new(),
+                }),
+                ..Default::default()
+            },
+            tx,
+        );
+        let page = s.settings_page().unwrap();
+        assert!(
+            page.mcp.sign_in.state.prompt.is_none(),
+            "stale snapshot must not resurrect prompt"
+        );
+        assert!(page.mcp.sign_in.state.result.is_some());
+        assert!(
+            page.mcp.op.is_loading(),
+            "terminal MCP sign-in error must still trigger a list refresh"
+        );
+    });
 }
 
 fn drag_and_copy(ui: &mut rune::Runtime<State>, from: (f32, f32), to: (f32, f32)) {

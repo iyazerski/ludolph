@@ -33,9 +33,7 @@ pub struct McpServer {
     pub enabled: bool,
     pub state: McpState,
     pub transport: String,
-    pub tool_count: usize,
     pub tools: Vec<String>,
-    pub resources: bool,
     pub oauth: bool,
     pub has_stored_auth: bool,
     pub auth_provider: Option<String>,
@@ -73,8 +71,6 @@ struct PiMcpServer {
     transport: String,
     #[serde(default)]
     tools: Vec<String>,
-    #[serde(default)]
-    resources: bool,
     auth_provider: Option<String>,
     error: Option<String>,
 }
@@ -109,15 +105,12 @@ pub async fn list(program: &Path, agent_dir: &Path) -> Result<McpList> {
                 .get(&server.name)
                 .copied()
                 .unwrap_or((false, false));
-            let tool_count = server.tools.len();
             McpServer {
                 name: server.name,
                 enabled: server.enabled,
                 state: server.state,
                 transport: server.transport,
-                tool_count,
                 tools: server.tools,
-                resources: server.resources,
                 oauth,
                 has_stored_auth,
                 auth_provider: server.auth_provider,

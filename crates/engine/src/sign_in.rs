@@ -15,11 +15,21 @@ use crate::pi_setup;
 
 const TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Target {
+    #[default]
+    Accounts,
+    Mcp,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct State {
     /// Cancels name the attempt they're for, so a late one can't stop the next.
     pub attempt: u64,
+    /// Strictly increases on every state update so clients ignore older snapshots.
+    pub revision: u64,
     pub provider: Option<String>,
     /// The page pi signs in on. The app opens it, since the browser is where the app is, which
     /// isn't this computer when the engine runs in WSL.
@@ -118,8 +128,17 @@ pub struct SignIn {
 
 #[derive(Debug, Default)]
 struct Inner {
+    revision: u64,
     state: State,
     running: Option<Running>,
+}
+
+impl Inner {
+    fn advance(&mut self) -> u64 {
+        self.revision += 1;
+        self.state.revision = self.revision;
+        self.revision
+    }
 }
 
 #[derive(Debug)]
@@ -180,9 +199,10 @@ impl SignIn {
             pi: Arc::clone(&pi),
             _stop: stop,
         });
+        let rev = inner.advance();
         let state = inner.state.clone();
         drop(inner);
-        self.bump();
+        self.revision.send_replace(rev);
         let relay = Relay {
             inner: Arc::clone(&self.inner),
             revision: self.revision.clone(),
@@ -193,10 +213,11 @@ impl SignIn {
     }
 
     pub async fn answer(&self, prompt: &str, value: &str) -> Result<State> {
-        let (pi, answer) = {
+        let (pi, answer, rev) = {
             let mut inner = self.lock();
-            let Inner { state, running } = &mut *inner;
-            let (Some(running), Some(asked)) = (running.as_ref(), state.prompt.as_ref()) else {
+            let (Some(running), Some(asked)) =
+                (inner.running.as_ref(), inner.state.prompt.as_ref())
+            else {
                 bail!("pi isn't asking anything");
             };
             if asked.id != prompt {
@@ -209,10 +230,12 @@ impl SignIn {
                 PromptKind::Select => value.to_owned(),
                 _ => value.trim().to_owned(),
             };
-            state.prompt = None;
-            (Arc::clone(&running.pi), answer)
+            let pi = Arc::clone(&running.pi);
+            inner.state.prompt = None;
+            let rev = inner.advance();
+            (pi, answer, rev)
         };
-        self.bump();
+        self.revision.send_replace(rev);
         pi.send(&json!({"type": "extension_ui_response", "id": prompt, "value": answer}))
             .await?;
         Ok(self.state())
@@ -228,16 +251,13 @@ impl SignIn {
             attempt,
             ..State::default()
         };
+        let rev = inner.advance();
         drop(inner);
-        self.bump();
+        self.revision.send_replace(rev);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().expect("lock poisoned")
-    }
-
-    fn bump(&self) {
-        self.revision.send_modify(|r| *r += 1);
     }
 }
 
@@ -364,7 +384,8 @@ impl Relay {
             inner.running.take();
         }
         change(&mut inner.state);
+        let rev = inner.advance();
         drop(inner);
-        self.revision.send_modify(|r| *r += 1);
+        self.revision.send_replace(rev);
     }
 }

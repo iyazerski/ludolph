@@ -182,16 +182,22 @@ fn subscription(
             json!({"event": "models", "subscription": id}),
             out,
         ))),
-        "sign_in" => Ok(Box::pin(push(
-            engine.sign_in().subscribe(),
-            json!({"event": "sign_in", "subscription": id}),
-            out,
-        ))),
-        "mcp_sign_in" => Ok(Box::pin(push(
-            engine.mcp_sign_in().subscribe(),
-            json!({"event": "mcp_sign_in", "subscription": id}),
-            out,
-        ))),
+        "sign_in" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct SignInArgs {
+                #[serde(default)]
+                target: crate::sign_in::Target,
+            }
+            let args: SignInArgs =
+                serde_json::from_value(if args.is_null() { json!({}) } else { args })
+                    .context("invalid arguments")?;
+            Ok(Box::pin(push(
+                engine.sign_in(args.target).subscribe(),
+                json!({"event": "sign_in", "subscription": id}),
+                out,
+            )))
+        }
         "chats" => Ok(Box::pin(push(
             engine.subscribe(),
             json!({"event": "chats", "subscription": id}),

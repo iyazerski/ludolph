@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { setMcpEnabled, signInMcp } from "../lib/mcp.ts";
@@ -24,6 +24,7 @@ test("toggles enabled in mcp.json while preserving formatting and unrelated entr
 		});
 
 		setMcpEnabled(dir, "sentry", true);
+		expect(await readdir(dir)).toEqual(["mcp.json"]);
 		expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
 			autoEnableCodemode: true,
 			mcpServers: {
