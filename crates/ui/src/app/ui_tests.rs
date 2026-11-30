@@ -1956,3 +1956,189 @@ fn copying_lists_preserves_markers_for_button_and_selection() {
         Some("1. Outer\n   - Inner A\n   - Inner B\n2. Second")
     );
 }
+
+#[test]
+fn switching_windows_keeps_reading_position_when_scrolled_up() {
+    let long_reply = |extra: usize| {
+        let mut text = String::from("Opening paragraph of the reply.\n\n");
+        for i in 1..=(40 + extra) {
+            text.push_str(&format!("Reply paragraph {i}.\n\n"));
+        }
+        text
+    };
+    for (width, window) in [(420.0, Window::Quick), (1120.0, Window::Main)] {
+        let (_rt, mut ui) = runtime(width, window);
+        ui.state.engine_up = true;
+        let mut chat = Existing::new("test".into(), None);
+        chat.before = vec![Message {
+            id: "old".into(),
+            role: Role::Assistant,
+            created_at: 0,
+            ended_at: 0,
+            status: MessageStatus::Complete,
+            parts: vec![Part::Text {
+                text: "Earlier loaded message.\n\n".repeat(10),
+            }],
+        }];
+        chat.page = Some(vec![Message {
+            id: "reply".into(),
+            role: Role::Assistant,
+            created_at: 1,
+            ended_at: 1,
+            status: MessageStatus::Complete,
+            parts: vec![Part::Text {
+                text: long_reply(0),
+            }],
+        }]);
+        ui.state.page = Page::Chat(Box::new(ChatPage::new(
+            0,
+            Target::Existing(chat),
+            TextEdit::default(),
+        )));
+        settle(&mut ui);
+        assert_eq!(
+            ui.scroll_at_bottom("transcript"),
+            Some(true),
+            "width={width}: opens at bottom"
+        );
+
+        let viewport = ui
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("transcript"))
+            .unwrap();
+        let [x, y, w, h] = viewport.rect;
+        // Scroll up into the beginning of the reply.
+        for _ in 0..8 {
+            ui.wheel(x + w / 2.0, y + h / 2.0, 220.0);
+            ui.frame(1.0 / 60.0);
+        }
+        settle(&mut ui);
+        assert_eq!(
+            ui.scroll_at_bottom("transcript"),
+            Some(false),
+            "width={width}: scrolled up"
+        );
+        let opening_y = |ui: &Runtime<State>| {
+            ui.elements()
+                .into_iter()
+                .find(|e| e.text.as_deref() == Some("Opening paragraph of the reply."))
+                .expect("opening paragraph present")
+                .rect[1]
+        };
+        let before_switch = opening_y(&ui);
+
+        // Switching to another window occludes Ludolph; switching back uncovers and settles.
+        ui.window_focus(false);
+        ui.set_live_visible(false);
+        ui.update(|s, _| s.visibility_changed(false));
+        ui.frame(1.0 / 60.0);
+
+        ui.set_live_visible(true);
+        ui.update(|s, _| s.visibility_changed(true));
+        ui.settle_all();
+        ui.window_focus(true);
+        settle(&mut ui);
+
+        assert_eq!(
+            ui.scroll_at_bottom("transcript"),
+            Some(false),
+            "width={width}: uncover must not jump back to the bottom"
+        );
+        assert!(
+            (opening_y(&ui) - before_switch).abs() < 1.0,
+            "width={width}: uncover shifted reading position from {before_switch} to {}",
+            opening_y(&ui)
+        );
+
+        // Re-subscribing after uncover sends an initial `reset: true` frame.
+        ui.update(|s, tx| {
+            s.frame(
+                0,
+                serde_json::json!({
+                    "reset": true,
+                    "chat": {"id": "test", "status": "idle", "cwd": "/tmp", "createdAt": "2026-01-01T00:00:00Z"},
+                    "ids": ["reply"],
+                    "messages": [{
+                        "id": "reply",
+                        "role": "assistant",
+                        "createdAt": 1,
+                        "endedAt": 2,
+                        "status": "complete",
+                        "parts": [{"kind": "text", "text": long_reply(5)}]
+                    }],
+                    "queued": [],
+                    "turnChanges": [],
+                    "olderRemaining": 1
+                }),
+                tx,
+            )
+        });
+        settle(&mut ui);
+
+        assert_eq!(
+            ui.state.chat().unwrap().existing().unwrap().before.len(),
+            1,
+            "width={width}: earlier loaded messages stay loaded across re-subscribe"
+        );
+        assert_eq!(
+            ui.scroll_at_bottom("transcript"),
+            Some(false),
+            "width={width}: reset frame must not jump to the bottom"
+        );
+        assert!(
+            (opening_y(&ui) - before_switch).abs() < 1.0,
+            "width={width}: reset frame shifted reading position from {before_switch} to {}",
+            opening_y(&ui)
+        );
+
+        // Returning to the bottom (by button or wheel) resumes sticking to new content across uncover.
+        if window == Window::Quick {
+            let jump = ui
+                .elements()
+                .into_iter()
+                .find(|e| e.label.as_deref() == Some("Scroll to bottom"))
+                .expect("jump button visible while scrolled up");
+            click(&mut ui, &jump);
+        } else {
+            for _ in 0..12 {
+                ui.wheel(x + w / 2.0, y + h / 2.0, -300.0);
+                ui.frame(1.0 / 60.0);
+            }
+            settle(&mut ui);
+        }
+        assert_eq!(ui.scroll_at_bottom("transcript"), Some(true));
+
+        ui.set_live_visible(false);
+        ui.set_live_visible(true);
+        ui.settle_all();
+        ui.update(|s, tx| {
+            s.frame(
+                0,
+                serde_json::json!({
+                    "reset": false,
+                    "chat": {"id": "test", "status": "working", "cwd": "/tmp", "createdAt": "2026-01-01T00:00:00Z"},
+                    "ids": ["reply"],
+                    "messages": [{
+                        "id": "reply",
+                        "role": "assistant",
+                        "createdAt": 1,
+                        "endedAt": 3,
+                        "status": "streaming",
+                        "parts": [{"kind": "text", "text": long_reply(20)}]
+                    }],
+                    "queued": [],
+                    "turnChanges": [],
+                    "olderRemaining": 1
+                }),
+                tx,
+            )
+        });
+        settle(&mut ui);
+        assert_eq!(
+            ui.scroll_at_bottom("transcript"),
+            Some(true),
+            "width={width}: at-bottom chat keeps following the reply after switching back"
+        );
+    }
+}
