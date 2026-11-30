@@ -65,17 +65,34 @@ impl State {
         {
             tx.instant();
         }
+        let old_page = chat.page.take().unwrap_or_default();
         let mut kept: HashMap<String, Message> = if frame.reset {
-            chat.before.clear();
-            chat.before_changes.clear();
+            // Re-subscribing after a window hide/uncover sends `reset: true`; keep earlier loaded
+            // pages when the new page still connects to the old one.
+            if !chat.before.is_empty() {
+                if let Some(split) = frame
+                    .ids
+                    .first()
+                    .and_then(|first| old_page.iter().position(|m| m.id == *first))
+                {
+                    if split > 0 {
+                        let shifted = &old_page[..split];
+                        chat.before_changes.extend(
+                            chat.turn_changes
+                                .iter()
+                                .filter(|tc| shifted.iter().any(|m| m.id == tc.after))
+                                .cloned(),
+                        );
+                        chat.before.extend(old_page.into_iter().take(split));
+                    }
+                } else {
+                    chat.before.clear();
+                    chat.before_changes.clear();
+                }
+            }
             HashMap::new()
         } else {
-            chat.page
-                .take()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|m| (m.id.clone(), m))
-                .collect()
+            old_page.into_iter().map(|m| (m.id.clone(), m)).collect()
         };
         let mut fresh: HashMap<String, Message> = frame
             .messages
