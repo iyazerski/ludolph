@@ -4,11 +4,11 @@ Thanks for helping with Ludolph. Bug reports, ideas and pull requests are all we
 
 ## Report a bug or ask for a feature
 
-[Open an issue](https://github.com/iyazerski/ludolph/issues/new/choose) and pick a template. For questions and ideas, use [Discussions](https://github.com/iyazerski/ludolph/discussions). For security problems, follow [SECURITY.md](SECURITY.md) instead.
+[Open an issue](https://github.com/iyazerski/ludolph/issues/new/choose) and pick a template. For questions and ideas, use [Discussions](https://github.com/iyazerski/ludolph/discussions). For security problems, follow [SECURITY.md](../SECURITY.md) instead.
 
 ## Make a change
 
-You need macOS on Apple silicon and [Rust](https://rustup.rs). Ludolph is early. [docs/architecture.md](docs/architecture.md) explains how it fits together.
+You need [Rust](https://rustup.rs) (macOS on Apple silicon for the full app, or Linux/Windows). [docs/architecture.md](../docs/architecture.md) explains how it fits together.
 
 ```sh
 make test
@@ -36,4 +36,4 @@ Before you open a pull request:
 
 `main` must always work.
 
-By contributing, you agree that your work is released under the [MIT License](LICENSE). Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+By contributing, you agree that your work is released under the [MIT License](../LICENSE). Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).

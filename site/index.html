@@ -1,0 +1,962 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ludolph: A native desktop and phone app for pi coding agents</title>
+  <meta name="description" content="A fast, native Rust app for pi coding agents on Mac, Linux, and Windows, with a floating quick window on a global shortcut and an end-to-end encrypted phone web app.">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="canonical" href="https://iyazerski.github.io/ludolph/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Ludolph: Follow and steer pi agents anywhere">
+  <meta property="og:description" content="A fast, native app for pi coding agents on Mac, Linux, and Windows, with a floating quick window on ⌃⌥Space and an end-to-end encrypted phone web app.">
+  <meta property="og:url" content="https://iyazerski.github.io/ludolph/">
+  <meta property="og:image" content="https://iyazerski.github.io/ludolph/assets/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Ludolph: Follow and steer pi agents anywhere">
+  <meta name="twitter:description" content="A fast, native app for pi coding agents on Mac, Linux, and Windows, with a floating quick window on ⌃⌥Space and an end-to-end encrypted phone web app.">
+  <meta name="twitter:image" content="https://iyazerski.github.io/ludolph/assets/social-preview.png">
+
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --surface: #f7f8fa;
+      --surface-elev: #ffffff;
+      --text: #14171d;
+      --muted: #575f6d;
+      --line: #e4e7ec;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --btn-bg: #2563eb;
+      --btn-hover: #1d4ed8;
+      --btn-fg: #ffffff;
+      --code-bg: #ffffff;
+      --code-bar: #f2f4f7;
+      --syn-cmd: #7c3aed;
+      --syn-flag: #0550ae;
+      --syn-str: #0a3069;
+      --syn-op: #cf222e;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1115;
+        --surface: #151820;
+        --surface-elev: #11141a;
+        --text: #eceef2;
+        --muted: #98a0ae;
+        --line: #232732;
+        --accent: #60a5fa;
+        --accent-hover: #93c5fd;
+        --btn-bg: #2563eb;
+        --btn-hover: #1d4ed8;
+        --btn-fg: #ffffff;
+        --code-bg: #0f1218;
+        --code-bar: #191d26;
+        --syn-cmd: #d2a8ff;
+        --syn-flag: #79c0ff;
+        --syn-str: #a5d6ff;
+        --syn-op: #ff7b72;
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 16px;
+      line-height: 1.6;
+      color: var(--text);
+      background: var(--bg);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: var(--accent);
+      text-decoration-thickness: 1px;
+      text-underline-offset: 2px;
+    }
+    a:hover { color: var(--accent-hover); }
+
+    kbd {
+      padding: 1px 6px;
+      border: 1px solid var(--line);
+      border-bottom-width: 2px;
+      border-radius: 6px;
+      font-family: inherit;
+      font-size: 0.88em;
+      white-space: nowrap;
+    }
+
+    .wrap {
+      max-width: 980px;
+      margin-inline: auto;
+      padding-inline: 24px;
+    }
+
+    /* Header */
+    header .wrap {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 68px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 17px;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .brand:hover { color: var(--text); }
+    .brand img { display: block; border-radius: 6px; }
+
+    header nav {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+    header nav a {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--muted);
+      font-size: 14.5px;
+      font-weight: 500;
+      text-decoration: none;
+    }
+    header nav a:hover { color: var(--text); }
+
+    /* Hero */
+    .hero {
+      padding-top: 56px;
+      padding-bottom: 40px;
+      text-align: center;
+    }
+
+    h1 {
+      margin: 0 auto 16px;
+      max-width: 17ch;
+      font-size: clamp(2.25rem, 5.4vw, 3.5rem);
+      font-weight: 700;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      text-wrap: balance;
+    }
+
+    .lead {
+      max-width: 56ch;
+      margin: 0 auto 30px;
+      font-size: clamp(1.05rem, 1.9vw, 1.18rem);
+      line-height: 1.55;
+      color: var(--muted);
+    }
+
+    .cta-row {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    .download {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 13px 24px;
+      border-radius: 9px;
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+      font-size: 16px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: background-color 120ms ease;
+    }
+    .download:hover { background: var(--btn-hover); color: var(--btn-fg); }
+
+    .secondary-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 20px;
+      border-radius: 9px;
+      border: 1px solid var(--line);
+      background: transparent;
+      color: var(--text);
+      font-size: 15.5px;
+      font-weight: 500;
+      text-decoration: none;
+      transition: border-color 120ms ease, background-color 120ms ease;
+    }
+    .secondary-btn:hover {
+      border-color: var(--muted);
+      background: var(--surface);
+      color: var(--text);
+    }
+    .secondary-btn .ver {
+      color: var(--muted);
+      font-weight: 400;
+    }
+    .secondary-btn .ver:empty { display: none; }
+
+    .note {
+      max-width: 520px;
+      margin: 14px auto 0;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    [hidden] { display: none !important; }
+
+    /* Hero showcase */
+    .shot {
+      margin: 0 auto;
+      max-width: 1120px;
+      padding: 0 24px;
+    }
+    .shot picture,
+    .shot img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    /* Sections */
+    .section {
+      padding-block: 76px;
+    }
+
+    .section + .section {
+      border-top: 1px solid var(--line);
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: clamp(1.45rem, 2.6vw, 1.85rem);
+      font-weight: 700;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+    }
+
+    h3 {
+      margin: 0 0 6px;
+      font-size: 16.5px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    p { margin: 0; }
+
+    .section-intro {
+      max-width: 58ch;
+      color: var(--muted);
+      font-size: 16.5px;
+      line-height: 1.55;
+    }
+
+    /* Features grid */
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 28px 48px;
+      margin-top: 36px;
+    }
+    .features-grid p {
+      color: var(--muted);
+      font-size: 15.5px;
+      line-height: 1.58;
+    }
+
+    /* Privacy & fundamentals */
+    .pillars {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 32px 48px;
+      margin-top: 40px;
+      padding-top: 32px;
+      border-top: 1px solid var(--line);
+    }
+    .pillar p {
+      color: var(--muted);
+      font-size: 15.5px;
+    }
+    .pillar p + p { margin-top: 10px; }
+
+    /* How it works */
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 28px 36px;
+      margin: 36px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    .steps li {
+      padding-top: 20px;
+      border-top: 1px solid var(--line);
+    }
+    .step-num {
+      display: inline-block;
+      margin-bottom: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .steps p {
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.55;
+    }
+
+    /* Install band */
+    .install-band {
+      background: var(--surface);
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      padding-block: 76px;
+    }
+
+    .install-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px 24px;
+      margin-bottom: 32px;
+    }
+    .install-head-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 16px;
+      font-size: 14.5px;
+      color: var(--muted);
+    }
+
+    .install-list {
+      border-top: 1px solid var(--line);
+    }
+
+    .install-row {
+      display: grid;
+      grid-template-columns: 200px minmax(0, 1fr);
+      gap: 16px 32px;
+      padding: 28px 0;
+      border-bottom: 1px solid var(--line);
+      align-items: start;
+    }
+
+    .os-col {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .os-icon {
+      flex-shrink: 0;
+      margin-top: 2px;
+      color: var(--text);
+    }
+    .os-name {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 600;
+      line-height: 1.3;
+    }
+    .os-req {
+      margin-top: 3px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    .install-body {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .install-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 18px;
+    }
+
+    .dl-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 15px;
+      border-radius: 7px;
+      border: 1px solid var(--line);
+      background: var(--surface-elev);
+      color: var(--text);
+      font-size: 14.5px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: border-color 120ms ease;
+    }
+    .dl-link:hover {
+      border-color: var(--muted);
+      color: var(--text);
+    }
+    .dl-ext {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+
+    .install-hint {
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+
+    /* Code blocks */
+    .cmd {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--code-bg);
+      overflow: hidden;
+    }
+    .cmd-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 6px 10px 6px 14px;
+      border-bottom: 1px solid var(--line);
+      background: var(--code-bar);
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .cmd-bar-title {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 10px;
+    }
+    .cmd-bar-title strong {
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    code, pre {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+    }
+
+    .cmd pre {
+      margin: 0;
+      padding: 11px 14px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .cmd .c { color: var(--syn-cmd); }
+    .cmd .f { color: var(--syn-flag); }
+    .cmd .s { color: var(--syn-str); }
+    .cmd .o { color: var(--syn-op); }
+
+    .copy {
+      flex-shrink: 0;
+      padding: 3px 10px;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      background: var(--surface-elev);
+      color: var(--muted);
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .copy:hover {
+      color: var(--text);
+      border-color: var(--muted);
+    }
+
+    /* FAQ */
+    .faq-wrap {
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr);
+      gap: 24px 48px;
+      align-items: start;
+    }
+    .faq-aside p {
+      margin-top: 8px;
+      font-size: 14.5px;
+      color: var(--muted);
+    }
+
+    .faq {
+      border-top: 1px solid var(--line);
+    }
+
+    .faq details {
+      border-bottom: 1px solid var(--line);
+    }
+
+    .faq summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 0;
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text);
+      cursor: pointer;
+      list-style: none;
+    }
+    .faq summary::-webkit-details-marker { display: none; }
+    .faq summary::after {
+      content: "+";
+      flex-shrink: 0;
+      font-size: 20px;
+      font-weight: 400;
+      line-height: 1;
+      color: var(--muted);
+    }
+    .faq details[open] summary::after {
+      content: "−";
+      color: var(--text);
+    }
+    .faq summary:hover { color: var(--accent); }
+
+    .faq-body {
+      padding: 0 0 20px;
+      color: var(--muted);
+      font-size: 15.5px;
+      line-height: 1.6;
+    }
+    .faq-body p + p { margin-top: 10px; }
+
+    /* Footer */
+    footer {
+      padding: 36px 0 48px;
+      border-top: 1px solid var(--line);
+      font-size: 14.5px;
+      color: var(--muted);
+    }
+    footer .wrap {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px 24px;
+    }
+    footer nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 20px;
+    }
+    footer a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+    footer a:hover {
+      color: var(--text);
+      text-decoration: underline;
+    }
+    .trademark {
+      flex-basis: 100%;
+      margin: 6px 0 0;
+      font-size: 13px;
+    }
+
+    @media (max-width: 820px) {
+      .features-grid, .pillars { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+      .steps { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+      .install-row { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+      .faq-wrap { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+    }
+
+    @media (max-width: 560px) {
+      .hero { padding-top: 32px; padding-bottom: 28px; }
+      header nav { gap: 16px; }
+      .nav-section { display: none; }
+      .shot { padding: 0 8px; }
+      .section, .install-band { padding-block: 52px; }
+      .cta-row { width: 100%; }
+      .download, .secondary-btn { width: 100%; justify-content: center; }
+    }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+    <symbol id="os-mac" viewBox="0 0 24 24"><path fill="currentColor" d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.68-.82 1.14-1.97 1.01-3.12-.98.04-2.17.65-2.87 1.47-.63.72-1.18 1.89-1.03 3.01 1.09.08 2.21-.55 2.89-1.36z"/></symbol>
+    <symbol id="os-win" viewBox="0 0 24 24"><path fill="currentColor" d="M3 5.55 10.95 4.4v7.15H3V5.55zm8.8-1.28L21 3v8.55h-9.2V4.27zM3 12.45h7.95v7.15L3 18.45v-6zm8.8 0H21V21l-9.2-1.27v-7.28z"/></symbol>
+    <symbol id="os-linux" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 10l3 2.5-3 2.5M12.5 15h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </svg>
+
+  <header>
+    <div class="wrap">
+      <a class="brand" href="./">
+        <img src="icon.svg" alt="" width="28" height="28">
+        Ludolph
+      </a>
+      <nav>
+        <a class="nav-section" href="#how-it-works">How it works</a>
+        <a class="nav-section" href="#install">Install</a>
+        <a class="nav-section" href="#faq">FAQ</a>
+        <a href="https://github.com/iyazerski/ludolph">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.03 11.03 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.07.78 2.15 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+          GitHub
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="hero wrap">
+      <h1>Follow and steer pi agents anywhere.</h1>
+      <p class="lead">
+        A fast, native Rust app for <a href="https://pi.dev">pi</a> coding agents on Mac, Linux, and Windows.
+        Full window by project, floating quick window on <kbd>⌃⌥Space</kbd>, and an end-to-end encrypted phone app.
+      </p>
+
+      <p id="mobile-note" class="note" hidden></p>
+      <div id="hero-actions" class="cta-row">
+        <a id="download" class="download" href="https://github.com/iyazerski/ludolph/releases/latest/download/Ludolph.dmg">
+          <svg width="19" height="19" aria-hidden="true"><use href="#os-mac"/></svg>
+          <span>Download for Mac</span>
+        </a>
+        <a class="secondary-btn" href="#install">
+          <span>All downloads</span>
+          <span id="version" class="ver"></span>
+        </a>
+      </div>
+      <p id="dl-note" class="note">
+        macOS 13+ on Apple silicon · Requires <a href="https://pi.dev">pi</a> · Unsigned app. <a href="#install-mac">First-launch steps</a>.
+      </p>
+    </div>
+
+    <div class="shot">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/app-dark.png">
+        <img src="assets/app-light.png" width="1280" height="680" alt="Ludolph desktop window grouped by project alongside the end-to-end encrypted phone web app">
+      </picture>
+    </div>
+
+    <section class="section">
+      <div class="wrap">
+        <h2>Made for pi, without the bloat</h2>
+        <p class="section-intro">
+          Drives pi through its RPC mode with no extra agent framework in between. No Electron, no web view, and idle agents don't keep a process running.
+        </p>
+
+        <div class="features-grid">
+          <div>
+            <h3>Three ways to follow agents</h3>
+            <p>A full window with chats grouped by project, a floating quick window on <kbd>⌃⌥Space</kbd>, and a phone web app with push notifications.</p>
+          </div>
+          <div>
+            <h3>Native Rust and lightweight</h3>
+            <p>Built on <a href="https://github.com/anomalyco/rune">Rune</a>. Its background engine keeps agents and your phone connected even when you close the window.</p>
+          </div>
+          <div>
+            <h3>Optional built-in agent tools</h3>
+            <p>Turn on Tool routing, Second opinion from another model family, Browser use in Chrome, or Computer use on Mac right from Settings.</p>
+          </div>
+          <div>
+            <h3>Tidy by default</h3>
+            <p>Auto-titles new chats from your first message, shows the five newest chats per project, and keeps every session you started in terminal pi visible too.</p>
+          </div>
+        </div>
+
+        <div class="pillars">
+          <div class="pillar">
+            <h3>pi's sessions are the history</h3>
+            <p>Ludolph reads pi's own session files and keeps only a small index beside them, so there is never a second copy of your chats. No account, no analytics, and MIT licensed.</p>
+            <p><a href="https://github.com/iyazerski/ludolph/blob/main/PRIVACY.md">Read the privacy policy</a></p>
+          </div>
+          <div class="pillar">
+            <h3>Your phone, privately</h3>
+            <p>Passkey sign-in and end-to-end AES-256-GCM encryption through a small relay your computer dials out to. No VPN or open ports needed, and you can <a href="https://github.com/iyazerski/ludolph/blob/main/crates/relay/README.md">host the relay yourself</a>.</p>
+            <p><a href="https://github.com/iyazerski/ludolph/blob/main/SECURITY.md">Read the security model</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="how-it-works" class="section">
+      <div class="wrap">
+        <h2>Up and running in a minute</h2>
+        <ol class="steps">
+          <li>
+            <span class="step-num">01</span>
+            <h3>Install pi and Ludolph</h3>
+            <p>Make sure <a href="https://pi.dev">pi</a> is installed and signed in to a model provider, then install Ludolph on Mac, Windows, or Linux.</p>
+          </li>
+          <li>
+            <span class="step-num">02</span>
+            <h3>Work from any window</h3>
+            <p>Pick a project in the main window or press <kbd>⌃⌥Space</kbd> for the floating quick window to check on or steer a running chat.</p>
+          </li>
+          <li>
+            <span class="step-num">03</span>
+            <h3>Link your phone</h3>
+            <p>Open <strong>Settings → Link new phone</strong>, scan the QR code, and sign in with a passkey to follow and steer chats from anywhere.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="install" class="install-band">
+      <div class="wrap">
+        <div class="install-head">
+          <div>
+            <h2>Install Ludolph</h2>
+            <p class="section-intro">Requires <a href="https://pi.dev">pi</a> · Built from source by GitHub Actions.</p>
+          </div>
+          <div class="install-head-meta">
+            <a href="https://github.com/iyazerski/ludolph/blob/main/SECURITY.md#check-a-download">Verify a download</a>
+            <span>·</span>
+            <a href="https://github.com/iyazerski/ludolph/releases/latest">GitHub Releases</a>
+          </div>
+        </div>
+
+        <div class="install-list">
+          <div id="install-mac" class="install-row">
+            <div class="os-col">
+              <svg class="os-icon" width="22" height="22" aria-hidden="true"><use href="#os-mac"/></svg>
+              <div>
+                <h3 class="os-name">Mac</h3>
+                <p class="os-req">macOS 13+<br>Apple silicon</p>
+              </div>
+            </div>
+            <div class="install-body">
+              <div class="install-actions">
+                <a class="dl-link" href="https://github.com/iyazerski/ludolph/releases/latest/download/Ludolph.dmg">
+                  <span>Download for Mac</span>
+                  <span class="dl-ext">.dmg</span>
+                </a>
+              </div>
+              <div class="cmd">
+                <div class="cmd-bar">
+                  <span class="cmd-bar-title">
+                    <strong>Terminal</strong>
+                    <span>verifies SHA-256 &amp; signature · skips first-launch warning · <a href="https://raw.githubusercontent.com/iyazerski/ludolph/main/install.sh">read script</a></span>
+                  </span>
+                  <button class="copy" type="button" data-copy="cmd-mac-sh">Copy</button>
+                </div>
+                <pre id="cmd-mac-sh"><span class="c">curl</span> <span class="f">-fsSL</span> <span class="s">https://raw.githubusercontent.com/iyazerski/ludolph/main/install.sh</span> <span class="o">|</span> <span class="c">sh</span></pre>
+              </div>
+              <div class="cmd">
+                <div class="cmd-bar">
+                  <span class="cmd-bar-title"><strong>Homebrew</strong></span>
+                  <button class="copy" type="button" data-copy="cmd-brew">Copy</button>
+                </div>
+                <pre id="cmd-brew"><span class="c">brew</span> install <span class="f">--cask</span> <span class="s">iyazerski/tap/ludolph</span></pre>
+              </div>
+              <p class="install-hint">
+                Not notarized by Apple yet. If you use the <code>.dmg</code> or Homebrew, open Ludolph once, then go to <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>.
+              </p>
+            </div>
+          </div>
+
+          <div id="install-win" class="install-row">
+            <div class="os-col">
+              <svg class="os-icon" width="20" height="20" aria-hidden="true"><use href="#os-win"/></svg>
+              <div>
+                <h3 class="os-name">Windows</h3>
+                <p class="os-req">Windows 10/11<br>with WSL</p>
+              </div>
+            </div>
+            <div class="install-body">
+              <div class="install-actions">
+                <a class="dl-link" href="https://github.com/iyazerski/ludolph/releases/latest/download/Ludolph-Setup.exe">
+                  <span>Download for Windows</span>
+                  <span class="dl-ext">.exe</span>
+                </a>
+              </div>
+              <p class="install-hint">
+                Runs the engine and pi inside WSL and guides setup on first open. Not signed with a Microsoft certificate yet: if SmartScreen warns you, click <strong>More info → Run anyway</strong>. Future updates install from Settings and keep the WSL engine in sync.
+              </p>
+            </div>
+          </div>
+
+          <div id="install-linux" class="install-row">
+            <div class="os-col">
+              <svg class="os-icon" width="21" height="21" aria-hidden="true"><use href="#os-linux"/></svg>
+              <div>
+                <h3 class="os-name">Linux</h3>
+                <p class="os-req">x86_64 &amp; ARM64</p>
+              </div>
+            </div>
+            <div class="install-body">
+              <div class="cmd">
+                <div class="cmd-bar">
+                  <span class="cmd-bar-title">
+                    <strong>Terminal</strong>
+                    <span>installs to <code>~/.local/bin/ludolph</code> · <a href="https://raw.githubusercontent.com/iyazerski/ludolph/main/install.sh">read script</a></span>
+                  </span>
+                  <button class="copy" type="button" data-copy="cmd-linux">Copy</button>
+                </div>
+                <pre id="cmd-linux"><span class="c">curl</span> <span class="f">-fsSL</span> <span class="s">https://raw.githubusercontent.com/iyazerski/ludolph/main/install.sh</span> <span class="o">|</span> <span class="c">sh</span></pre>
+              </div>
+              <p class="install-hint">
+                Re-run the same command to update. Linux and Windows ship without macOS dictation, Computer use, or Open at login.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="section">
+      <div class="wrap faq-wrap">
+        <div class="faq-aside">
+          <h2>Questions</h2>
+          <p>More answers in the <a href="https://github.com/iyazerski/ludolph#faq">README</a>.</p>
+        </div>
+
+        <div class="faq">
+          <details>
+            <summary>Does Ludolph work with other coding agents besides pi?</summary>
+            <div class="faq-body">
+              <p>No. Ludolph is built specifically for <a href="https://pi.dev">pi</a> and drives it through pi's RPC mode, reading pi's own session files directly.</p>
+            </div>
+          </details>
+
+          <details>
+            <summary>How does the phone app work, and is it private?</summary>
+            <div class="faq-body">
+              <p>Link your phone from Settings by scanning a QR code and signing in with a passkey. Your computer dials out to a small relay (<code>ludolph.iyazerski.dev</code> by default), so no VPN or open ports are needed. Chats, tool calls, and notification contents are end-to-end encrypted with AES-256-GCM before leaving your computer.</p>
+            </div>
+          </details>
+
+          <details>
+            <summary>Can I host the relay myself?</summary>
+            <div class="faq-body">
+              <p>Yes. The relay is a tiny static Rust binary with a Dockerfile and Kubernetes manifests. See <a href="https://github.com/iyazerski/ludolph/blob/main/crates/relay/README.md">crates/relay/README.md</a> for setup instructions.</p>
+            </div>
+          </details>
+
+          <details>
+            <summary>What are the optional agent tools in Settings?</summary>
+            <div class="faq-body">
+              <p>Ludolph can load extensions into the pi chats it starts: <strong>Tool routing</strong> steers agents to the right tool, <strong>Second opinion</strong> asks a reviewer from another model family for feedback, and <strong>Browser use</strong> / <strong>Computer use</strong> delegate Chrome or Mac app tasks to a subagent after you confirm installing them.</p>
+            </div>
+          </details>
+
+          <details>
+            <summary>Is it safe to install an unsigned app?</summary>
+            <div class="faq-body">
+              <p>Every release is built from this repository by GitHub Actions and attested with GitHub Artifact Attestations. You can check any download with <code>gh attestation verify</code>, SHA-256 checksums, or the macOS release certificate. See <a href="https://github.com/iyazerski/ludolph/blob/main/SECURITY.md#check-a-download">SECURITY.md</a>.</p>
+            </div>
+          </details>
+
+          <details>
+            <summary>Why is it called Ludolph?</summary>
+            <div class="faq-body">
+              <p>π is also called Ludolph's number, after Ludolph van Ceulen, who spent years working out its first 35 digits by hand.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Made by <a href="https://github.com/iyazerski">Ihar Yazerski</a></span>
+      <nav>
+        <a href="https://github.com/iyazerski/ludolph">GitHub</a>
+        <a href="https://github.com/iyazerski/ludolph/releases">Releases</a>
+        <a href="https://github.com/iyazerski/ludolph/issues">Report a bug</a>
+        <a href="https://github.com/iyazerski/ludolph/blob/main/PRIVACY.md">Privacy</a>
+        <a href="https://github.com/iyazerski/ludolph/blob/main/SECURITY.md">Security</a>
+        <a href="https://buymeacoffee.com/iyazerski">Buy me a coffee</a>
+      </nav>
+      <p class="trademark">Ludolph isn't affiliated with or endorsed by Apple, Microsoft, or Anthropic. Product names are trademarks of their owners.</p>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var base = 'https://github.com/iyazerski/ludolph/releases/latest/download/';
+      var links = {
+        mac: {
+          name: 'Download for Mac',
+          href: base + 'Ludolph.dmg',
+          icon: '#os-mac',
+          note: 'macOS 13+ on Apple silicon · Requires <a href="https://pi.dev">pi</a> · Unsigned app. <a href="#install-mac">First-launch steps</a>.'
+        },
+        win: {
+          name: 'Download for Windows',
+          href: base + 'Ludolph-Setup.exe',
+          icon: '#os-win',
+          note: 'Windows 10/11 with WSL · Unsigned installer. <a href="#install-win">Setup details</a>.'
+        },
+        linux: {
+          name: 'Install on Linux',
+          href: '#install-linux',
+          icon: '#os-linux',
+          note: 'x86_64 &amp; ARM64 · Requires <a href="https://pi.dev">pi</a> · Installs to <code>~/.local/bin</code>.'
+        }
+      };
+
+      var ua = navigator.userAgent;
+      var mobile = /Android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+      var os = /Windows/i.test(ua) ? 'win' : (!/Android/i.test(ua) && /Linux/i.test(ua)) ? 'linux' : 'mac';
+
+      if (mobile) {
+        var note = document.getElementById('mobile-note');
+        note.innerHTML = 'Install Ludolph on <a href="#install-mac">Mac</a>, <a href="#install-win">Windows</a>, or <a href="#install-linux">Linux</a> first, then scan the QR code in Settings to open the phone app.';
+        note.hidden = false;
+        document.getElementById('hero-actions').hidden = true;
+        document.getElementById('dl-note').hidden = true;
+      } else {
+        var dl = document.getElementById('download');
+        dl.href = links[os].href;
+        dl.querySelector('use').setAttribute('href', links[os].icon);
+        dl.querySelector('span').textContent = links[os].name;
+        document.getElementById('dl-note').innerHTML = links[os].note;
+      }
+
+      document.querySelectorAll('.copy').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          navigator.clipboard.writeText(document.getElementById(btn.dataset.copy).textContent).then(function () {
+            btn.textContent = 'Copied';
+            setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+          });
+        });
+      });
+
+      function showVersion(tag) {
+        if (tag) document.getElementById('version').textContent = tag;
+      }
+
+      var key = 'ludolph_latest_tag';
+      var cached = sessionStorage.getItem(key);
+      if (cached) return showVersion(cached);
+
+      fetch('https://api.github.com/repos/iyazerski/ludolph/releases/latest')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !data.tag_name) return;
+          sessionStorage.setItem(key, data.tag_name);
+          showVersion(data.tag_name);
+        })
+        .catch(function () {});
+    })();
+  </script>
+</body>
+</html>
