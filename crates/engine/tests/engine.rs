@@ -2813,3 +2813,144 @@ async fn a_sign_in_relays_pis_steps_and_the_users_answer() {
     assert!(!running(), "a sign-in kept running");
     engine.shutdown().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_servers_toggle_sign_in_reauth_and_sign_out() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("mcp.json"),
+        json!({
+            "mcpServers": {
+                "sentry": { "url": "https://mcp.sentry.dev/mcp" },
+                "local": { "command": "echo", "args": ["ok"] }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+
+    let listed = tool(&engine, "list_mcp_servers", json!({})).await.unwrap();
+    let servers = listed["servers"].as_array().unwrap();
+    assert_eq!(servers.len(), 2);
+    assert_eq!(servers[0]["name"], "local");
+    assert_eq!(servers[0]["state"], "connected");
+    assert_eq!(servers[0]["toolCount"], 3);
+    assert_eq!(servers[0]["oauth"], false);
+    assert_eq!(servers[1]["name"], "sentry");
+    assert_eq!(servers[1]["state"], "needs-auth");
+    assert_eq!(servers[1]["oauth"], true);
+    assert_eq!(servers[1]["hasStoredAuth"], false);
+
+    // Disable and re-enable a server.
+    let disabled = tool(
+        &engine,
+        "set_mcp_server",
+        json!({"server": "local", "enabled": false}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(disabled["servers"][0]["enabled"], false);
+    assert_eq!(disabled["servers"][0]["state"], "disabled");
+    assert_eq!(disabled["servers"][0]["toolCount"], 0);
+
+    let enabled = tool(
+        &engine,
+        "set_mcp_server",
+        json!({"server": "local", "enabled": true}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(enabled["servers"][0]["enabled"], true);
+    assert_eq!(enabled["servers"][0]["state"], "connected");
+    assert_eq!(enabled["servers"][0]["toolCount"], 3);
+
+    // Sign in to an OAuth MCP server, then re-authenticate, then sign out.
+    let state_until = |check: fn(&Value) -> bool| {
+        let engine = engine.clone();
+        async move {
+            let mut changes = engine.mcp_sign_in().subscribe();
+            let wait = async {
+                loop {
+                    let state = tool(&engine, "mcp_sign_in_state", json!({})).await.unwrap();
+                    if check(&state) {
+                        return state;
+                    }
+                    changes.changed().await.unwrap();
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(10), wait)
+                .await
+                .expect("MCP sign-in never reached expected state")
+        }
+    };
+    let asked = |s: &Value| !s["prompt"].is_null();
+    let ended = |s: &Value| !s["result"].is_null();
+
+    tool(&engine, "mcp_sign_in", json!({"server": "sentry"}))
+        .await
+        .unwrap();
+    let asking = state_until(asked).await;
+    assert_eq!(
+        asking["browser"],
+        "https://auth.example.com/authorize?server=sentry"
+    );
+    assert_eq!(asking["prompt"]["kind"], "manual_code");
+    tool(
+        &engine,
+        "answer_mcp_sign_in",
+        json!({"prompt": asking["prompt"]["id"], "value": "http://127.0.0.1:9999/callback?code=one"}),
+    )
+    .await
+    .unwrap();
+    let done = state_until(ended).await;
+    assert_eq!(done["result"]["signedIn"], true, "{done}");
+
+    let signed_in = tool(&engine, "list_mcp_servers", json!({})).await.unwrap();
+    assert_eq!(signed_in["servers"][1]["state"], "connected");
+    assert_eq!(signed_in["servers"][1]["toolCount"], 2);
+    assert_eq!(signed_in["servers"][1]["hasStoredAuth"], true);
+
+    // Re-auth clears stored credentials and runs the browser flow again.
+    tool(
+        &engine,
+        "mcp_sign_in",
+        json!({"server": "sentry", "reauth": true}),
+    )
+    .await
+    .unwrap();
+    let reauth = state_until(asked).await;
+    tool(
+        &engine,
+        "answer_mcp_sign_in",
+        json!({"prompt": reauth["prompt"]["id"], "value": "http://127.0.0.1:9999/callback?code=two"}),
+    )
+    .await
+    .unwrap();
+    let reauth_done = state_until(ended).await;
+    assert_eq!(reauth_done["result"]["signedIn"], true, "{reauth_done}");
+
+    // Sign out removes stored credentials.
+    let after_out = tool(&engine, "mcp_sign_out", json!({"server": "sentry"}))
+        .await
+        .unwrap();
+    assert_eq!(after_out["servers"][1]["state"], "needs-auth");
+    assert_eq!(after_out["servers"][1]["hasStoredAuth"], false);
+    assert_eq!(after_out["servers"][1]["toolCount"], 0);
+
+    // Cancel clears an active MCP sign-in.
+    let started = tool(&engine, "mcp_sign_in", json!({"server": "sentry"}))
+        .await
+        .unwrap();
+    state_until(asked).await;
+    let cleared = tool(
+        &engine,
+        "cancel_mcp_sign_in",
+        json!({"attempt": started["attempt"]}),
+    )
+    .await
+    .unwrap();
+    assert!(cleared["provider"].is_null(), "{cleared}");
+
+    engine.shutdown().await.unwrap();
+}

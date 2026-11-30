@@ -1,5 +1,6 @@
 import { getAgentDir, ModelRuntime, SettingsManager, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { accounts, signIn, signOut } from "./lib/accounts.ts";
+import { setMcpEnabled, signInMcp } from "./lib/mcp.ts";
 import { accountQuota } from "./lib/quota.ts";
 import { resources, type Change } from "./lib/resources.ts";
 
@@ -8,7 +9,9 @@ type Request =
 	| { topic: "accounts" }
 	| { topic: "quota" }
 	| { topic: "signIn"; provider: string; apiKey: boolean }
-	| { topic: "signOut"; provider: string };
+	| { topic: "signOut"; provider: string }
+	| { topic: "setMcpEnabled"; server: string; enabled: boolean }
+	| { topic: "mcpSignIn"; server: string; reauth?: boolean };
 
 /**
  * Answers Ludolph's Settings about pi's own setup. The engine runs it in a pi with no session, sends
@@ -25,6 +28,12 @@ export default function (pi: ExtensionAPI) {
 					answer = { ok: await resources(getAgentDir(), ctx.cwd, request.change) };
 				} else if (request.topic === "quota") {
 					answer = { ok: await accountQuota(pi, ctx.modelRegistry) };
+				} else if (request.topic === "setMcpEnabled") {
+					setMcpEnabled(getAgentDir(), request.server, request.enabled);
+					answer = { ok: null };
+				} else if (request.topic === "mcpSignIn") {
+					await signInMcp(ctx, getAgentDir(), request.server, Boolean(request.reauth));
+					answer = { ok: null };
 				} else {
 					// The runtime `pi auth` uses, which has providers whose catalog fills only after sign-in.
 					const runtime = await ModelRuntime.create({ allowModelNetwork: false, signal: AbortSignal.timeout(15_000) });

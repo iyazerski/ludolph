@@ -33,6 +33,7 @@ pub struct Options {
     pub session: Session,
     pub extensions: Vec<PathBuf>,
     pub env: Vec<(String, String)>,
+    pub no_mcp: bool,
 }
 
 /// Dropping pi kills its process group; `stop` permits a clean exit first.
@@ -143,6 +144,9 @@ impl Pi {
             Session::Resume(file) => command.arg("--session").arg(file),
             Session::None => command.arg("--no-session"),
         };
+        if options.no_mcp {
+            command.arg("--no-mcp");
+        }
         for extension in &options.extensions {
             command.arg("--extension").arg(extension);
         }
@@ -190,6 +194,7 @@ impl Pi {
             session: Session::None,
             extensions: Vec::new(),
             env: Vec::new(),
+            no_mcp: false,
         };
         let (pi, _events) = Self::start(&options)?;
         let calls = async {

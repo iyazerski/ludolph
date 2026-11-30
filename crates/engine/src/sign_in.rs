@@ -150,6 +150,21 @@ impl SignIn {
         provider: &str,
         api_key: bool,
     ) -> Result<State> {
+        self.start_request(
+            program,
+            extensions,
+            provider,
+            json!({"topic": "signIn", "provider": provider, "apiKey": api_key}),
+        )
+    }
+
+    pub fn start_request(
+        &self,
+        program: &Path,
+        extensions: &Path,
+        target: &str,
+        request: serde_json::Value,
+    ) -> Result<State> {
         let mut inner = self.lock();
         inner.running.take();
         let (pi, events) = pi_setup::start(program, extensions)?;
@@ -158,7 +173,7 @@ impl SignIn {
         let (stop, stopped) = oneshot::channel();
         inner.state = State {
             attempt,
-            provider: Some(provider.to_owned()),
+            provider: Some(target.to_owned()),
             ..State::default()
         };
         inner.running = Some(Running {
@@ -168,7 +183,6 @@ impl SignIn {
         let state = inner.state.clone();
         drop(inner);
         self.bump();
-        let request = json!({"topic": "signIn", "provider": provider, "apiKey": api_key});
         let relay = Relay {
             inner: Arc::clone(&self.inner),
             revision: self.revision.clone(),

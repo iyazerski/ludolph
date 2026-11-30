@@ -11,6 +11,7 @@ pub mod index;
 mod jsonl;
 pub mod live;
 pub mod login;
+pub mod mcp;
 pub mod models;
 #[cfg_attr(target_os = "macos", path = "notify/libsystem.rs")]
 #[cfg_attr(not(target_os = "macos"), path = "notify/none.rs")]

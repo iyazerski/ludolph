@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use super::{ModelSelectorState, Page, State, Window};
 use crate::client::Subscription;
 use crate::data::{
-    Account, GuiTool, LinkStatus, Pairing, PhoneLink, PromptKind, QuotaWindow, RelayLink, Resource,
-    ResourceKind, Settings, Setup, SignIn, ToolStatus, ToolStatuses,
+    Account, GuiTool, LinkStatus, McpList, McpState, Pairing, PhoneLink, PromptKind, QuotaWindow,
+    RelayLink, Resource, ResourceKind, Settings, Setup, SignIn, ToolStatus, ToolStatuses,
 };
 use crate::update;
 
@@ -33,18 +33,20 @@ pub enum Section {
     AgentTools,
     Model,
     Resources,
+    Mcp,
     Phone,
     About,
 }
 
 impl Section {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::General,
         Self::Appearance,
         Self::Accounts,
         Self::AgentTools,
         Self::Model,
         Self::Resources,
+        Self::Mcp,
         Self::Phone,
         Self::About,
     ];
@@ -64,10 +66,31 @@ pub struct SettingsPage {
     pub resources: Option<Result<Vec<Resource>, String>>,
     /// A switch is saving; the next one waits, since each rewrites pi's settings.
     pub resource_saving: bool,
+    pub mcp: Mcp,
     pub accounts: Accounts,
     pub phone: Phone,
     pub update: Update,
     previous: Option<String>,
+}
+
+/// pi's global MCP servers and their OAuth sign-in. Listing connects enabled servers, so they load
+/// when the section first shows.
+#[derive(Default)]
+pub struct Mcp {
+    pub list: Option<Result<McpList, String>>,
+    pub refreshing: bool,
+    /// A switch is saving; the next one waits, since each rewrites mcp.json.
+    pub saving: Option<String>,
+    pub signing_out: Option<String>,
+    pub sign_in: SignIn,
+    pub answer: TextEdit,
+    pub paste: bool,
+    attempt: Option<u64>,
+    starting: Option<u64>,
+    starts: u64,
+    /// Re-auth clears stored credentials first, so cancelling refreshes the server list.
+    reauth: bool,
+    feed: Option<Subscription>,
 }
 
 /// pi's providers and their sign-in. Listing them starts a pi, so they load when their section
@@ -230,6 +253,7 @@ impl State {
                 tools: Tools::default(),
                 resources: None,
                 resource_saving: false,
+                mcp: Mcp::default(),
                 accounts: Accounts::default(),
                 phone: Phone {
                     state: None,
@@ -256,9 +280,16 @@ impl State {
         };
         page.close_open_picker();
         page.section = section;
-        let (resources, accounts) = (page.resources.is_none(), page.accounts.list.is_none());
+        let (resources, mcp, accounts) = (
+            page.resources.is_none(),
+            page.mcp.list.is_none() && !page.mcp.refreshing,
+            page.accounts.list.is_none(),
+        );
         if section == Section::Resources && resources {
             self.resources_call("list_resources", json!({}));
+        }
+        if section == Section::Mcp && mcp {
+            self.load_mcp_servers();
         }
         // Model groups its picker by provider and titles each group with the account's name.
         if matches!(section, Section::Accounts | Section::Model) && accounts {
@@ -532,15 +563,268 @@ impl State {
         );
     }
 
+    pub fn load_mcp_servers(&mut self) {
+        if let Some(page) = self.settings_page_mut() {
+            page.mcp.refreshing = true;
+        }
+        self.api.call(
+            "list_mcp_servers",
+            json!({}),
+            |s, result: Result<McpList, String>, _| {
+                if let Some(page) = s.settings_page_mut() {
+                    page.mcp.list = Some(result);
+                    page.mcp.refreshing = false;
+                    page.mcp.saving = None;
+                    page.mcp.signing_out = None;
+                }
+            },
+        );
+    }
+
+    pub fn toggle_mcp_server(&mut self, name: &str) {
+        let Some(page) = self.settings_page_mut() else {
+            return;
+        };
+        if page.mcp.saving.is_some()
+            || page.mcp.signing_out.as_deref() == Some(name)
+            || (page.mcp.sign_in.provider.as_deref() == Some(name)
+                && page.mcp.sign_in.result.is_none())
+        {
+            return;
+        }
+        let Some(Ok(list)) = page.mcp.list.as_mut() else {
+            return;
+        };
+        let Some(item) = list.servers.iter_mut().find(|s| s.name == name) else {
+            return;
+        };
+        item.enabled = !item.enabled;
+        let enabled = item.enabled;
+        if enabled {
+            item.state = McpState::Connecting;
+            item.error = None;
+        } else {
+            item.state = McpState::Disabled;
+            item.tool_count = 0;
+            item.tools.clear();
+            item.error = None;
+        }
+        if page.mcp.sign_in.provider.as_deref() == Some(name) && page.mcp.sign_in.result.is_some() {
+            page.mcp.sign_in = SignIn::default();
+        }
+        page.mcp.saving = Some(name.to_owned());
+        self.api.call(
+            "set_mcp_server",
+            json!({"server": name, "enabled": enabled}),
+            |s, result: Result<McpList, String>, _| match result {
+                Ok(list) => {
+                    if let Some(page) = s.settings_page_mut() {
+                        page.mcp.list = Some(Ok(list));
+                        page.mcp.saving = None;
+                    }
+                }
+                Err(e) => {
+                    s.fail("Couldn't change pi's MCP settings", e);
+                    s.load_mcp_servers();
+                }
+            },
+        );
+    }
+
+    pub fn start_mcp_sign_in(&mut self, server: &str, reauth: bool) {
+        let Some(page) = self.settings_page_mut() else {
+            return;
+        };
+        let mcp = &mut page.mcp;
+        mcp.answer = TextEdit::default();
+        mcp.paste = false;
+        mcp.starts += 1;
+        let start = mcp.starts;
+        mcp.starting = Some(start);
+        mcp.attempt = None;
+        mcp.reauth = reauth;
+        mcp.sign_in = SignIn {
+            provider: Some(server.to_owned()),
+            ..SignIn::default()
+        };
+        if mcp.feed.is_none() {
+            let feed = self
+                .api
+                .subscribe("mcp_sign_in", json!({}), |s, _, _| s.refresh_mcp_sign_in());
+            if let Some(page) = self.settings_page_mut() {
+                page.mcp.feed = Some(feed);
+            }
+        }
+        self.api.call(
+            "mcp_sign_in",
+            json!({"server": server, "reauth": reauth}),
+            move |s, result: Result<SignIn, String>, tx| s.started_mcp_sign_in(start, result, tx),
+        );
+    }
+
+    fn started_mcp_sign_in(&mut self, start: u64, result: Result<SignIn, String>, tx: &mut Tx) {
+        let page = self.settings_page_mut();
+        let wanted = page.is_some_and(|p| p.mcp.starting == Some(start));
+        match result {
+            Ok(state) if !wanted => self.cancel_mcp_sign_in(state.attempt),
+            Ok(state) => {
+                if let Some(page) = self.settings_page_mut() {
+                    page.mcp.starting = None;
+                    page.mcp.attempt = Some(state.attempt);
+                }
+                self.show_mcp_sign_in(state, tx);
+                self.refresh_mcp_sign_in();
+            }
+            Err(e) => {
+                if let Some(page) = self.settings_page_mut().filter(|_| wanted) {
+                    page.mcp.starting = None;
+                    page.mcp.reauth = false;
+                    page.mcp.sign_in = SignIn::default();
+                }
+                self.fail("Couldn't start MCP sign-in", e);
+            }
+        }
+    }
+
+    fn refresh_mcp_sign_in(&mut self) {
+        self.api.call(
+            "mcp_sign_in_state",
+            json!({}),
+            |s, result: Result<SignIn, String>, tx| match result {
+                Ok(state) => s.show_mcp_sign_in(state, tx),
+                Err(e) => eprintln!("mcp_sign_in_state: {e}"),
+            },
+        );
+    }
+
+    fn show_mcp_sign_in(&mut self, state: SignIn, tx: &mut Tx) {
+        let Some(page) = self.settings_page_mut() else {
+            return;
+        };
+        if page.mcp.attempt != Some(state.attempt) {
+            return;
+        }
+        let mcp = &mut page.mcp;
+        let finished = mcp.sign_in.result.is_none() && state.result.is_some();
+        let signed_in = finished && state.result.as_ref().is_some_and(|r| r.signed_in);
+        let reauth = mcp.reauth;
+        if mcp.sign_in.prompt.as_ref().map(|p| &p.id) != state.prompt.as_ref().map(|p| &p.id) {
+            mcp.answer = TextEdit::default();
+        }
+        if let Some(url) = state
+            .browser
+            .as_ref()
+            .filter(|url| mcp.sign_in.browser.as_ref() != Some(url))
+            && let Err(e) = tx.open_url(url)
+        {
+            eprintln!("opening an MCP sign-in page: {e}");
+        }
+        mcp.sign_in = state;
+        if finished {
+            mcp.reauth = false;
+            if signed_in || reauth {
+                self.load_mcp_servers();
+            }
+            if signed_in {
+                self.api.app().focus();
+            }
+        }
+    }
+
+    pub fn answer_mcp_sign_in(&mut self) {
+        let Some(page) = self.settings_page_mut() else {
+            return;
+        };
+        let Some(prompt) = &page.mcp.sign_in.prompt else {
+            return;
+        };
+        let id = prompt.id.clone();
+        let value = std::mem::take(&mut page.mcp.answer.text);
+        page.mcp.answer = TextEdit::default();
+        if value.trim().is_empty() {
+            return;
+        }
+        self.api.call(
+            "answer_mcp_sign_in",
+            json!({"prompt": id, "value": value}),
+            |s, result: Result<SignIn, String>, tx| match result {
+                Ok(state) => s.show_mcp_sign_in(state, tx),
+                Err(e) => s.fail("Couldn't sign in to MCP server", e),
+            },
+        );
+    }
+
+    pub fn paste_mcp_redirect_url(&mut self) {
+        if let Some(page) = self.settings_page_mut() {
+            page.mcp.paste = true;
+        }
+    }
+
+    pub fn close_mcp_sign_in(&mut self) {
+        let Some(page) = self.settings_page_mut() else {
+            return;
+        };
+        let mcp = &mut page.mcp;
+        let attempt = mcp.attempt.take();
+        let refresh = mcp.reauth && mcp.sign_in.result.is_none();
+        mcp.starting = None;
+        mcp.paste = false;
+        mcp.reauth = false;
+        mcp.sign_in = SignIn::default();
+        mcp.feed = None;
+        if let Some(attempt) = attempt {
+            self.cancel_mcp_sign_in(attempt);
+        }
+        if refresh {
+            self.load_mcp_servers();
+        }
+    }
+
+    fn cancel_mcp_sign_in(&mut self, attempt: u64) {
+        self.api.call(
+            "cancel_mcp_sign_in",
+            json!({"attempt": attempt}),
+            |_, _: Result<Value, String>, _| {},
+        );
+    }
+
+    pub fn mcp_sign_out(&mut self, server: &str) {
+        self.close_mcp_sign_in();
+        let Some(page) = self.settings_page_mut() else {
+            return;
+        };
+        page.mcp.signing_out = Some(server.to_owned());
+        self.api.call(
+            "mcp_sign_out",
+            json!({"server": server}),
+            |s, result: Result<McpList, String>, _| match result {
+                Ok(list) => {
+                    if let Some(page) = s.settings_page_mut() {
+                        page.mcp.list = Some(Ok(list));
+                        page.mcp.signing_out = None;
+                    }
+                }
+                Err(e) => {
+                    s.fail("Couldn't sign out of MCP server", e);
+                    s.load_mcp_servers();
+                }
+            },
+        );
+    }
+
     pub fn close_settings(&mut self) {
         let Some(page) = self.settings_page_mut() else {
             return;
         };
         let pairing = page.phone.pairing().is_some();
         let signing_in = page.accounts.sign_in.provider.is_some();
+        let mcp_signing_in = page.mcp.sign_in.provider.is_some();
         let previous = page.previous.take();
         if signing_in {
             self.close_sign_in();
+        }
+        if mcp_signing_in {
+            self.close_mcp_sign_in();
         }
         if pairing {
             self.api.call(

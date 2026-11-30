@@ -187,6 +187,11 @@ fn subscription(
             json!({"event": "sign_in", "subscription": id}),
             out,
         ))),
+        "mcp_sign_in" => Ok(Box::pin(push(
+            engine.mcp_sign_in().subscribe(),
+            json!({"event": "mcp_sign_in", "subscription": id}),
+            out,
+        ))),
         "chats" => Ok(Box::pin(push(
             engine.subscribe(),
             json!({"event": "chats", "subscription": id}),

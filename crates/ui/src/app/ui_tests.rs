@@ -1070,6 +1070,7 @@ fn pages_swap_without_showing_through_or_sliding() {
             |s| s.show_settings_section(Section::Appearance),
             |s| s.show_settings_section(Section::Model),
             |s| s.show_settings_section(Section::Resources),
+            |s| s.show_settings_section(Section::Mcp),
             |s| s.show_settings_section(Section::Phone),
             State::close_settings,
         ],
@@ -1394,6 +1395,148 @@ fn model_and_resource_settings_group_items_and_scroll_long_model_lists() {
             .iter()
             .any(|e| e.key.as_deref() == Some("resource-extensions-Built-in"))
     );
+}
+
+#[test]
+fn mcp_settings_shows_tool_counts_toggles_and_auth_controls() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| {
+        s.open_settings();
+        s.show_settings_section(Section::Mcp);
+        let page = s.settings_page_mut().unwrap();
+        page.mcp.refreshing = false;
+        page.mcp.list = Some(Ok(crate::data::McpList {
+            servers: vec![
+                crate::data::McpServer {
+                    name: "local".into(),
+                    enabled: true,
+                    state: crate::data::McpState::Connected,
+                    transport: "lspyx mcp serve".into(),
+                    tool_count: 3,
+                    tools: vec!["explore".into(), "diagnostics".into(), "rename".into()],
+                    resources: false,
+                    oauth: false,
+                    has_stored_auth: false,
+                    auth_provider: None,
+                    error: None,
+                },
+                crate::data::McpServer {
+                    name: "sentry".into(),
+                    enabled: true,
+                    state: crate::data::McpState::Connected,
+                    transport: "https://mcp.sentry.dev/mcp".into(),
+                    tool_count: 1,
+                    tools: vec!["search_issues".into()],
+                    resources: false,
+                    oauth: true,
+                    has_stored_auth: true,
+                    auth_provider: None,
+                    error: None,
+                },
+                crate::data::McpServer {
+                    name: "linear".into(),
+                    enabled: true,
+                    state: crate::data::McpState::NeedsAuth,
+                    transport: "https://mcp.linear.app/mcp".into(),
+                    tool_count: 0,
+                    tools: Vec::new(),
+                    resources: false,
+                    oauth: true,
+                    has_stored_auth: false,
+                    auth_provider: None,
+                    error: None,
+                },
+                crate::data::McpServer {
+                    name: "paused".into(),
+                    enabled: false,
+                    state: crate::data::McpState::Disabled,
+                    transport: "npx paused-mcp".into(),
+                    tool_count: 0,
+                    tools: Vec::new(),
+                    resources: false,
+                    oauth: false,
+                    has_stored_auth: false,
+                    auth_provider: None,
+                    error: None,
+                },
+            ],
+            errors: Vec::new(),
+        }));
+    });
+    settle(&mut ui);
+
+    let elements = ui.elements();
+    let texts: Vec<&str> = elements.iter().filter_map(|e| e.text.as_deref()).collect();
+    assert!(texts.contains(&"3 of 4 enabled"), "{texts:?}");
+    assert!(texts.contains(&"3 tools"), "{texts:?}");
+    assert!(texts.contains(&"1 tool"), "{texts:?}");
+    assert!(texts.contains(&"Needs sign-in"), "{texts:?}");
+    assert!(texts.contains(&"Disabled"), "{texts:?}");
+
+    let sentry = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("mcp-sentry"))
+        .expect("sentry row");
+    assert!(
+        elements
+            .iter()
+            .any(|e| { e.path.starts_with(&sentry.path) && e.label.as_deref() == Some("Re-auth") })
+    );
+    assert!(
+        elements.iter().any(|e| {
+            e.path.starts_with(&sentry.path) && e.label.as_deref() == Some("Sign out")
+        })
+    );
+
+    let linear = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("mcp-linear"))
+        .expect("linear row");
+    assert!(
+        elements
+            .iter()
+            .any(|e| { e.path.starts_with(&linear.path) && e.label.as_deref() == Some("Sign in") })
+    );
+
+    let local = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("mcp-local"))
+        .expect("local row");
+    assert!(!elements.iter().any(|e| {
+        e.path.starts_with(&local.path)
+            && matches!(e.label.as_deref(), Some("Sign in" | "Re-auth" | "Sign out"))
+    }));
+
+    // Active sign-in shows browser status and transitions to the redirect URL field on Paste URL.
+    ui.update(|s, _| {
+        let mcp = &mut s.settings_page_mut().unwrap().mcp;
+        mcp.sign_in = crate::data::SignIn {
+            attempt: 1,
+            provider: Some("linear".into()),
+            browser: Some("https://auth.linear.app/authorize".into()),
+            prompt: Some(crate::data::SignInPrompt {
+                id: "p1".into(),
+                kind: crate::data::PromptKind::ManualCode,
+                message: "Paste the redirect URL from your browser".into(),
+                placeholder: Some("http://127.0.0.1:.../callback?code=...".into()),
+                options: Vec::new(),
+            }),
+            ..crate::data::SignIn::default()
+        };
+    });
+    settle(&mut ui);
+    let paste = ui
+        .elements()
+        .into_iter()
+        .find(|e| e.label.as_deref() == Some("Paste URL"))
+        .expect("Paste URL button");
+    click(&mut ui, &paste);
+    let after_paste = ui.elements();
+    assert!(after_paste.iter().any(|e| {
+        e.label
+            .as_deref()
+            .is_some_and(|l| l.contains("Paste the redirect URL"))
+    }));
 }
 
 fn drag_and_copy(ui: &mut rune::Runtime<State>, from: (f32, f32), to: (f32, f32)) {

@@ -52,6 +52,7 @@ pub(crate) fn start(program: &Path, extensions: &Path) -> Result<(Pi, mpsc::Rece
         session: Session::None,
         extensions: vec![extensions.join("pi-setup.js")],
         env: Vec::new(),
+        no_mcp: true,
     })
 }
 

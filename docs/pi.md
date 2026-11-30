@@ -41,6 +41,7 @@ The Codex and Antigravity sources aren't documented, so either may change withou
 - An account sign-in starts a local callback server for the browser, and also asks a `manual_code` prompt in case the page can't reach it. The prompt's signal aborts when the callback wins, and an RPC dialog then resolves with no message to the client.
 - An account sign-in's method `select` lists the browser first, and `pi auth login` takes it without asking.
 - `logout` removes only what `auth.json` stores. Environment variables and models.json stay.
+- Global MCP servers live in `mcp.json`, and OAuth credentials in `mcp-auth.json` keyed by `mcp__<name>|<url>` (with hyphens replaced by underscores) or legacy `<url>`. `pi mcp list --json` exits 1 when an enabled server isn't connected or a config entry is invalid while still printing valid JSON. `pi mcp logout` removes stored credentials without connecting. MCP OAuth sign-in runs `createMcpExtension` with a custom `openUrl` callback so the desktop app opens the browser instead of the engine.
 
 ## Session files
 
