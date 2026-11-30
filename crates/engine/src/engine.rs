@@ -18,6 +18,7 @@ use crate::attachments::{self, Attachment};
 use crate::index::{self, Index};
 use crate::live::{self, Live};
 use crate::login;
+use crate::mcp;
 use crate::models::{Available, Catalog, Model, Sources};
 use crate::pi::{Event, Options, Pi, Session};
 use crate::pi_setup;
@@ -61,6 +62,13 @@ pub struct Config {
 }
 
 impl Config {
+    pub fn agent_dir(&self) -> PathBuf {
+        self.sessions_dir
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| self.home.join(".pi/agent"))
+    }
+
     pub fn attachments_dir(&self) -> PathBuf {
         self.sessions_dir.with_file_name("attachments")
     }
@@ -101,7 +109,10 @@ struct Inner {
     cleanup: Mutex<Option<JoinHandle<()>>>,
     /// Each resource change rewrites pi's settings, so they run one at a time.
     resources: tokio::sync::Mutex<()>,
+    /// Each MCP toggle rewrites mcp.json, so they run one at a time.
+    mcp_servers: tokio::sync::Mutex<()>,
     sign_in: SignIn,
+    mcp_sign_in: SignIn,
 }
 
 impl Drop for Inner {
@@ -400,7 +411,9 @@ impl Engine {
             pairing: watch::channel(None).0,
             cleanup: Mutex::default(),
             resources: tokio::sync::Mutex::default(),
+            mcp_servers: tokio::sync::Mutex::default(),
             sign_in: SignIn::default(),
+            mcp_sign_in: SignIn::default(),
             config,
         }));
         drop(start.send(Arc::downgrade(&engine.0)));
@@ -1137,8 +1150,11 @@ impl Engine {
         pi_setup::ask(&config.pi, &config.extensions, config.grace, request).await
     }
 
-    pub fn sign_in(&self) -> &SignIn {
-        &self.0.sign_in
+    pub fn sign_in(&self, target: sign_in::Target) -> &SignIn {
+        match target {
+            sign_in::Target::Accounts => &self.0.sign_in,
+            sign_in::Target::Mcp => &self.0.mcp_sign_in,
+        }
     }
 
     pub fn start_sign_in(&self, provider: &str, api_key: bool) -> Result<sign_in::State> {
@@ -1153,6 +1169,35 @@ impl Engine {
         self.pi_setup(json!({"topic": "signOut", "provider": provider}))
             .await?;
         self.accounts().await
+    }
+
+    pub async fn mcp_servers(&self) -> Result<mcp::McpList> {
+        let config = &self.0.config;
+        mcp::list(&config.pi, &config.agent_dir()).await
+    }
+
+    /// Toggles a global MCP server in `mcp.json` and returns the refreshed server list.
+    pub async fn set_mcp_server(&self, server: &str, enabled: bool) -> Result<mcp::McpList> {
+        let _one = self.0.mcp_servers.lock().await;
+        self.pi_setup(json!({"topic": "setMcpEnabled", "server": server, "enabled": enabled}))
+            .await?;
+        self.mcp_servers().await
+    }
+
+    pub fn start_mcp_sign_in(&self, server: &str, reauth: bool) -> Result<sign_in::State> {
+        let config = &self.0.config;
+        self.0.mcp_sign_in.start_request(
+            &config.pi,
+            &config.extensions,
+            server,
+            json!({"topic": "mcpSignIn", "server": server, "reauth": reauth}),
+        )
+    }
+
+    /// Removes stored OAuth credentials for `server` and returns the refreshed server list.
+    pub async fn mcp_sign_out(&self, server: &str) -> Result<mcp::McpList> {
+        mcp::sign_out(&self.0.config.pi, server).await?;
+        self.mcp_servers().await
     }
 
     pub async fn set_settings(&self, settings: Settings) -> Result<Settings> {
@@ -1695,6 +1740,7 @@ impl Engine {
             session,
             extensions,
             env,
+            no_mcp: false,
         };
         let sources = self.0.catalog.sources()?;
         let (pi, events) = Pi::start(&options)?;

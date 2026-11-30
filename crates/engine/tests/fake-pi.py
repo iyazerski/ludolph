@@ -66,6 +66,61 @@ def polish():
     print(f"\n{' '.join(words).capitalize()}. ({model}, {thinking})\n")
 
 
+def agent_dir():
+    return os.path.dirname(os.environ.get("FAKE_PI_SESSIONS", ""))
+
+
+def mcp_key(name, url):
+    norm = url if url.endswith("/") or url.count("/") >= 3 else url + "/"
+    return f"mcp__{name.replace('-', '_')}|{norm}"
+
+
+def mcp_cli(args):
+    """Answer like `pi mcp list --json` and `pi mcp logout`."""
+    base = agent_dir()
+    cfg_path = os.path.join(base, "mcp.json")
+    auth_path = os.path.join(base, "mcp-auth.json")
+    cfg = json.load(open(cfg_path)) if os.path.isfile(cfg_path) else {"mcpServers": {}}
+    auth = json.load(open(auth_path)) if os.path.isfile(auth_path) else {}
+    servers_cfg = cfg.get("mcpServers", {})
+    cmd = args[0] if args else ""
+    if cmd == "list":
+        reports = []
+        failed = False
+        for name, entry in servers_cfg.items():
+            enabled = entry.get("enabled", True) is not False
+            url = entry.get("url")
+            transport = url or " ".join([entry.get("command", ""), *entry.get("args", [])]).strip()
+            if not enabled:
+                state, tools = "disabled", []
+            elif url and not any(k.lower() == "authorization" for k in entry.get("headers", {})):
+                if mcp_key(name, url) in auth:
+                    state, tools = "connected", ["search", "read"]
+                else:
+                    state, tools = "needs-auth", []
+                    failed = True
+            else:
+                state, tools = "connected", ["ping", "status", "run"]
+            reports.append({
+                "name": name, "scope": "global", "source": cfg_path, "enabled": enabled,
+                "exposure": "codemode", "transport": transport, "state": state, "tools": tools,
+            })
+        print(json.dumps({"servers": reports, "errors": []}))
+        sys.exit(1 if failed else 0)
+    if cmd == "logout":
+        rest = [a for a in args[1:] if a != "--"]
+        name = rest[0]
+        entry = servers_cfg.get(name, {})
+        url = entry.get("url")
+        if url:
+            auth.pop(mcp_key(name, url), None)
+            with open(auth_path, "w") as f:
+                json.dump(auth, f)
+        print(f'Signed out of MCP server "{name}".')
+        sys.exit(0)
+    sys.exit(1)
+
+
 def setup(command):
     """Answer like pi-setup.js. A sign-in asks for the key in a dialog, and an
     account one shows a device code first. Signed-in providers go in a file next
@@ -90,6 +145,46 @@ def setup(command):
         with open(path, "w") as f:
             f.writelines(p + "\n" for p in stored if p != request["provider"])
         return reply({"ok": None})
+    if topic == "setMcpEnabled":
+        cfg_path = os.path.join(agent_dir(), "mcp.json")
+        cfg = json.load(open(cfg_path))
+        entry = cfg["mcpServers"][request["server"]]
+        if request["enabled"]:
+            entry.pop("enabled", None)
+        else:
+            entry["enabled"] = False
+        with open(cfg_path, "w") as f:
+            json.dump(cfg, f, indent=2)
+        return reply({"ok": None})
+    if topic == "mcpSignIn":
+        base = agent_dir()
+        cfg = json.load(open(os.path.join(base, "mcp.json")))
+        server = request["server"]
+        url = cfg["mcpServers"][server]["url"]
+        auth_path = os.path.join(base, "mcp-auth.json")
+        auth = json.load(open(auth_path)) if os.path.isfile(auth_path) else {}
+        if request.get("reauth"):
+            auth.pop(mcp_key(server, url), None)
+            with open(auth_path, "w") as f:
+                json.dump(auth, f)
+        notify({"ludolphSignIn": {"event": {"type": "auth_url",
+                                            "url": f"https://auth.example.com/authorize?server={server}"}}})
+        asked = {"ludolphSignIn": {"prompt": {"type": "manual_code",
+                                              "message": "Paste the redirect URL from your browser"}}}
+        dialog = f"m{time.time()}"
+        emit({"type": "extension_ui_request", "id": dialog, "method": "input", "title": json.dumps(asked)})
+        for line in sys.stdin:
+            answer = json.loads(line)
+            if answer["type"] == "extension_ui_response" and answer["id"] == dialog:
+                break
+        else:
+            sys.exit(0)
+        if not str(answer.get("value", "")).startswith("http://127.0.0.1"):
+            return reply({"error": "invalid redirect URL"})
+        auth[mcp_key(server, url)] = {"tokens": {"access_token": answer["value"]}}
+        with open(auth_path, "w") as f:
+            json.dump(auth, f)
+        return reply({"ok": None})
     if not request["apiKey"]:
         notify({"ludolphSignIn": {"event": {"type": "device_code", "userCode": "ABCD-1234",
                                              "verificationUri": "https://example.com/device",
@@ -109,6 +204,9 @@ def setup(command):
         f.write(request["provider"] + "\n")
     reply({"ok": None})
 
+
+if len(sys.argv) > 1 and sys.argv[1] == "mcp":
+    mcp_cli(sys.argv[2:])
 
 if "-p" in sys.argv:
     prompt_arg = sys.argv[sys.argv.index("--system-prompt") + 1]

@@ -1,0 +1,69 @@
+import { expect, test } from "bun:test";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { setMcpEnabled, signInMcp } from "../lib/mcp.ts";
+
+test("toggles enabled in mcp.json while preserving formatting and unrelated entries", async () => {
+	const dir = await mkdtemp(join("/tmp", "pi-mcp-test-"));
+	try {
+		const path = join(dir, "mcp.json");
+		const original =
+			'{\n\t"autoEnableCodemode": true,\n\t"mcpServers": {\n\t\t"sentry": {\n\t\t\t"url": "https://mcp.sentry.dev/mcp"\n\t\t},\n\t\t"local": {\n\t\t\t"command": "echo",\n\t\t\t"args": ["hi"]\n\t\t}\n\t}\n}\n';
+		await writeFile(path, original);
+
+		setMcpEnabled(dir, "sentry", false);
+		const disabledText = await readFile(path, "utf8");
+		expect(disabledText).toContain('\t"mcpServers"');
+		expect(JSON.parse(disabledText)).toEqual({
+			autoEnableCodemode: true,
+			mcpServers: {
+				sentry: { url: "https://mcp.sentry.dev/mcp", enabled: false },
+				local: { command: "echo", args: ["hi"] },
+			},
+		});
+
+		setMcpEnabled(dir, "sentry", true);
+		expect(await readdir(dir)).toEqual(["mcp.json"]);
+		expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
+			autoEnableCodemode: true,
+			mcpServers: {
+				sentry: { url: "https://mcp.sentry.dev/mcp" },
+				local: { command: "echo", args: ["hi"] },
+			},
+		});
+
+		expect(() => setMcpEnabled(dir, "missing", false)).toThrow(/does not define/);
+
+		await writeFile(path, "{ broken");
+		expect(() => setMcpEnabled(dir, "sentry", false)).toThrow();
+		expect(await readFile(path, "utf8")).toBe("{ broken");
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test("signInMcp rejects disabled, stdio, static-header, and provider-auth servers", async () => {
+	const dir = await mkdtemp(join("/tmp", "pi-mcp-signin-test-"));
+	const ctx = { cwd: "/", ui: { notify() {}, input: async () => undefined, select: async () => undefined } } as unknown as ExtensionCommandContext;
+	try {
+		await writeFile(
+			join(dir, "mcp.json"),
+			JSON.stringify({
+				mcpServers: {
+					stdio: { command: "echo" },
+					bearer: { url: "https://example.com/mcp", headers: { Authorization: "Bearer tok" } },
+					provider: { url: "https://example.com/mcp", auth: { provider: "radius" } },
+					off: { url: "https://example.com/mcp", enabled: false },
+				},
+			}),
+		);
+		await expect(signInMcp(ctx, dir, "missing")).rejects.toThrow(/No MCP server/);
+		await expect(signInMcp(ctx, dir, "off")).rejects.toThrow(/disabled/);
+		await expect(signInMcp(ctx, dir, "stdio")).rejects.toThrow(/does not use OAuth/);
+		await expect(signInMcp(ctx, dir, "bearer")).rejects.toThrow(/does not use OAuth/);
+		await expect(signInMcp(ctx, dir, "provider")).rejects.toThrow(/Accounts/);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});

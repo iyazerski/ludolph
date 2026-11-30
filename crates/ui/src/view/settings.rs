@@ -10,8 +10,8 @@ use super::widgets::{self, busy, dot};
 use super::{icons, theme};
 use crate::app::{ModelSelectorState, Outcome, QR_SIZE, Section, SettingsPage, State, Update};
 use crate::data::{
-    Account, GuiTool, LinkStatus, Notify, Pairing, PromptKind, RelayLink, ResourceKind,
-    ReviewModel, SendBehavior, SignInPrompt, ToolStatus, levels_of,
+    Account, GuiTool, LinkStatus, McpServer, McpState, Notify, Pairing, PromptKind, RelayLink,
+    ResourceKind, ReviewModel, SendBehavior, SignInPrompt, ToolStatus, levels_of,
 };
 use crate::prefs::{Accent, TextSize};
 
@@ -52,6 +52,7 @@ pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>
         }),
         Section::Accounts => accounts(page, k, layer),
         Section::Resources => resources(page, k),
+        Section::Mcp => mcp(page, k),
         Section::Phone => loaded(page, k, || phone(page, k)),
         Section::About => group(k, vec![about(page, k)]),
     };
@@ -114,6 +115,7 @@ fn title(section: Section) -> &'static str {
         Section::AgentTools => "Agent tools",
         Section::Model => "Model",
         Section::Resources => "Skills and extensions",
+        Section::Mcp => "MCP servers",
         Section::Phone => "Phone",
         Section::About => "About",
     }
@@ -127,6 +129,7 @@ fn key(section: Section) -> &'static str {
         Section::AgentTools => "agent-tools",
         Section::Model => "model",
         Section::Resources => "resources",
+        Section::Mcp => "mcp",
         Section::Phone => "phone",
         Section::About => "about",
     }
@@ -140,6 +143,7 @@ fn page_key(section: Section) -> &'static str {
         Section::AgentTools => "settings-agent-tools-page",
         Section::Model => "settings-model-page",
         Section::Resources => "settings-resources-page",
+        Section::Mcp => "settings-mcp-page",
         Section::Phone => "settings-phone-page",
         Section::About => "settings-about-page",
     }
@@ -153,6 +157,7 @@ fn section_icon(section: Section) -> &'static Icon {
         Section::AgentTools => &icons::EXTENSIONS,
         Section::Model => &icons::MODELS,
         Section::Resources => &icons::SKILL,
+        Section::Mcp => &icons::MCP,
         Section::Phone => &icons::PHONE,
         Section::About => &icons::INFO,
     }
@@ -242,8 +247,8 @@ fn add_account(
     layer: &mut Vec<El>,
 ) -> Vec<El> {
     let accounts = &page.accounts;
-    let state = &accounts.sign_in;
-    let running = state.provider.is_some() && state.result.is_none();
+    let state = &accounts.sign_in.state;
+    let running = accounts.sign_in.is_running();
     let options: Vec<ComboboxOption> = list
         .iter()
         .filter(|a| a.source.is_none())
@@ -317,8 +322,8 @@ fn line(k: &Kit, says: String, color: Color) -> El {
 }
 
 fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
-    let accounts = &page.accounts;
-    let state = &accounts.sign_in;
+    let flow = &page.accounts.sign_in;
+    let state = &flow.state;
     let cancel = || {
         Button::new("Cancel")
             .variant(ButtonVariant::Outline)
@@ -337,7 +342,7 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
         })
         .collect();
     // pi's browser callback usually wins over a pasted code.
-    let pasted = |p: &&SignInPrompt| p.kind != PromptKind::ManualCode || accounts.paste;
+    let pasted = |p: &&SignInPrompt| p.kind != PromptKind::ManualCode || flow.paste;
     if let Some(prompt) = state.prompt.as_ref().filter(pasted) {
         let label = prompt.message.trim_end().trim_end_matches(':');
         if prompt.kind == PromptKind::Select {
@@ -352,7 +357,7 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
             rows.push(status_row(el().grow(1.0), cancel()));
             return rows;
         }
-        let mut field = TextInput::new(&accounts.answer)
+        let mut field = TextInput::new(&flow.answer)
             .label(label)
             .placeholder(prompt.placeholder.as_deref().unwrap_or(""))
             .width(Some(CONTROL))
@@ -361,6 +366,7 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
                     .settings_page_mut()
                     .expect("the field is on the settings page")
                     .accounts
+                    .sign_in
                     .answer
             })
             .on_submit(|s: &mut State, _| s.answer_sign_in(None));
@@ -489,6 +495,354 @@ fn resources(page: &SettingsPage, k: &Kit) -> El {
         return failed(k, "No skills or extensions found.".to_owned());
     }
     out
+}
+
+fn mcp(page: &SettingsPage, k: &Kit) -> El {
+    let state = &page.mcp;
+    let list = match &state.list {
+        None => return loading(k),
+        Some(Err(why)) => {
+            return col()
+                .w_full()
+                .gap(10.0)
+                .child(failed(k, format!("Couldn't list pi's MCP servers: {why}")))
+                .child(
+                    row().pl(4.0).child(
+                        Button::new("Try again")
+                            .variant(ButtonVariant::Outline)
+                            .disabled(state.op.is_busy() || state.sign_in.is_running())
+                            .on_press(State::load_mcp_servers)
+                            .build(k),
+                    ),
+                );
+        }
+        Some(Ok(list)) => list,
+    };
+
+    let mut out = col().w_full().gap(12.0);
+    if !list.errors.is_empty() {
+        let rows = list
+            .errors
+            .iter()
+            .map(|err| {
+                row()
+                    .w_full()
+                    .px(PAD)
+                    .py(8.0)
+                    .child(line(k, err.clone(), k.c.danger.fg))
+            })
+            .collect();
+        out = out.child(group(k, rows));
+    }
+
+    if list.servers.is_empty() {
+        if list.errors.is_empty() {
+            out = out
+                .child(failed(
+                    k,
+                    "No MCP servers configured. Add them to ~/.pi/agent/mcp.json.".to_owned(),
+                ))
+                .child(
+                    row().pl(4.0).child(
+                        Button::new("Refresh")
+                            .variant(ButtonVariant::Outline)
+                            .disabled(state.op.is_busy() || state.sign_in.is_running())
+                            .on_press(State::load_mcp_servers)
+                            .build(k),
+                    ),
+                );
+        }
+        return out;
+    }
+
+    let enabled = list.servers.iter().filter(|s| s.enabled).count();
+    let header_action = if state.op.is_loading() {
+        busy(14.0, k)
+    } else {
+        Button::new("Refresh")
+            .variant(ButtonVariant::Ghost)
+            .control_size(ControlSize::Regular)
+            .disabled(state.op.is_busy() || state.sign_in.is_running())
+            .on_press(State::load_mcp_servers)
+            .build(k)
+    };
+    let header = row()
+        .w_full()
+        .px(PAD)
+        .py(6.0)
+        .center_y()
+        .gap(8.0)
+        .child(
+            text(format!("{enabled} of {} enabled", list.servers.len()))
+                .font(k.ty.text_small_medium)
+                .color(k.c.text_muted)
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .child(header_action);
+
+    let mut rows = Vec::with_capacity(list.servers.len());
+    for server in &list.servers {
+        rows.push(mcp_row(page, server, k));
+        let active_for_server =
+            state.sign_in.state.provider.as_deref() == Some(server.name.as_str());
+        if active_for_server {
+            rows.extend(mcp_sign_in_rows(page, &server.name, k));
+        }
+    }
+
+    out.child(
+        col()
+            .key("mcp-servers")
+            .w_full()
+            .radius(k.radius.lg)
+            .fill(k.c.layer_01)
+            .border(1.0, k.c.border_muted)
+            .child(header)
+            .child(el().w_full().h(1.0).fill(k.c.border_muted))
+            .child(divided(k, rows)),
+    )
+}
+
+fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
+    let mcp = &page.mcp;
+    let signing_in_any = mcp.sign_in.is_running();
+    let signing_in_this =
+        signing_in_any && mcp.sign_in.state.provider.as_deref() == Some(&server.name);
+    let signing_out_this = mcp.op.signing_out(&server.name);
+    let busy_all = signing_in_any || mcp.op.is_busy();
+
+    let status = mcp_status(server, k);
+    let top = row()
+        .w_full()
+        .center_y()
+        .gap(8.0)
+        .child(
+            text(server.name.clone())
+                .font(k.ty.ui)
+                .color(k.c.text_base)
+                .truncate(),
+        )
+        .child(status);
+
+    let subtitle = match (&server.auth_provider, server.state) {
+        (Some(provider), McpState::NeedsAuth) => {
+            format!(
+                "Sign in to {provider} under Accounts · {}",
+                server.transport
+            )
+        }
+        (Some(provider), _) => format!("Uses {provider} account · {}", server.transport),
+        (None, _) => server.transport.clone(),
+    };
+    let mut info = col().grow(1.0).min_w(0.0).gap(2.0).child(top).child(
+        text(subtitle)
+            .font(k.ty.text_small)
+            .color(k.c.text_muted)
+            .truncate()
+            .help(server.transport.clone()),
+    );
+    if server.state == McpState::Failed
+        && let Some(err) = server.error.as_deref().filter(|e| !e.trim().is_empty())
+    {
+        let first = err.lines().next().unwrap_or(err).trim();
+        info = info.child(
+            text(first.to_owned())
+                .font(k.ty.text_small)
+                .color(k.c.danger.fg)
+                .wrap()
+                .help(err.to_owned()),
+        );
+    }
+
+    let mut controls = row().center_y().gap(8.0);
+    if server.oauth && server.auth_provider.is_none() {
+        if signing_out_this {
+            controls = controls.child(busy(16.0, k));
+        } else if !signing_in_this {
+            if server.enabled && server.state == McpState::NeedsAuth {
+                if server.has_stored_auth {
+                    let name = server.name.clone();
+                    controls = controls.child(
+                        Button::new("Sign out")
+                            .variant(ButtonVariant::Outline)
+                            .disabled(busy_all)
+                            .on_press(move |s: &mut State| s.mcp_sign_out(&name))
+                            .build(k),
+                    );
+                }
+                let name = server.name.clone();
+                controls = controls.child(
+                    Button::new("Sign in")
+                        .variant(ButtonVariant::Neutral)
+                        .disabled(busy_all)
+                        .on_press(move |s: &mut State| s.start_mcp_sign_in(&name, false))
+                        .build(k),
+                );
+            } else if server.enabled && server.has_stored_auth {
+                let reauth_name = server.name.clone();
+                let out_name = server.name.clone();
+                controls = controls
+                    .child(
+                        Button::new("Re-auth")
+                            .variant(ButtonVariant::Outline)
+                            .help("Sign in again in your browser")
+                            .disabled(busy_all)
+                            .on_press(move |s: &mut State| s.start_mcp_sign_in(&reauth_name, true))
+                            .build(k),
+                    )
+                    .child(
+                        Button::new("Sign out")
+                            .variant(ButtonVariant::Outline)
+                            .disabled(busy_all)
+                            .on_press(move |s: &mut State| s.mcp_sign_out(&out_name))
+                            .build(k),
+                    );
+            } else if !server.enabled && server.has_stored_auth {
+                let name = server.name.clone();
+                controls = controls.child(
+                    Button::new("Sign out")
+                        .variant(ButtonVariant::Outline)
+                        .disabled(busy_all)
+                        .on_press(move |s: &mut State| s.mcp_sign_out(&name))
+                        .build(k),
+                );
+            }
+        }
+    }
+
+    let toggle_name = server.name.clone();
+    let toggle = Switch::new(server.enabled)
+        .hide_label()
+        .label(format!("Enable {}", server.name))
+        .disabled(busy_all)
+        .on_toggle(move |s: &mut State| s.toggle_mcp_server(&toggle_name))
+        .build(k);
+    controls = controls.child(toggle);
+
+    status_row(info, controls).key(format!("mcp-{}", server.name))
+}
+
+fn mcp_status(server: &McpServer, k: &Kit) -> El {
+    let mut badge = row().center_y().gap(5.0);
+    if !server.enabled || server.state == McpState::Disabled {
+        return badge
+            .child(dot(k.c.icon_muted))
+            .child(text("Disabled").font(k.ty.text_small).color(k.c.text_muted));
+    }
+    match server.state {
+        McpState::Connected => {
+            let count = if server.tools.len() == 1 {
+                "1 tool".to_owned()
+            } else {
+                format!("{} tools", server.tools.len())
+            };
+            badge = badge
+                .child(dot(k.c.success.icon))
+                .child(text(count).font(k.ty.text_small).color(k.c.text_muted));
+            if !server.tools.is_empty() {
+                badge = badge.help(server.tools.join(", "));
+            }
+            badge
+        }
+        McpState::NeedsAuth => badge.child(dot(k.c.warning.icon)).child(
+            text("Needs sign-in")
+                .font(k.ty.text_small)
+                .color(k.c.warning.fg),
+        ),
+        McpState::Failed => badge
+            .child(dot(k.c.danger.icon))
+            .child(text("Failed").font(k.ty.text_small).color(k.c.danger.fg)),
+        McpState::Connecting => badge.child(busy(12.0, k)).child(
+            text("Connecting…")
+                .font(k.ty.text_small)
+                .color(k.c.text_muted),
+        ),
+        McpState::Disconnected | McpState::Closed | McpState::Disabled | McpState::Unknown => {
+            badge.child(dot(k.c.icon_muted)).child(
+                text("Disconnected")
+                    .font(k.ty.text_small)
+                    .color(k.c.text_muted),
+            )
+        }
+    }
+}
+
+fn mcp_sign_in_rows(page: &SettingsPage, server: &str, k: &Kit) -> Vec<El> {
+    let flow = &page.mcp.sign_in;
+    let state = &flow.state;
+    if let Some(result) = &state.result {
+        let notice = if result.signed_in {
+            line(k, format!("Signed in to {server}."), k.c.success.fg)
+        } else {
+            let why = result.error.as_deref().unwrap_or("pi didn't say why");
+            line(k, format!("Couldn't sign in: {why}"), k.c.danger.fg)
+        };
+        return vec![status_row(notice, el())];
+    }
+
+    let cancel = || {
+        Button::new("Cancel")
+            .variant(ButtonVariant::Outline)
+            .on_press(State::close_mcp_sign_in)
+            .build(k)
+    };
+    if flow.paste
+        && let Some(prompt) = &state.prompt
+    {
+        let label = prompt.message.trim_end().trim_end_matches(':');
+        let field = TextInput::new(&flow.answer)
+            .label(label)
+            .placeholder(
+                prompt
+                    .placeholder
+                    .as_deref()
+                    .unwrap_or("http://127.0.0.1:.../callback?code=..."),
+            )
+            .width(Some(CONTROL))
+            .on_edit(|s: &mut State| {
+                &mut s
+                    .settings_page_mut()
+                    .expect("the field is on the settings page")
+                    .mcp
+                    .sign_in
+                    .answer
+            })
+            .on_submit(|s: &mut State, _| s.answer_mcp_sign_in())
+            .build(k);
+        let next = Button::new("Continue")
+            .variant(ButtonVariant::Neutral)
+            .on_press(State::answer_mcp_sign_in)
+            .build(k);
+        return vec![
+            wide(k, label, field),
+            status_row(el().grow(1.0), row().gap(8.0).child(cancel()).child(next)),
+        ];
+    }
+
+    let mut buttons = row().gap(8.0);
+    let says = if let Some(url) = &state.browser {
+        let page_url = url.clone();
+        buttons = buttons.child(
+            Button::new("Open page")
+                .variant(ButtonVariant::Outline)
+                .on_press_tx(move |_: &mut State, tx: &mut Tx| drop(tx.open_url(&page_url)))
+                .build(k),
+        );
+        if state.prompt.is_some() {
+            buttons = buttons.child(
+                Button::new("Paste URL")
+                    .variant(ButtonVariant::Ghost)
+                    .on_press(State::paste_mcp_redirect_url)
+                    .build(k),
+            );
+        }
+        "Finish signing in in your browser."
+    } else {
+        "Signing in…"
+    };
+    buttons = buttons.child(cancel());
+    vec![status_row(line(k, says.to_owned(), k.c.text_base), buttons)]
 }
 
 fn accents(s: &State, k: &Kit) -> El {

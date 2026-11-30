@@ -59,6 +59,10 @@ pub enum Tool {
     SetUpAgentTool,
     ListResources,
     SetResource,
+    ListMcpServers,
+    SetMcpServer,
+    McpSignIn,
+    McpSignOut,
     ListAccounts,
     AccountQuota,
     SignIn,
@@ -85,6 +89,10 @@ impl Tool {
                 | Self::SetUpAgentTool
                 | Self::ListResources
                 | Self::SetResource
+                | Self::ListMcpServers
+                | Self::SetMcpServer
+                | Self::McpSignIn
+                | Self::McpSignOut
                 | Self::ListAccounts
                 | Self::AccountQuota
                 | Self::SignIn
@@ -138,6 +146,10 @@ impl FromStr for Tool {
             "set_up_agent_tool" => Self::SetUpAgentTool,
             "list_resources" => Self::ListResources,
             "set_resource" => Self::SetResource,
+            "list_mcp_servers" => Self::ListMcpServers,
+            "set_mcp_server" => Self::SetMcpServer,
+            "mcp_sign_in" => Self::McpSignIn,
+            "mcp_sign_out" => Self::McpSignOut,
             "list_accounts" => Self::ListAccounts,
             "account_quota" => Self::AccountQuota,
             "sign_in" => Self::SignIn,
@@ -267,6 +279,25 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
         }
         Tool::ListResources => engine.resources(None).await,
         Tool::SetResource => engine.resources(Some(&parse(args)?)).await,
+        Tool::ListMcpServers => Ok(serde_json::to_value(engine.mcp_servers().await?)?),
+        Tool::SetMcpServer => {
+            let args: SetMcpArgs = parse(args)?;
+            Ok(serde_json::to_value(
+                engine.set_mcp_server(&args.server, args.enabled).await?,
+            )?)
+        }
+        Tool::McpSignIn => {
+            let args: McpSignInArgs = parse(args)?;
+            Ok(serde_json::to_value(
+                engine.start_mcp_sign_in(&args.server, args.reauth)?,
+            )?)
+        }
+        Tool::McpSignOut => {
+            let args: McpServerArgs = parse(args)?;
+            Ok(serde_json::to_value(
+                engine.mcp_sign_out(&args.server).await?,
+            )?)
+        }
         Tool::ListAccounts => engine.accounts().await,
         Tool::AccountQuota => engine.account_quota().await,
         Tool::SignIn => {
@@ -275,17 +306,24 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
                 engine.start_sign_in(&args.provider, args.api_key)?,
             )?)
         }
-        Tool::SignInState => Ok(serde_json::to_value(engine.sign_in().state())?),
+        Tool::SignInState => {
+            let args: SignInTargetArgs = parse(args)?;
+            Ok(serde_json::to_value(engine.sign_in(args.target).state())?)
+        }
         Tool::AnswerSignIn => {
             let args: AnswerArgs = parse(args)?;
             Ok(serde_json::to_value(
-                engine.sign_in().answer(&args.prompt, &args.value).await?,
+                engine
+                    .sign_in(args.target)
+                    .answer(&args.prompt, &args.value)
+                    .await?,
             )?)
         }
         Tool::CancelSignIn => {
             let args: AttemptArgs = parse(args)?;
-            engine.sign_in().cancel(args.attempt);
-            Ok(serde_json::to_value(engine.sign_in().state())?)
+            let sign_in = engine.sign_in(args.target);
+            sign_in.cancel(args.attempt);
+            Ok(serde_json::to_value(sign_in.state())?)
         }
         Tool::SignOut => {
             let args: ProviderArgs = parse(args)?;
@@ -330,7 +368,16 @@ struct SignInArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct SignInTargetArgs {
+    #[serde(default)]
+    target: crate::sign_in::Target,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct AnswerArgs {
+    #[serde(default)]
+    target: crate::sign_in::Target,
     prompt: String,
     value: String,
 }
@@ -338,6 +385,8 @@ struct AnswerArgs {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AttemptArgs {
+    #[serde(default)]
+    target: crate::sign_in::Target,
     attempt: u64,
 }
 
@@ -345,6 +394,27 @@ struct AttemptArgs {
 #[serde(deny_unknown_fields)]
 struct ProviderArgs {
     provider: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetMcpArgs {
+    server: String,
+    enabled: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct McpSignInArgs {
+    server: String,
+    #[serde(default)]
+    reauth: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct McpServerArgs {
+    server: String,
 }
 
 #[derive(Deserialize)]

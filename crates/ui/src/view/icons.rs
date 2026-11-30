@@ -151,6 +151,11 @@ pub static SKILL: Icon = icon(
     24.0,
     r#"<path d="M3.84 7.92a2.88 2.88 0 0 1 4.08-4.08l12.23 12.23a2.88 2.88 0 0 1-4.08 4.08Z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 10L10 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
 );
+pub static MCP: Icon = icon(
+    "mcp",
+    24.0,
+    r#"<path d="M12 22v-5M9 8V3M15 8V3M6 8h12v3a6 6 0 0 1-12 0V8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#,
+);
 pub static ALERT: Icon = icon(
     "alert",
     24.0,

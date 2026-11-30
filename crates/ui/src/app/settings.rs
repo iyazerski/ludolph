@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use super::{ModelSelectorState, Page, State, Window};
 use crate::client::Subscription;
 use crate::data::{
-    Account, GuiTool, LinkStatus, Pairing, PhoneLink, PromptKind, QuotaWindow, RelayLink, Resource,
-    ResourceKind, Settings, Setup, SignIn, ToolStatus, ToolStatuses,
+    Account, GuiTool, LinkStatus, McpList, McpState, Pairing, PhoneLink, PromptKind, QuotaWindow,
+    RelayLink, Resource, ResourceKind, Settings, Setup, SignIn, ToolStatus, ToolStatuses,
 };
 use crate::update;
 
@@ -33,18 +33,20 @@ pub enum Section {
     AgentTools,
     Model,
     Resources,
+    Mcp,
     Phone,
     About,
 }
 
 impl Section {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::General,
         Self::Appearance,
         Self::Accounts,
         Self::AgentTools,
         Self::Model,
         Self::Resources,
+        Self::Mcp,
         Self::Phone,
         Self::About,
     ];
@@ -64,10 +66,96 @@ pub struct SettingsPage {
     pub resources: Option<Result<Vec<Resource>, String>>,
     /// A switch is saving; the next one waits, since each rewrites pi's settings.
     pub resource_saving: bool,
+    pub mcp: Mcp,
     pub accounts: Accounts,
     pub phone: Phone,
     pub update: Update,
     previous: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignInTarget {
+    Accounts,
+    Mcp,
+}
+
+impl SignInTarget {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Accounts => "accounts",
+            Self::Mcp => "mcp",
+        }
+    }
+}
+
+/// Shared sign-in controller for pi account providers and MCP OAuth servers.
+#[derive(Default)]
+pub struct SignInFlow {
+    pub state: SignIn,
+    pub answer: TextEdit,
+    /// The user pastes the browser's code or redirect URL when the loopback callback can't connect.
+    pub paste: bool,
+    phase: SignInPhase,
+    feed: Option<Subscription>,
+}
+
+impl SignInFlow {
+    pub fn is_running(&self) -> bool {
+        self.state.provider.is_some() && self.state.result.is_none()
+    }
+}
+
+#[derive(Default)]
+enum SignInPhase {
+    #[default]
+    Idle,
+    /// Waiting for the engine to accept a start request.
+    Starting { id: u64 },
+    /// Following one engine attempt; snapshots with an older revision are dropped.
+    Following { attempt: u64, revision: Option<u64> },
+}
+
+/// Page-level operation on MCP servers; only one list or mutation runs at a time.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub enum McpOp {
+    #[default]
+    Idle,
+    Loading(u64),
+    Toggling(u64),
+    SigningOut {
+        id: u64,
+        server: String,
+    },
+}
+
+impl McpOp {
+    pub fn id(&self) -> Option<u64> {
+        match self {
+            Self::Idle => None,
+            Self::Loading(id) | Self::Toggling(id) | Self::SigningOut { id, .. } => Some(*id),
+        }
+    }
+
+    pub fn is_busy(&self) -> bool {
+        !matches!(self, Self::Idle)
+    }
+
+    pub fn is_loading(&self) -> bool {
+        matches!(self, Self::Loading(_))
+    }
+
+    pub fn signing_out(&self, server: &str) -> bool {
+        matches!(self, Self::SigningOut { server: s, .. } if s == server)
+    }
+}
+
+/// pi's global MCP servers and their OAuth sign-in. Listing connects enabled servers, so they load
+/// when the section first shows.
+#[derive(Default)]
+pub struct Mcp {
+    pub list: Option<Result<McpList, String>>,
+    pub op: McpOp,
+    pub sign_in: SignInFlow,
 }
 
 /// pi's providers and their sign-in. Listing them starts a pi, so they load when their section
@@ -77,19 +165,10 @@ pub struct Accounts {
     pub list: Option<Result<Vec<Account>, String>>,
     pub picker: ComboboxState,
     pub chosen: Option<String>,
-    pub sign_in: SignIn,
-    pub answer: TextEdit,
+    pub sign_in: SignInFlow,
     pub signing_out: Option<String>,
     /// Each signed-in account's limits by provider, read after the list since it's slower.
     pub quota: HashMap<String, Vec<QuotaWindow>>,
-    /// The engine's sign-in this page shows; other states are late replies about earlier ones.
-    attempt: Option<u64>,
-    /// The start sent last, while its attempt isn't known yet. A reply for another start is late.
-    starting: Option<u64>,
-    starts: u64,
-    /// The user pastes the browser's code, since its page couldn't reach Ludolph.
-    pub paste: bool,
-    feed: Option<Subscription>,
 }
 
 impl Accounts {
@@ -230,6 +309,7 @@ impl State {
                 tools: Tools::default(),
                 resources: None,
                 resource_saving: false,
+                mcp: Mcp::default(),
                 accounts: Accounts::default(),
                 phone: Phone {
                     state: None,
@@ -256,9 +336,16 @@ impl State {
         };
         page.close_open_picker();
         page.section = section;
-        let (resources, accounts) = (page.resources.is_none(), page.accounts.list.is_none());
+        let (resources, mcp, accounts) = (
+            page.resources.is_none(),
+            page.mcp.list.is_none() && !page.mcp.op.is_busy(),
+            page.accounts.list.is_none(),
+        );
         if section == Section::Resources && resources {
             self.resources_call("list_resources", json!({}));
+        }
+        if section == Section::Mcp && mcp {
+            self.load_mcp_servers();
         }
         // Model groups its picker by provider and titles each group with the account's name.
         if matches!(section, Section::Accounts | Section::Model) && accounts {
@@ -308,117 +395,181 @@ impl State {
         }
     }
 
+    fn sign_in_flow_mut(&mut self, target: SignInTarget) -> Option<&mut SignInFlow> {
+        let page = self.settings_page_mut()?;
+        Some(match target {
+            SignInTarget::Accounts => &mut page.accounts.sign_in,
+            SignInTarget::Mcp => &mut page.mcp.sign_in,
+        })
+    }
+
     pub fn start_sign_in(&mut self, api_key: bool) {
-        let Some(page) = self.settings_page_mut() else {
+        let Some(provider) = self.settings_page().and_then(|p| p.accounts.chosen.clone()) else {
             return;
         };
-        let Some(provider) = page.accounts.chosen.clone() else {
-            return;
-        };
-        let accounts = &mut page.accounts;
-        accounts.answer = TextEdit::default();
-        accounts.paste = false;
-        accounts.starts += 1;
-        let start = accounts.starts;
-        accounts.starting = Some(start);
-        accounts.attempt = None;
-        accounts.sign_in = SignIn {
-            provider: Some(provider.clone()),
-            ..SignIn::default()
-        };
-        if accounts.feed.is_none() {
-            let feed = self
-                .api
-                .subscribe("sign_in", json!({}), |s, _, _| s.refresh_sign_in());
-            if let Some(page) = self.settings_page_mut() {
-                page.accounts.feed = Some(feed);
-            }
-        }
-        self.api.call(
+        self.start_sign_in_flow(
+            SignInTarget::Accounts,
+            provider.clone(),
             "sign_in",
             json!({"provider": provider, "apiKey": api_key}),
-            move |s, result: Result<SignIn, String>, tx| s.started_sign_in(start, result, tx),
         );
     }
 
-    fn started_sign_in(&mut self, start: u64, result: Result<SignIn, String>, tx: &mut Tx) {
-        let page = self.settings_page_mut();
-        let wanted = page.is_some_and(|p| p.accounts.starting == Some(start));
+    fn start_sign_in_flow(
+        &mut self,
+        target: SignInTarget,
+        label: String,
+        tool: &'static str,
+        args: Value,
+    ) {
+        self.sign_in_starts += 1;
+        let start = self.sign_in_starts;
+        let Some(flow) = self.sign_in_flow_mut(target) else {
+            return;
+        };
+        flow.answer = TextEdit::default();
+        flow.paste = false;
+        flow.phase = SignInPhase::Starting { id: start };
+        flow.state = SignIn {
+            provider: Some(label),
+            ..SignIn::default()
+        };
+        if flow.feed.is_none() {
+            let feed = self.api.subscribe(
+                "sign_in",
+                json!({"target": target.as_str()}),
+                move |s, _, _| s.refresh_sign_in_flow(target),
+            );
+            if let Some(flow) = self.sign_in_flow_mut(target) {
+                flow.feed = Some(feed);
+            }
+        }
+        self.api
+            .call(tool, args, move |s, result: Result<SignIn, String>, tx| {
+                s.started_sign_in_flow(target, start, result, tx);
+            });
+    }
+
+    pub(crate) fn started_sign_in_flow(
+        &mut self,
+        target: SignInTarget,
+        start: u64,
+        result: Result<SignIn, String>,
+        tx: &mut Tx,
+    ) {
+        let wanted = self
+            .sign_in_flow_mut(target)
+            .is_some_and(|f| matches!(f.phase, SignInPhase::Starting { id } if id == start));
         match result {
             // Cancelling names the attempt, so it does nothing once a newer start replaced it.
-            Ok(state) if !wanted => self.cancel_sign_in(state.attempt),
+            Ok(state) if !wanted => self.cancel_sign_in_flow(target, state.attempt),
             Ok(state) => {
-                if let Some(page) = self.settings_page_mut() {
-                    page.accounts.starting = None;
-                    page.accounts.attempt = Some(state.attempt);
+                if let Some(flow) = self.sign_in_flow_mut(target) {
+                    flow.phase = SignInPhase::Following {
+                        attempt: state.attempt,
+                        revision: None,
+                    };
                 }
-                self.show_sign_in(state, tx);
+                self.show_sign_in_flow(target, state, tx);
                 // Updates sent before the attempt was known were dropped.
-                self.refresh_sign_in();
+                self.refresh_sign_in_flow(target);
             }
             Err(e) => {
-                if let Some(page) = self.settings_page_mut().filter(|_| wanted) {
-                    page.accounts.starting = None;
-                    page.accounts.sign_in = SignIn::default();
+                if wanted && let Some(flow) = self.sign_in_flow_mut(target) {
+                    flow.phase = SignInPhase::Idle;
+                    flow.state = SignIn::default();
+                    flow.feed = None;
                 }
-                self.fail("Couldn't start signing in", e);
+                let title = match target {
+                    SignInTarget::Accounts => "Couldn't start signing in",
+                    SignInTarget::Mcp => "Couldn't start MCP sign-in",
+                };
+                self.fail(title, e);
             }
         }
     }
 
-    fn refresh_sign_in(&mut self) {
+    fn refresh_sign_in_flow(&mut self, target: SignInTarget) {
         self.api.call(
             "sign_in_state",
-            json!({}),
-            |s, result: Result<SignIn, String>, tx| match result {
-                Ok(state) => s.show_sign_in(state, tx),
+            json!({"target": target.as_str()}),
+            move |s, result: Result<SignIn, String>, tx| match result {
+                Ok(state) => s.show_sign_in_flow(target, state, tx),
                 Err(e) => eprintln!("sign_in_state: {e}"),
             },
         );
     }
 
-    fn show_sign_in(&mut self, state: SignIn, tx: &mut Tx) {
-        let Some(page) = self.settings_page_mut() else {
+    pub(crate) fn show_sign_in_flow(&mut self, target: SignInTarget, state: SignIn, tx: &mut Tx) {
+        let Some(flow) = self.sign_in_flow_mut(target) else {
             return;
         };
-        if page.accounts.attempt != Some(state.attempt) {
+        let SignInPhase::Following { attempt, revision } = &mut flow.phase else {
+            return;
+        };
+        if *attempt != state.attempt || revision.is_some_and(|prev| state.revision <= prev) {
             return;
         }
-        let accounts = &mut page.accounts;
-        let signed_in =
-            accounts.sign_in.result.is_none() && state.result.as_ref().is_some_and(|r| r.signed_in);
-        if accounts.sign_in.prompt.as_ref().map(|p| &p.id) != state.prompt.as_ref().map(|p| &p.id) {
-            accounts.answer = TextEdit::default();
+        *revision = Some(state.revision);
+        let finished = flow.state.result.is_none() && state.result.is_some();
+        let signed_in = finished && state.result.as_ref().is_some_and(|r| r.signed_in);
+        if flow.state.prompt.as_ref().map(|p| &p.id) != state.prompt.as_ref().map(|p| &p.id) {
+            flow.answer = TextEdit::default();
         }
         // Each page opens once, when the engine first reports it.
         let browser = state
             .browser
             .as_ref()
-            .filter(|url| accounts.sign_in.browser.as_ref() != Some(url));
+            .filter(|url| flow.state.browser.as_ref() != Some(url));
         let device_page = state
             .device_code
             .as_ref()
-            .filter(|code| code.open && accounts.sign_in.device_code.as_ref() != Some(code))
+            .filter(|code| code.open && flow.state.device_code.as_ref() != Some(code))
             .map(|code| &code.url);
         for url in browser.into_iter().chain(device_page) {
             if let Err(e) = tx.open_url(url) {
                 eprintln!("opening a sign-in page: {e}");
             }
         }
-        accounts.sign_in = state;
-        if signed_in {
-            accounts.chosen = None;
-            self.load_accounts();
-            // The user approved it in the browser, so Ludolph comes back to show it worked.
-            self.api.app().focus();
+        flow.state = state;
+        if finished {
+            flow.feed = None;
+            match target {
+                SignInTarget::Accounts => {
+                    if signed_in {
+                        if let Some(page) = self.settings_page_mut() {
+                            page.accounts.chosen = None;
+                        }
+                        self.load_accounts();
+                        // The user approved it in the browser, so Ludolph comes back to show it worked.
+                        self.api.app().focus();
+                    }
+                }
+                SignInTarget::Mcp => {
+                    // Refresh on every terminal outcome: pi may save tokens before a post-auth
+                    // reconnect fails, or clear them during re-auth.
+                    self.load_mcp_servers();
+                    if signed_in {
+                        self.api.app().focus();
+                    }
+                }
+            }
         }
     }
 
     pub fn answer_sign_in(&mut self, choice: Option<String>) {
-        let Some(page) = self.settings_page_mut() else {
+        self.answer_sign_in_flow(SignInTarget::Accounts, choice);
+    }
+
+    pub fn answer_mcp_sign_in(&mut self) {
+        self.answer_sign_in_flow(SignInTarget::Mcp, None);
+    }
+
+    fn answer_sign_in_flow(&mut self, target: SignInTarget, choice: Option<String>) {
+        let Some(flow) = self.sign_in_flow_mut(target) else {
             return;
         };
-        let Some(prompt) = &page.accounts.sign_in.prompt else {
+        let Some(prompt) = &flow.state.prompt else {
             return;
         };
         let id = prompt.id.clone();
@@ -427,50 +578,72 @@ impl State {
         let value = match choice {
             Some(choice) => choice,
             None => {
-                let text = std::mem::take(&mut page.accounts.answer.text);
-                page.accounts.answer = TextEdit::default();
+                let text = std::mem::take(&mut flow.answer.text);
+                flow.answer = TextEdit::default();
                 text
             }
         };
         if value.trim().is_empty() && !blank_ok {
             return;
         }
+        let title = match target {
+            SignInTarget::Accounts => "Couldn't sign in",
+            SignInTarget::Mcp => "Couldn't sign in to MCP server",
+        };
         self.api.call(
             "answer_sign_in",
-            json!({"prompt": id, "value": value}),
-            |s, result: Result<SignIn, String>, tx| match result {
-                Ok(state) => s.show_sign_in(state, tx),
-                Err(e) => s.fail("Couldn't sign in", e),
+            json!({"target": target.as_str(), "prompt": id, "value": value}),
+            move |s, result: Result<SignIn, String>, tx| match result {
+                Ok(state) => s.show_sign_in_flow(target, state, tx),
+                Err(e) => s.fail(title, e),
             },
         );
     }
 
     pub fn paste_sign_in_code(&mut self) {
-        if let Some(page) = self.settings_page_mut() {
-            page.accounts.paste = true;
+        if let Some(flow) = self.sign_in_flow_mut(SignInTarget::Accounts) {
+            flow.paste = true;
+        }
+    }
+
+    pub fn paste_mcp_redirect_url(&mut self) {
+        if let Some(flow) = self.sign_in_flow_mut(SignInTarget::Mcp) {
+            flow.paste = true;
         }
     }
 
     pub fn close_sign_in(&mut self) {
-        let Some(page) = self.settings_page_mut() else {
-            return;
-        };
-        let accounts = &mut page.accounts;
-        let attempt = accounts.attempt.take();
-        accounts.starting = None;
-        accounts.paste = false;
-        accounts.sign_in = SignIn::default();
-        accounts.feed = None;
-        // A start still on its way is cancelled when its reply comes.
-        if let Some(attempt) = attempt {
-            self.cancel_sign_in(attempt);
+        self.close_sign_in_flow(SignInTarget::Accounts);
+    }
+
+    pub fn close_mcp_sign_in(&mut self) {
+        if self.close_sign_in_flow(SignInTarget::Mcp) {
+            self.load_mcp_servers();
         }
     }
 
-    fn cancel_sign_in(&mut self, attempt: u64) {
+    fn close_sign_in_flow(&mut self, target: SignInTarget) -> bool {
+        let Some(flow) = self.sign_in_flow_mut(target) else {
+            return false;
+        };
+        let was_running = flow.is_running();
+        let prev = std::mem::take(&mut flow.phase);
+        flow.paste = false;
+        flow.state = SignIn::default();
+        flow.feed = None;
+        // A start still on its way is cancelled when its reply comes.
+        if let SignInPhase::Following { attempt, .. } = prev
+            && was_running
+        {
+            self.cancel_sign_in_flow(target, attempt);
+        }
+        was_running
+    }
+
+    fn cancel_sign_in_flow(&mut self, target: SignInTarget, attempt: u64) {
         self.api.call(
             "cancel_sign_in",
-            json!({"attempt": attempt}),
+            json!({"target": target.as_str(), "attempt": attempt}),
             |_, _: Result<Value, String>, _| {},
         );
     }
@@ -532,15 +705,143 @@ impl State {
         );
     }
 
+    fn mcp_idle(&self) -> bool {
+        self.settings_page()
+            .is_some_and(|p| !p.mcp.op.is_busy() && !p.mcp.sign_in.is_running())
+    }
+
+    fn finish_mcp_mutation(
+        &mut self,
+        id: u64,
+        result: Result<McpList, String>,
+        fail_title: &'static str,
+    ) {
+        let mut err = None;
+        if let Some(page) = self.settings_page_mut()
+            && page.mcp.op.id() == Some(id)
+        {
+            page.mcp.op = McpOp::Idle;
+            match result {
+                Ok(list) => page.mcp.list = Some(Ok(list)),
+                Err(e) => err = Some(e),
+            }
+        }
+        if let Some(e) = err {
+            self.fail(fail_title, e);
+            self.load_mcp_servers();
+        }
+    }
+
+    pub fn load_mcp_servers(&mut self) {
+        if !self.mcp_idle() {
+            return;
+        }
+        self.mcp_ops += 1;
+        let id = self.mcp_ops;
+        if let Some(page) = self.settings_page_mut() {
+            page.mcp.op = McpOp::Loading(id);
+        }
+        self.api.call(
+            "list_mcp_servers",
+            json!({}),
+            move |s, result: Result<McpList, String>, _| {
+                if let Some(page) = s.settings_page_mut()
+                    && page.mcp.op == McpOp::Loading(id)
+                {
+                    page.mcp.list = Some(result);
+                    page.mcp.op = McpOp::Idle;
+                }
+            },
+        );
+    }
+
+    pub fn toggle_mcp_server(&mut self, name: &str) {
+        if !self.mcp_idle() {
+            return;
+        }
+        let id = self.mcp_ops + 1;
+        let Some(page) = self.settings_page_mut() else {
+            return;
+        };
+        let Some(Ok(list)) = page.mcp.list.as_mut() else {
+            return;
+        };
+        let Some(item) = list.servers.iter_mut().find(|s| s.name == name) else {
+            return;
+        };
+        item.enabled = !item.enabled;
+        let enabled = item.enabled;
+        if enabled {
+            item.state = McpState::Connecting;
+            item.error = None;
+        } else {
+            item.state = McpState::Disabled;
+            item.tools.clear();
+            item.error = None;
+        }
+        if page.mcp.sign_in.state.provider.as_deref() == Some(name)
+            && page.mcp.sign_in.state.result.is_some()
+        {
+            page.mcp.sign_in.state = SignIn::default();
+        }
+        page.mcp.op = McpOp::Toggling(id);
+        self.mcp_ops = id;
+        self.api.call(
+            "set_mcp_server",
+            json!({"server": name, "enabled": enabled}),
+            move |s, result: Result<McpList, String>, _| {
+                s.finish_mcp_mutation(id, result, "Couldn't change pi's MCP settings");
+            },
+        );
+    }
+
+    pub fn start_mcp_sign_in(&mut self, server: &str, reauth: bool) {
+        if !self.mcp_idle() {
+            return;
+        }
+        self.start_sign_in_flow(
+            SignInTarget::Mcp,
+            server.to_owned(),
+            "mcp_sign_in",
+            json!({"server": server, "reauth": reauth}),
+        );
+    }
+
+    pub fn mcp_sign_out(&mut self, server: &str) {
+        if !self.mcp_idle() {
+            return;
+        }
+        self.close_sign_in_flow(SignInTarget::Mcp);
+        self.mcp_ops += 1;
+        let id = self.mcp_ops;
+        if let Some(page) = self.settings_page_mut() {
+            page.mcp.op = McpOp::SigningOut {
+                id,
+                server: server.to_owned(),
+            };
+        }
+        self.api.call(
+            "mcp_sign_out",
+            json!({"server": server}),
+            move |s, result: Result<McpList, String>, _| {
+                s.finish_mcp_mutation(id, result, "Couldn't sign out of MCP server");
+            },
+        );
+    }
+
     pub fn close_settings(&mut self) {
         let Some(page) = self.settings_page_mut() else {
             return;
         };
         let pairing = page.phone.pairing().is_some();
-        let signing_in = page.accounts.sign_in.provider.is_some();
+        let signing_in = page.accounts.sign_in.state.provider.is_some();
+        let mcp_signing_in = page.mcp.sign_in.state.provider.is_some();
         let previous = page.previous.take();
         if signing_in {
-            self.close_sign_in();
+            self.close_sign_in_flow(SignInTarget::Accounts);
+        }
+        if mcp_signing_in {
+            self.close_sign_in_flow(SignInTarget::Mcp);
         }
         if pairing {
             self.api.call(

@@ -501,6 +501,8 @@ pub struct Account {
 #[serde(rename_all = "camelCase")]
 pub struct SignIn {
     pub attempt: u64,
+    #[serde(default)]
+    pub revision: u64,
     pub provider: Option<String>,
     pub browser: Option<String>,
     pub device_code: Option<DeviceCode>,
@@ -556,6 +558,45 @@ pub struct Resource {
 pub enum ResourceKind {
     Extensions,
     Skills,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpList {
+    pub servers: Vec<McpServer>,
+    #[serde(default)]
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpServer {
+    pub name: String,
+    pub enabled: bool,
+    pub state: McpState,
+    pub transport: String,
+    #[serde(default)]
+    pub tools: Vec<String>,
+    #[serde(default)]
+    pub oauth: bool,
+    #[serde(default)]
+    pub has_stored_auth: bool,
+    pub auth_provider: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum McpState {
+    Disabled,
+    Connecting,
+    Connected,
+    Disconnected,
+    NeedsAuth,
+    Failed,
+    Closed,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -17,6 +17,7 @@ fn options(cwd: &Path, env: &[(&str, &str)]) -> Options {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect(),
+        no_mcp: false,
     }
 }
 
