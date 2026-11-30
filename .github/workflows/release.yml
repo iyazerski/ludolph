@@ -1,51 +1,65 @@
 name: Release
 
+# Trigger manually from Actions (or `gh workflow run release.yml`).
+# Default is a dry run that uploads build artifacts; set publish=true on main to ship.
+# Keep Ludolph.zip, Ludolph-Setup.exe, and ludolph-linux-*.tar.gz stable:
+# install.sh and the in-app updaters download them by name.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "src/**"
-      - "crates/engine/**"
-      - "crates/ui/**"
-      - "crates/json-file/**"
-      - "crates/relay-proto/**"
-      - "extensions/**"
-      - "build.rs"
-      - "assets/**"
-      - ".gitattributes"
-      - "scripts/bundle.sh"
-      - "scripts/dmg.py"
-      - "scripts/windows.iss"
-      - "scripts/wsl-install.sh"
-      - "scripts/release_notes.sh"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/workflows/release.yml"
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release (main only)
+        type: boolean
+        default: false
+      bump:
+        description: Version bump (ignored if this commit already has a release)
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
 
 permissions:
   contents: read
 
 concurrency:
-  group: release
-  cancel-in-progress: false
+  group: ${{ (github.ref == 'refs/heads/main' && inputs.publish) && 'release' || format('release-check-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' || !inputs.publish }}
+
+env:
+  PUBLISH: ${{ github.ref == 'refs/heads/main' && inputs.publish }}
 
 jobs:
   version:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      version: ${{ steps.pick.outputs.version }}
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - name: Pick version
-        id: pick
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUMP: ${{ inputs.bump }}
+        # Bump from the latest semver release (drafts included). A re-run of this
+        # commit reuses its existing version.
         run: |
-          minor=$(sed -nE 's/^version = "([0-9]+\.[0-9]+)\..*"/\1/p' Cargo.toml)
-          patch=$(git tag --list "v$minor.*" | wc -l | tr -d ' ')
-          echo "version=$minor.$patch" >> "$GITHUB_OUTPUT"
+          releases=$(gh api "repos/$GH_REPO/releases?per_page=100")
+          version=$(jq -r --arg sha "$GITHUB_SHA" '[.[] | select(.target_commitish == $sha)][0].tag_name // "" | ltrimstr("v")' <<< "$releases")
+          if [ -z "$version" ]; then
+            latest=$(jq -r '[.[].tag_name | capture("^v(?<maj>[0-9]+)\\.(?<min>[0-9]+)\\.(?<pat>[0-9]+)$") | [(.maj|tonumber), (.min|tonumber), (.pat|tonumber)]] | max // [0,0,0] | join(".")' <<< "$releases")
+            IFS=. read -r maj min pat <<< "$latest"
+            case "$BUMP" in
+              major) version="$((maj + 1)).0.0" ;;
+              minor) version="${maj}.$((min + 1)).0" ;;
+              patch) version="${maj}.${min}.$((pat + 1))" ;;
+              *) echo "Unknown bump: $BUMP" >&2; exit 1 ;;
+            esac
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version $version"
 
   macos:
     needs: version
@@ -76,6 +90,14 @@ jobs:
           CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
         run: |
+          if [ -z "$CERT_P12" ]; then
+            if [ "$PUBLISH" = true ]; then
+              echo "::error::MACOS_CERT_P12 is required to publish a release"
+              exit 1
+            fi
+            echo "No signing certificate configured; dry run will sign ad hoc."
+            exit 0
+          fi
           keychain="$RUNNER_TEMP/signing.keychain-db"
           password="$(openssl rand -hex 16)"
           echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
@@ -86,13 +108,16 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/cert.p12"
+          echo "LUDOLPH_SIGN_IDENTITY=Ludolph Code Signing" >> "$GITHUB_ENV"
       - name: Package app
-        env:
-          LUDOLPH_SIGN_IDENTITY: Ludolph Code Signing
         run: |
           mkdir dist
           scripts/bundle.sh "target/$TARGET/release/ludolph" "$VERSION" dist
-          codesign --verify --strict -R "=identifier \"dev.iyazerski.ludolph\" and certificate leaf = H\"$(sed -nE 's/^leaf="([0-9a-f]+)"$/\1/p' install.sh)\"" dist/Ludolph.app
+          if [ -n "${LUDOLPH_SIGN_IDENTITY:-}" ]; then
+            codesign --verify --strict -R "=identifier \"dev.iyazerski.ludolph\" and certificate leaf = H\"$(sed -nE 's/^leaf="([0-9a-f]+)"$/\1/p' install.sh)\"" dist/Ludolph.app
+          else
+            codesign --verify --strict dist/Ludolph.app
+          fi
           # Without extended attributes, which `codesign --verify --strict` refuses
           # in install.sh and the updater.
           ditto -c -k --norsrc --noextattr --keepParent dist/Ludolph.app "dist/$ASSET"
@@ -106,7 +131,7 @@ jobs:
           name: macos
           path: dist/*
           compression-level: 0
-          retention-days: 1
+          retention-days: ${{ env.PUBLISH == 'true' && 1 || 7 }}
           if-no-files-found: error
 
   linux:
@@ -146,7 +171,7 @@ jobs:
           name: linux-${{ matrix.arch }}
           path: ${{ env.ASSET }}*
           compression-level: 0
-          retention-days: 1
+          retention-days: ${{ env.PUBLISH == 'true' && 1 || 7 }}
           if-no-files-found: error
       - name: Build WSL engine
         run: LUDOLPH_VERSION="$VERSION" cargo build --release --no-default-features --locked -p ludolph
@@ -159,7 +184,7 @@ jobs:
           name: wsl-engine-${{ matrix.arch }}
           path: ludolph-engine-linux-*.tar.gz
           compression-level: 0
-          retention-days: 1
+          retention-days: ${{ env.PUBLISH == 'true' && 1 || 7 }}
           if-no-files-found: error
 
   windows:
@@ -196,22 +221,28 @@ jobs:
           name: windows
           path: Ludolph-Setup.exe*
           compression-level: 0
-          retention-days: 1
+          retention-days: ${{ env.PUBLISH == 'true' && 1 || 7 }}
           if-no-files-found: error
 
   publish:
     needs: [version, macos, linux, windows]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.publish
+      && needs.macos.result == 'success' && needs.linux.result == 'success'
+      && needs.windows.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
-      pull-requests: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
           name: macos
@@ -241,32 +272,57 @@ jobs:
           sha=$(cut -d' ' -f1 dist/Ludolph-Setup.exe.sha256)
           printf '{"version":"%s","sha256":"%s"}\n' "$VERSION" "$sha" > dist/windows-update.json
           openssl dgst -sha256 -sign "$work/key.pem" -out dist/windows-update.sig dist/windows-update.json
-      - name: Publish GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+      - name: Prepare attestation subjects
         run: |
-          previous=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
-          changes=$(bash scripts/release_notes.sh "${previous:+$previous..}$GITHUB_SHA")
-          gh release create "v$VERSION" dist/* \
+          cat \
+            dist/Ludolph.dmg.sha256 \
+            dist/Ludolph.zip.sha256 \
+            dist/Ludolph-Setup.exe.sha256 \
+            dist/ludolph-linux-x86_64.tar.gz.sha256 \
+            dist/ludolph-linux-aarch64.tar.gz.sha256 \
+            | sed 's/ \*/  /' > "$RUNNER_TEMP/subjects.txt"
+      # Lets anyone check with gh attestation verify that a download was built here.
+      - uses: actions/attest@v4
+        with:
+          subject-checksums: ${{ runner.temp }}/subjects.txt
+      - name: Publish GitHub release
+        run: |
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            gh release upload "v$VERSION" dist/* --clobber
+            gh release edit "v$VERSION" --draft=false --latest
+            exit 0
+          fi
+          prev_tag=$(gh api "repos/$GH_REPO/releases?per_page=100" | jq -r --arg cur "v$VERSION" '[.[] | select(.draft == false and .tag_name != $cur)][0].tag_name // ""')
+          changes=""
+          if [ -n "$prev_tag" ]; then
+            changes=$(gh api "repos/$GH_REPO/compare/${prev_tag}...${GITHUB_SHA}" | jq -r '.commits | reverse | map("- " + (.commit.message | split("\n")[0]) + " (" + .sha[0:7] + ")") | join("\n")' || true)
+          fi
+          {
+            cat <<EOF
+          ## Downloads
+
+          Ludolph needs [pi](https://pi.dev).
+
+          - **Mac (macOS 13+, Apple silicon):** [Ludolph.dmg](https://github.com/$GH_REPO/releases/download/v$VERSION/Ludolph.dmg), install in Terminal (skips the first-time warning): `curl -fsSL https://raw.githubusercontent.com/$GH_REPO/main/install.sh | sh`, or Homebrew: `brew install --cask iyazerski/tap/ludolph`
+          - **Windows (with WSL):** [Ludolph-Setup.exe](https://github.com/$GH_REPO/releases/download/v$VERSION/Ludolph-Setup.exe) (guides WSL and pi setup; future updates install from Ludolph and keep the WSL engine in sync)
+          - **Linux (x86_64 & ARM64):** `curl -fsSL https://raw.githubusercontent.com/$GH_REPO/main/install.sh | sh` (installs `ludolph` to `~/.local/bin`)
+
+          > The Mac and Windows apps aren't notarized by Apple or signed by Microsoft yet. On Mac (`.dmg` or Homebrew), open Ludolph once, then go to **System Settings → Privacy & Security → Open Anyway**. On Windows, click **More info → Run anyway**.
+          >
+          > Check a download: `gh attestation verify Ludolph.dmg --repo $GH_REPO` ([more ways](https://github.com/$GH_REPO/blob/main/SECURITY.md#check-a-download)).
+
+          EOF
+            if [ -n "$changes" ]; then
+              printf '## What'''s new\n\n%s\n\n**Full changelog:** https://github.com/%s/compare/%s...v%s\n' \
+                "$changes" "$GH_REPO" "$prev_tag" "$VERSION"
+            else
+              printf 'Build from %s.\n' "${GITHUB_SHA::7}"
+            fi
+          } | gh release create "v$VERSION" dist/* \
             --target "$GITHUB_SHA" \
             --title "Ludolph v$VERSION" \
             --notes-file - \
-            --latest <<EOF
-          ## What's new
-
-          $changes
-
-          ## Install
-
-          Ludolph needs [pi](https://pi.dev). It runs on a Mac with Apple silicon, on Linux, and on Windows with pi in WSL.
-
-          - **Download:** get \`Ludolph.dmg\` below, open it, and drag Ludolph into Applications. The first time you open Ludolph, macOS blocks it because it isn't notarized: go to System Settings > Privacy & Security and click **Open Anyway**.
-          - **Homebrew:** \`brew install --cask iyazerski/tap/ludolph\`
-          - **Terminal:** \`curl -fsSL https://raw.githubusercontent.com/$GH_REPO/main/install.sh | sh\`
-          - **Linux:** run the Terminal command above. It installs \`ludolph\` to \`~/.local/bin\`.
-          - **Windows:** run \`Ludolph-Setup.exe\` below, then open Ludolph from the Start menu. It guides WSL and pi setup. Future updates install from Ludolph and keep its WSL engine in sync.
-          EOF
+            --latest
       - name: Update Homebrew cask
         env:
           DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
@@ -279,6 +335,8 @@ jobs:
           cd "$RUNNER_TEMP/tap"
           sed -i -E "s/^  version \".*\"/  version \"$VERSION\"/; s/^  sha256 \".*\"/  sha256 \"$sha\"/" Casks/ludolph.rb
           git diff --stat
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -am "Update Ludolph to $VERSION"
-          git push
+          if ! git diff --quiet; then
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -am "Update Ludolph to $VERSION"
+            git push
+          fi
