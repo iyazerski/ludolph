@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use super::api::Api;
 use super::client::Subscription;
 use super::data::{Chat, Chats};
-use super::prefs::{Frame, Prefs, ProjectPick, TextSize};
+use super::prefs::{Frame, Prefs, TextSize};
 
 pub use self::actions::Answer;
 pub use self::attach::Prep;
@@ -616,9 +616,9 @@ impl State {
             .is_some_and(|c| c.id == id)
     }
 
-    pub fn new_chat_in(&mut self, id: String) {
+    pub fn new_chat_in(&mut self, project: Option<String>) {
         let mut saved = self.prefs.borrow().new_chat.clone();
-        saved.project = ProjectPick::Project(id);
+        saved.project = project.into();
         self.show(Target::New(Draft::new(saved)));
         self.load_draft();
     }

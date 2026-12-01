@@ -95,7 +95,8 @@ fn project(s: &State, k: &Kit, key: String, items: &[&Chat]) -> El {
     let name = project.map_or("No project", |p| p.name.as_str());
     let collapsed = s.prefs.borrow().collapsed.contains(&key);
     let toggle = key.clone();
-    let mut folder = SidebarRow::new(name)
+    let id = project.map(|p| p.id.clone());
+    let folder = SidebarRow::new(name)
         .icon(if collapsed {
             &icons::FOLDER
         } else {
@@ -104,10 +105,8 @@ fn project(s: &State, k: &Kit, key: String, items: &[&Chat]) -> El {
         .on_select(move |s: &mut State, _| {
             s.prefs.borrow_mut().toggle_collapsed(&toggle);
             s.save_prefs();
-        });
-    if let Some(p) = project {
-        let id = p.id.clone();
-        folder = folder.trailing(
+        })
+        .trailing(
             IconButton::new(&icons::PLUS)
                 .variant(IconButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
@@ -118,7 +117,6 @@ fn project(s: &State, k: &Kit, key: String, items: &[&Chat]) -> El {
                 .focusable(false)
                 .group_opacity(0.0, 1.0),
         );
-    }
     // Pointer only: with selection following focus, the arrows would open and
     // close it as they passed.
     let folder = folder
