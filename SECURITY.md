@@ -21,7 +21,7 @@ Everything sent between your phone and your computer over the relay is end-to-en
 - Every release is built by [GitHub Actions](.github/workflows/release.yml) from the public source. The workflow attests each download, so anyone can check which commit and workflow run built it.
 - Every macOS release is signed with the same certificate. Ludolph's updater and `install.sh` refuse a download that isn't signed with it.
 - Every Windows update publishes a signed manifest (`windows-update.json` + `windows-update.sig`) verified against the RSA public key built into Ludolph (`assets/update-public-key.der`).
-- Every release includes `.sha256` checksums for `Ludolph.dmg`, `Ludolph.zip`, `Ludolph-Setup.exe`, and the Linux `.tar.gz` archives.
+- GitHub lists a SHA-256 digest for every release asset (shown on the release page and in the Releases API).
 - Ludolph isn't notarized by Apple or Authenticode-signed on Windows yet.
 
 ## Check a download
@@ -34,17 +34,17 @@ gh attestation verify Ludolph.dmg --repo iyazerski/ludolph
 
 This works for `Ludolph.dmg`, `Ludolph.zip`, `Ludolph-Setup.exe`, `ludolph-linux-x86_64.tar.gz`, and `ludolph-linux-aarch64.tar.gz` on attested releases and prints the commit and workflow run that built the file.
 
-Without the GitHub CLI, compare the file's SHA-256 with the release's `.sha256` file:
+Without the GitHub CLI, compare the file's SHA-256 against the digest shown next to the asset on the GitHub release page:
 
 ```sh
 # macOS
-shasum -a 256 -c Ludolph.dmg.sha256
+shasum -a 256 Ludolph.dmg
 
 # Linux
-sha256sum -c ludolph-linux-x86_64.tar.gz.sha256
+sha256sum ludolph-linux-x86_64.tar.gz
 ```
 
-On Windows, compare `Get-FileHash Ludolph-Setup.exe` in PowerShell with `Ludolph-Setup.exe.sha256`.
+On Windows, run `Get-FileHash Ludolph-Setup.exe` in PowerShell.
 
 You can also check that an installed `Ludolph.app` on macOS is signed with Ludolph's release certificate:
 

@@ -125,7 +125,6 @@ jobs:
           rm -rf dist/Ludolph.app
           cd dist
           shasum -a 256 "$ASSET" > "$ASSET.sha256"
-          shasum -a 256 Ludolph.dmg > Ludolph.dmg.sha256
       - uses: actions/upload-artifact@v7
         with:
           name: macos
@@ -165,11 +164,10 @@ jobs:
           cp LICENSE THIRD_PARTY_LICENSES.md "$share/"
           (cd extensions && bun install --frozen-lockfile && bun run build "$GITHUB_WORKSPACE/$share/pi")
           tar -czf "$ASSET" -C dist ludolph
-          sha256sum "$ASSET" > "$ASSET.sha256"
       - uses: actions/upload-artifact@v7
         with:
           name: linux-${{ matrix.arch }}
-          path: ${{ env.ASSET }}*
+          path: ${{ env.ASSET }}
           compression-level: 0
           retention-days: ${{ env.PUBLISH == 'true' && 1 || 7 }}
           if-no-files-found: error
@@ -213,13 +211,11 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" scripts/windows.iss
       - name: Package
-        run: |
-          cp target/Ludolph-Setup.exe Ludolph-Setup.exe
-          sha256sum Ludolph-Setup.exe > Ludolph-Setup.exe.sha256
+        run: cp target/Ludolph-Setup.exe Ludolph-Setup.exe
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: Ludolph-Setup.exe*
+          path: Ludolph-Setup.exe
           compression-level: 0
           retention-days: ${{ env.PUBLISH == 'true' && 1 || 7 }}
           if-no-files-found: error
@@ -269,18 +265,20 @@ jobs:
           openssl pkcs12 -legacy -in "$work/cert.p12" -passin env:CERT_PASSWORD -nocerts -nodes -out "$work/key.pem"
           openssl rsa -in "$work/key.pem" -RSAPublicKey_out -outform DER -out "$work/public.der"
           cmp assets/update-public-key.der "$work/public.der"
-          sha=$(cut -d' ' -f1 dist/Ludolph-Setup.exe.sha256)
+          sha=$(sha256sum dist/Ludolph-Setup.exe | cut -d' ' -f1)
           printf '{"version":"%s","sha256":"%s"}\n' "$VERSION" "$sha" > dist/windows-update.json
           openssl dgst -sha256 -sign "$work/key.pem" -out dist/windows-update.sig dist/windows-update.json
       - name: Prepare attestation subjects
         run: |
-          cat \
-            dist/Ludolph.dmg.sha256 \
-            dist/Ludolph.zip.sha256 \
-            dist/Ludolph-Setup.exe.sha256 \
-            dist/ludolph-linux-x86_64.tar.gz.sha256 \
-            dist/ludolph-linux-aarch64.tar.gz.sha256 \
-            | sed 's/ \*/  /' > "$RUNNER_TEMP/subjects.txt"
+          (
+            cd dist
+            sha256sum \
+              Ludolph.dmg \
+              Ludolph.zip \
+              Ludolph-Setup.exe \
+              ludolph-linux-x86_64.tar.gz \
+              ludolph-linux-aarch64.tar.gz
+          ) > "$RUNNER_TEMP/subjects.txt"
       # Lets anyone check with gh attestation verify that a download was built here.
       - uses: actions/attest@v4
         with:
@@ -298,26 +296,21 @@ jobs:
             changes=$(gh api "repos/$GH_REPO/compare/${prev_tag}...${GITHUB_SHA}" | jq -r '.commits | reverse | map("- " + (.commit.message | split("\n")[0]) + " (" + .sha[0:7] + ")") | join("\n")' || true)
           fi
           {
-            cat <<EOF
-          ## Downloads
-
-          Ludolph needs [pi](https://pi.dev).
-
-          - **Mac (macOS 13+, Apple silicon):** [Ludolph.dmg](https://github.com/$GH_REPO/releases/download/v$VERSION/Ludolph.dmg), install in Terminal (skips the first-time warning): \`curl -fsSL https://raw.githubusercontent.com/$GH_REPO/main/install.sh | sh\`, or Homebrew: \`brew install --cask iyazerski/tap/ludolph\`
-          - **Windows (with WSL):** [Ludolph-Setup.exe](https://github.com/$GH_REPO/releases/download/v$VERSION/Ludolph-Setup.exe) (guides WSL and pi setup; future updates install from Ludolph and keep the WSL engine in sync)
-          - **Linux (x86_64 & ARM64):** \`curl -fsSL https://raw.githubusercontent.com/$GH_REPO/main/install.sh | sh\` (installs \`ludolph\` to \`~/.local/bin\`)
-
-          > The Mac and Windows apps aren't notarized by Apple or signed by Microsoft yet. On Mac (\`.dmg\` or Homebrew), open Ludolph once, then go to **System Settings → Privacy & Security → Open Anyway**. On Windows, click **More info → Run anyway**.
-          >
-          > Check a download: \`gh attestation verify Ludolph.dmg --repo $GH_REPO\` ([more ways](https://github.com/$GH_REPO/blob/main/SECURITY.md#check-a-download)).
-
-          EOF
             if [ -n "$changes" ]; then
-              printf "## What's new\n\n%s\n\n**Full changelog:** https://github.com/%s/compare/%s...v%s\n" \
+              printf "## What's new\n\n%s\n\n**Full changelog:** https://github.com/%s/compare/%s...v%s\n\n" \
                 "$changes" "$GH_REPO" "$prev_tag" "$VERSION"
             else
-              printf 'Build from %s.\n' "${GITHUB_SHA::7}"
+              printf 'Build from %s.\n\n' "${GITHUB_SHA::7}"
             fi
+            cat <<EOF
+          ## Install
+
+          - **Mac (Apple silicon):** [Ludolph.dmg](https://github.com/$GH_REPO/releases/download/v$VERSION/Ludolph.dmg) · \`brew install --cask iyazerski/tap/ludolph\`
+          - **Windows (WSL):** [Ludolph-Setup.exe](https://github.com/$GH_REPO/releases/download/v$VERSION/Ludolph-Setup.exe)
+          - **Mac / Linux (Terminal):** \`curl -fsSL https://raw.githubusercontent.com/$GH_REPO/main/install.sh | sh\`
+
+          Needs [pi](https://pi.dev). See [install & unsigned-app notes](https://github.com/$GH_REPO#get-started) and [download verification](https://github.com/$GH_REPO/blob/main/SECURITY.md#check-a-download).
+          EOF
           } | gh release create "v$VERSION" dist/* \
             --target "$GITHUB_SHA" \
             --title "Ludolph v$VERSION" \
