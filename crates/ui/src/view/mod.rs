@@ -32,6 +32,7 @@ pub const CORNER: f32 = 14.0;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.zoom(s.prefs.borrow().text_size.zoom());
+    cx.tab_into_view();
     #[cfg(windows)]
     if s.window == Window::Main
         && !matches!(s.page, Page::Settings(_))

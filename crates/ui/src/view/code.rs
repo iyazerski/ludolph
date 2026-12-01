@@ -88,11 +88,8 @@ fn card(k: &Kit, key: &str, language: Option<&str>, source: &str, wrap: bool, co
         .child(rune::spacer())
         .child(
             IconButton::new(&icons::WORD_WRAP)
-                .variant(if wrap {
-                    IconButtonVariant::Ghost
-                } else {
-                    IconButtonVariant::GhostMuted
-                })
+                .variant(IconButtonVariant::GhostMuted)
+                .pressed(wrap)
                 .control_size(ControlSize::Small)
                 .label(if wrap {
                     "Disable word wrap"

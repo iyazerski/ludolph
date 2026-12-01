@@ -95,6 +95,7 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
             } else {
                 IconButtonVariant::GhostMuted
             })
+            .pressed(listening)
             .label(if listening {
                 "Stop dictating"
             } else {

@@ -1613,11 +1613,13 @@ Used by:
 - windows-future 0.3.2
 - windows-implement 0.60.2
 - windows-interface 0.59.3
+- windows-link 0.101.0
 - windows-link 0.2.1
 - windows-numerics 0.3.1
 - windows-registry 0.6.1
 - windows-result 0.4.1
 - windows-strings 0.5.1
+- windows-sys 0.101.0
 - windows-sys 0.52.0
 - windows-sys 0.59.0
 - windows-sys 0.61.2
@@ -2261,7 +2263,7 @@ Used by:
 - codespan-reporting 0.13.1
 - crypto-primes 0.7.2
 - rustls-platform-verifier 0.7.1
-- zune-core 0.5.3
+- zune-core 0.5.4
 - zune-jpeg 0.5.15
 
 ```text
@@ -7500,7 +7502,7 @@ Used by:
 - sha1 0.10.7
 - sha1 0.11.0
 - sha2 0.10.9
-- sha2 0.11.2
+- sha2 0.11.3
 - signature 2.2.0
 - signature 3.0.0
 - spki 0.7.3
@@ -10193,6 +10195,7 @@ limitations under the License.
 Used by:
 - accesskit_atspi_common 0.21.1
 - accesskit_macos 0.27.2
+- accesskit_unix 0.24.1
 - accesskit_windows 0.35.2
 - naga 30.0.1
 - parley_engine 0.12.0
@@ -10201,13 +10204,12 @@ Used by:
 - ab_glyph_rasterizer 0.1.10
 - accesskit 0.25.2
 - accesskit_consumer 0.39.2
-- accesskit_unix 0.24.1
 - allocator-api2 0.2.22
 - anyhow 1.0.105
 - arboard 3.7.0
 - asn1-rs-impl 0.2.0
 - async-trait 0.1.92
-- blake3 1.8.8
+- blake3 1.8.9
 - constant_time_eq 0.6.2
 - dispatch2 0.3.1
 - document-features 0.2.12
