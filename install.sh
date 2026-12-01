@@ -31,12 +31,8 @@ trap 'rm -rf "$install_tmp"' EXIT HUP INT TERM
 
 echo "Downloading $asset..."
 curl -fsSL "$download_url" -o "$install_tmp/$asset"
-curl -fsSL "$download_url.sha256" -o "$install_tmp/$asset.sha256"
 
 if [ "$os" = linux ]; then
-  # Linux releases aren't signed: the checksum, fetched over HTTPS like this script, only
-  # detects damage.
-  (cd "$install_tmp" && sha256sum -c "$asset.sha256")
   prefix="$HOME/.local"
   tar -xzf "$install_tmp/$asset" -C "$install_tmp"
   mkdir -p "$prefix/bin" "$prefix/share"
@@ -60,6 +56,7 @@ if [ "$os" = linux ]; then
   exit 0
 fi
 
+curl -fsSL "$download_url.sha256" -o "$install_tmp/$asset.sha256"
 (cd "$install_tmp" && shasum -a 256 -c "$asset.sha256")
 ditto -x -k "$install_tmp/$asset" "$install_tmp"
 if ! codesign --verify --strict -R "$signer" "$install_tmp/Ludolph.app"; then
