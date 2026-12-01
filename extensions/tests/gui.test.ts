@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 import { join, dirname } from "node:path";
 import { mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import gui from "../gui.ts";
+import routing from "../routing.ts";
 import { GuiArtifacts } from "../lib/gui-artifacts.ts";
 import { withTestSession } from "./helpers.ts";
 
@@ -48,4 +51,44 @@ test("rejects unavailable GUI models", async () => {
 		if (!browser) throw new Error("Browser tool not registered");
 		await expect(browser.execute("call", { task: "Read the page", model: "missing/gui" }, undefined, undefined, runner.createToolContext("call", undefined))).rejects.toThrow("unavailable");
 	});
+});
+
+test("exposes computer_use via codemode and merges GUI and web routing into tool_routing", async () => {
+	const stubTools = (pi: ExtensionAPI) => {
+		pi.registerTool({ name: "codemode", label: "codemode", description: "", parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) });
+		pi.registerTool({ name: "web_search", label: "web_search", description: "", exposure: "deferred", parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) });
+	};
+	for (const order of [[stubTools, routing, gui], [stubTools, gui, routing]]) {
+		await withTestSession(order, async (session) => {
+			const runner = session.extensionRunner;
+			expect(runner.getToolDefinition("computer_use")?.exposure).toBe("codemode");
+			expect(session.getActiveToolNames()).not.toContain("computer_use");
+			expect(session.getActiveToolNames()).toContain("browser_use");
+
+			const result = await runner.emitBeforeAgentStart(
+				{ messageType: "user", prompt: "hi" },
+				{
+					cwd: process.cwd(),
+					selectedTools: session.getActiveToolNames(),
+					toolGuidelines: {
+						read: ["Use read to examine files instead of cat or sed."],
+						edit: ["Use edit for targeted changes. Batch changes to one file in a single call.", "Keep oldText exact."],
+						write: ["Use write only for new files or complete rewrites."],
+						codemode: ["Use codemode to batch independent tool calls."],
+					},
+				},
+			);
+			const sections = result.systemPromptOptions.sections;
+			expect(sections.web_tools).toBeUndefined();
+			expect(sections.gui_subagents).toBeUndefined();
+			expect(sections.tool_routing).toMatch(/^Minimize tool turns and returned output\./);
+			expect(sections.tool_routing).toContain("`tools.web_search()`");
+			expect(sections.tool_routing).toContain("`tools.computer_use` in `codemode`");
+			expect(sections.tool_routing).toContain("Prefer `browser_use` over `computer_use`");
+			expect(result.systemPromptOptions.toolGuidelines.read).toEqual([]);
+			expect(result.systemPromptOptions.toolGuidelines.edit).toEqual(["Keep oldText exact."]);
+			expect(result.systemPromptOptions.toolGuidelines.write).toEqual([]);
+			expect(result.systemPromptOptions.toolGuidelines.codemode).toEqual([]);
+		});
+	}
 });

@@ -49,9 +49,9 @@ interface Role {
 	serverConfig: { command: string; args: string[] };
 	description: string;
 	prompt: string;
-	// `deferred` keeps a rarely used tool out of every request, schema and codemode listing alike,
-	// like the web tools: the gui_subagents prompt section names it instead.
-	exposure: "direct" | "deferred";
+	// `codemode` keeps `computer_use` off the top-level tool list while letting pi render its schema
+	// inside codemode, avoiding manual duplication in the system prompt.
+	exposure: "direct" | "codemode";
 	mainRule?: string;
 	serverExposure: "codemode" | "direct";
 }
@@ -64,14 +64,13 @@ const ROLES: Record<string, Role> = {
 		serverConfig: { command: "cua-driver", args: ["mcp"] },
 		description: [
 			"Delegate macOS app, window, menu, and dialog tasks to a cua-driver subagent on the user's desktop.",
-			"Returns Status (done, failed, needs_input), Result, Evidence, and Notes. State persists between calls.",
-			"Prefer CLI/API/file access when possible; use browser_use for web apps open in Chrome (Slack, Jira, dashboards) even if a desktop app exists.",
+			"Returns Status (done, failed, needs_input), Result, Evidence, and Notes; check Status and Evidence before relying on results. State persists between calls.",
 		].join(" "),
-		exposure: "deferred",
+		exposure: "codemode",
 		serverExposure: "codemode",
 		// Main agents fell back to osascript, which hung on a macOS automation permission prompt.
 		mainRule:
-			"For macOS UI inspection and control, use `computer_use`, not osascript, AppleScript, JXA, or other UI scripting: permission prompts can block until the user responds.",
+			"For macOS UI inspection and control, prefer CLI/API/file access when possible; otherwise use `tools.computer_use` in `codemode`, not osascript, AppleScript, JXA, or other UI scripting (permission prompts can block until the user responds).",
 		prompt: `Use cua-driver on the user's macOS desktop: query windows narrowly, act by element token with run_steps, and verify at checkpoints. Call get_guide when unsure. Don't quit apps or close windows you didn't open.
 
 ${SAFETY}
@@ -85,11 +84,12 @@ ${REPORT_FORMAT}`,
 		serverConfig: { command: "browse", args: ["mcp"] },
 		description: [
 			"Delegate interactive Chrome tasks, including forms, console/network inspection, and debugging, to a browse subagent in the user's running Chrome.",
-			"Returns Status (done, failed, needs_input), Result, Evidence, and Notes. State persists between calls.",
-			"Request screenshots for visual proof. For page content without interaction or login, prefer web tools.",
+			"Returns Status (done, failed, needs_input), Result, Evidence, and Notes; check Status and Evidence before relying on results. State persists between calls.",
+			"Request screenshots for visual proof.",
 		].join(" "),
 		exposure: "direct",
 		serverExposure: "direct",
+		mainRule: "For page content without interaction or login, prefer web tools over `browser_use`.",
 		prompt: `Use browse in the user's running Chrome:
 - Work only in tabs you open, and pass the tab id from each execute result to the next call. Close your tabs when done unless asked to keep them.
 - Batch dependent steps in one execute script (wait for target elements or text after navigating or clicking instead of calling snapshot() in a separate turn) and return only what you need.
@@ -107,8 +107,8 @@ const params = Type.Object({
 	task: Type.String({
 		description: "Self-contained task: the goal, the app or URL, input values, and what to report back.",
 	}),
-	files: Type.Optional(Type.Array(Type.String(), { description: "Local files to upload or open; staged privately for the child." })),
-	model: Type.Optional(Type.String({ description: "Per-call provider/model override. No automatic fallback." })),
+	files: Type.Optional(Type.Array(Type.String(), { description: "Local files to upload or open; staged privately for the child. Outputs are exported to temporary paths in the result; never stage GUI artifacts in a repository." })),
+	model: Type.Optional(Type.String({ description: "Per-call provider/model override. Use this instead of shell wrappers; change providers only when asked. No automatic fallback." })),
 	thinking: Type.Optional(StringEnum(THINKING_LEVELS, { description: "Per-call reasoning level." })),
 });
 
@@ -227,24 +227,21 @@ function setUpMain(pi: ExtensionAPI, roles: Record<string, Role>, extensionPath:
 
 	pi.on("before_agent_start", (event) => {
 		const active = pi.getActiveTools();
-		// Deferred tools are reached here from codemode scripts, so only while codemode is active.
 		const reachable = (role: Role): boolean =>
-			active.includes(role.exposure === "deferred" ? "codemode" : role.tool);
+			active.includes(role.exposure === "codemode" ? "codemode" : role.tool);
 		const tools = Object.values(roles).filter(reachable);
 		if (tools.length === 0) return;
 		const name = (role: Role): string =>
-			role.exposure === "deferred" ? `\`tools.${role.tool}({ task })\` in \`codemode\` (${role.server})` : `\`${role.tool}\` (${role.server})`;
+			role.exposure === "codemode" ? `\`tools.${role.tool}\` in \`codemode\` (${role.server})` : `\`${role.tool}\` (${role.server})`;
 		const preferBrowser = tools.some((role) => role.tool === "browser_use") && tools.some((role) => role.tool === "computer_use");
-		// Instructions shared across harnesses may name these MCP servers: point the model to the tools.
-		event.systemPromptOptions.sections.gui_subagents = [
-			`GUI automation uses subagents: ${tools.map(name).join(", ")}.`,
-			"Use these tools even when instructions name their MCP servers; those servers aren't connected here.",
+		// Instructions shared across harnesses may name these MCP servers: route them to the subagents.
+		const lines = [
+			`GUI automation: ${tools.map(name).join(", ")}. Use these subagents even when instructions name their MCP servers; those servers aren't connected here.`,
 			...(preferBrowser ? ["Prefer `browser_use` over `computer_use` for web apps open in Chrome (Slack, Jira, dashboards), even when a desktop app exists."] : []),
-			"Pass input paths in `files`; outputs are exported to temporary paths in the result. Never stage GUI artifacts in a repository.",
-			"Change models/reasoning with `model`/`thinking`, not shell wrappers. Change providers only when asked.",
-			"Check Status and Evidence before relying on results.",
 			...tools.flatMap((role) => (role.mainRule ? [role.mainRule] : [])),
-		].join("\n");
+		].map((line) => `- ${line}`);
+		const existing = event.systemPromptOptions.sections.tool_routing;
+		event.systemPromptOptions.sections.tool_routing = existing ? `${existing}\n${lines.join("\n")}` : lines.join("\n");
 	});
 }
 
