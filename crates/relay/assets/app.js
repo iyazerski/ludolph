@@ -1173,6 +1173,38 @@ function workedFold(ms, blocks, open, onToggle, changes) {
   return fold;
 }
 
+// Providers often end an error with the response body as JSON; its message is the readable part.
+function errorSummary(raw) {
+  const at = raw.indexOf("{");
+  let line = raw;
+  if (at >= 0) {
+    try {
+      const body = JSON.parse(raw.slice(at));
+      const message = [body?.error?.message, body?.message, body?.error].find(v => typeof v === "string");
+      const status = raw.slice(0, at).trimEnd().replace(/:+$/, "");
+      if (message) line = status ? `${status}: ${message}` : message;
+    } catch {}
+  }
+  return line.split(/\s+/).filter(Boolean).join(" ");
+}
+
+// Most errors come from the model provider and can't be fixed here, so show one quiet line
+// and keep the raw text behind a disclosure for reporting.
+function errorBlock(raw, attempts, fate, hint) {
+  const summary = errorSummary(raw);
+  const label = fate === "ended" ? summary
+    : fate === "retrying" ? `Retrying · ${summary}`
+    : attempts > 1 ? `Retried ${attempts} times · ${summary}` : `Retried · ${summary}`;
+  const note = [fate === "ended" && attempts > 1 && `Failed after ${attempts} attempts.`, hint && "Send a message to try again."]
+    .filter(Boolean).join(" ");
+  const expandable = summary !== raw || raw.length > 120;
+  const head = h(expandable ? "summary" : "div", { class: "head" }, icon("alert"), h("span", { class: "sum" }, label),
+    expandable ? icon("chevDown", "chev") : null);
+  return h(expandable ? "details" : "div", { class: `err${fate === "ended" ? "" : " quiet"}` }, head,
+    note ? h("div", { class: "note" }, note) : null,
+    expandable ? h("div", { class: "raw" }, raw) : null);
+}
+
 const textOf = m => m.parts.filter(p => p.kind === "text").map(p => p.text).join("\n\n");
 // A link to a file on the Mac, such as a pasted image, which the phone
 // can't open: its label stays, and the image chips open the images.
@@ -1643,7 +1675,10 @@ function chatView(machine, id, fromList) {
     const streaming = m.status === "streaming" || (isLast && isWorking());
     const parts = grouped(m.parts);
     const blocks = parts.map((p, i) => {
-      if (p.kind === "error") return h("div", { class: "errbox" }, p.error);
+      if (p.kind === "error") {
+        const fate = i < parts.length - 1 ? "recovered" : streaming ? "retrying" : "ended";
+        return errorBlock(p.error, p.attempts, fate, fate === "ended" && isLast);
+      }
       if (p.kind === "note") return h("div", { class: "turn-note" }, p.text);
       if (p.kind === "tools") return toolsBlock(m, p, streaming && expandTools && i === parts.length - 1);
       const body = markdownBody(p.text);
@@ -1699,7 +1734,7 @@ function chatView(machine, id, fromList) {
     const others = queue.filter(text => !pending.some(p => p.text === text)).map(queuedBubble);
     for (const text of queuedBubbles.keys()) if (!queue.includes(text)) queuedBubbles.delete(text);
     const failure = read.failure && !read.messages.some(m => m.parts.some(p => p.kind === "error" && p.error === read.failure))
-      ? h("div", { class: "errbox" }, read.failure) : null;
+      ? errorBlock(read.failure, 1, "ended", false) : null;
     reconcile(msgs, [older, ...nodes, ...(failure ? [failure] : []), ...pending.map(p => p.el), ...others, working, questionSlot]);
     older.classList.toggle("hide", !read.olderRemaining);
     drawWorking();

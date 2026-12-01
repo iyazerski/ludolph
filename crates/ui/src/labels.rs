@@ -146,6 +146,29 @@ impl ToolCall<'_> {
     }
 }
 
+/// Providers often end an error with the response body as JSON; its message is the readable part.
+pub fn error_summary(raw: &str) -> String {
+    let line = raw.find('{').and_then(|at| {
+        let body = serde_json::Deserializer::from_str(&raw[at..])
+            .into_iter::<serde_json::Value>()
+            .next()?
+            .ok()?;
+        let message = body["error"]["message"]
+            .as_str()
+            .or_else(|| body["message"].as_str())
+            .or_else(|| body["error"].as_str())?;
+        Some(match raw[..at].trim_end().trim_end_matches(':') {
+            "" => message.to_owned(),
+            status => format!("{status}: {message}"),
+        })
+    });
+    line.as_deref()
+        .unwrap_or(raw)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
@@ -225,4 +248,30 @@ pub fn tool_summary(tools: &[ToolCall]) -> String {
     chars
         .next()
         .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_summaries_keep_the_status_and_drop_the_json() {
+        for (raw, expected) in [
+            (
+                r#"503: {"message":"llmgate agent is not connected","type":"service_unavailable"}"#,
+                "503: llmgate agent is not connected",
+            ),
+            (
+                r#"429 {"type":"error","error":{"type":"rate_limit_error","message":"Monthly spend limit."},"request_id":"req_1"}"#,
+                "429: Monthly spend limit.",
+            ),
+            (
+                r#"bifrost API error (402): {"message":"Budget exceeded"}"#,
+                "bifrost API error (402): Budget exceeded",
+            ),
+            ("503 no available server\n", "503 no available server"),
+        ] {
+            assert_eq!(error_summary(raw), expected);
+        }
+    }
 }

@@ -858,7 +858,7 @@ fn text(message: &transcript::Message) -> String {
 
 fn error(message: &transcript::Message) -> Option<String> {
     message.parts.iter().find_map(|part| match part {
-        Part::Error { error } => Some(error.clone()),
+        Part::Error { error, .. } => Some(error.clone()),
         _ => None,
     })
 }

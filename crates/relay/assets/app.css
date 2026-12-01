@@ -302,7 +302,17 @@ a { color: inherit; text-decoration: none; }
 .msg.assistant { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .aborted { font-size: 13.5px; color: var(--tertiary); }
 .turn-note { font-size: 13px; color: var(--tertiary); text-align: center; }
-.errbox { font-size: 14px; color: var(--danger); background: rgb(from var(--danger) r g b / .08); padding: 10px 12px; border-radius: 12px; overflow-wrap: anywhere; }
+.err { font-size: 14px; color: var(--text); }
+.err.quiet { font-size: 13.5px; color: var(--tertiary); }
+.err .head { display: flex; align-items: center; gap: 8px; min-height: 26px; list-style: none; cursor: default; }
+.err .head::-webkit-details-marker { display: none; }
+.err .head .i { width: 15px; height: 15px; color: var(--danger); }
+.err.quiet .head .i { color: var(--tertiary); }
+.err .sum { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.err .head .chev { color: var(--tertiary); transform: rotate(-90deg); transition: transform .14s ease-out; }
+.err[open] .head .chev { transform: none; }
+.err .note { font-size: 12.5px; color: var(--tertiary); padding-left: 23px; }
+.err .raw { font-size: 13px; color: var(--secondary); padding: 4px 0 0 23px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
 .tools { font-size: 13.5px; line-height: 18px; color: var(--secondary); }
 .tools > button { display: flex; align-items: center; height: 26px; max-width: 100%; text-align: left; }
