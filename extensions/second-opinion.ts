@@ -1,10 +1,12 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { StringEnum } from "@earendil-works/pi-ai";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { resolveModel, runPi } from "./lib/child-pi.ts";
+import { resolveModel, runPi, THINKING_LEVELS, type Thinking } from "./lib/child-pi.ts";
 
 // Without extensions the child pi has no second_opinion tool, so reviews can't recurse.
 
 const TIMEOUT_MS = 20 * 60_000;
+const DEFAULT_THINKING: Thinking = "medium";
 
 const SETTINGS = "Ludolph Settings → Model → Second opinion";
 
@@ -29,6 +31,8 @@ const params = Type.Object({
 	request: Type.String({
 		description: "What's in scope and what to focus on, then the content: only the diff of the work in this conversation, or the plan or design.",
 	}),
+	model: Type.Optional(Type.String({ description: "Per-call provider/model override. No automatic fallback." })),
+	thinking: Type.Optional(StringEnum(THINKING_LEVELS, { description: "Per-call reasoning level." })),
 });
 
 interface Reviewer {
@@ -47,10 +51,40 @@ function family(id: string): string {
 	return word === "o" ? "gpt" : word;
 }
 
+function pickReviewer(
+	ctx: ExtensionContext,
+	requestedModel?: string,
+	requestedThinking?: unknown,
+): { model: string; thinking: string } {
+	const reviewers: Reviewer[] = JSON.parse(process.env.LUDOLPH_REVIEWERS ?? "[]");
+	const thinkingOverride = THINKING_LEVELS.find((level) => level === requestedThinking);
+	if (requestedModel) {
+		const resolved = resolveModel(ctx, requestedModel);
+		if (!resolved) {
+			throw new Error(`Reviewer model ${requestedModel} is unavailable. Pick an available model in ${SETTINGS} or pass another model argument.`);
+		}
+		const configured = reviewers.find((r) => resolveModel(ctx, r.model)?.id === resolved.id);
+		return { model: resolved.id, thinking: thinkingOverride ?? configured?.thinking ?? DEFAULT_THINKING };
+	}
+	if (!reviewers.length) throw new Error(`Choose a reviewer in ${SETTINGS}.`);
+	const chat = ctx.model?.id ?? "";
+	const others = reviewers.filter((r) => family(r.model) !== family(chat));
+	const peers = reviewers.filter((r) => family(r.model) === family(chat) && modelName(r.model) !== modelName(chat));
+	const picked = [...others, ...peers]
+		.map((r) => ({ ...r, resolved: resolveModel(ctx, r.model) }))
+		.find((r) => r.resolved);
+	if (!picked?.resolved) {
+		const tried = reviewers.map((r) => r.model).join(", ");
+		throw new Error(`None of the reviewers (${tried}) is available and different from ${chat}. Choose another in ${SETTINGS}.`);
+	}
+	return { model: picked.resolved.id, thinking: thinkingOverride ?? picked.thinking };
+}
+
 export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "second_opinion",
 		label: "Second Opinion",
+		exposure: "codemode",
 		description: [
 			"Get a read-only review of a diff, plan, or design from a model of another family.",
 			"Returns the reviewer's findings with evidence and severity. Check each point against the code before acting on it.",
@@ -59,28 +93,16 @@ export default function (pi: ExtensionAPI) {
 		].join(" "),
 		parameters: params,
 
-		async execute(_toolCallId, { request }, signal, onUpdate, ctx) {
-			const reviewers: Reviewer[] = JSON.parse(process.env.LUDOLPH_REVIEWERS ?? "[]");
-			if (!reviewers.length) throw new Error(`Choose a reviewer in ${SETTINGS}.`);
-			const chat = ctx.model?.id ?? "";
-			const others = reviewers.filter((r) => family(r.model) !== family(chat));
-			const peers = reviewers.filter((r) => family(r.model) === family(chat) && modelName(r.model) !== modelName(chat));
-			const picked = [...others, ...peers]
-				.map((r) => ({ ...r, resolved: resolveModel(ctx, r.model) }))
-				.find((r) => r.resolved);
-			if (!picked?.resolved) {
-				const tried = reviewers.map((r) => r.model).join(", ");
-				throw new Error(`None of the reviewers (${tried}) is available and different from ${chat}. Choose another in ${SETTINGS}.`);
-			}
-			const model = picked.resolved;
-			onUpdate?.({ content: [{ type: "text", text: `asking ${model.id}…` }], details: undefined });
+		async execute(_toolCallId, { request, model: requestedModel, thinking: requestedThinking }, signal, onUpdate, ctx) {
+			const { model, thinking } = pickReviewer(ctx, requestedModel, requestedThinking);
+			onUpdate?.({ content: [{ type: "text", text: `asking ${model} (${thinking})…` }], details: undefined });
 			const result = await runPi({
 				name: "second_opinion",
 				args: [
 					"--model",
-					model.id,
+					model,
 					"--thinking",
-					picked.thinking,
+					thinking,
 					"--no-session",
 					"--no-extensions",
 					"--no-skills",
@@ -96,7 +118,7 @@ export default function (pi: ExtensionAPI) {
 				timeoutMs: TIMEOUT_MS,
 			});
 			return {
-				content: [{ type: "text", text: result.text }],
+				content: [{ type: "text", text: `Reviewer: ${model} (${thinking})\n\n${result.text}` }],
 				details: undefined,
 				usage: result.usage,
 				isError: result.failed,
