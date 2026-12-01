@@ -2028,7 +2028,7 @@ fn switching_windows_keeps_reading_position_when_scrolled_up() {
         };
         let before_switch = opening_y(&ui);
 
-        // Switching to another window occludes Ludolph; switching back uncovers and settles.
+        // Switching to another window occludes Ludolph; switching back uncovers and refocuses.
         ui.window_focus(false);
         ui.set_live_visible(false);
         ui.update(|s, _| s.visibility_changed(false));
@@ -2036,7 +2036,6 @@ fn switching_windows_keeps_reading_position_when_scrolled_up() {
 
         ui.set_live_visible(true);
         ui.update(|s, _| s.visibility_changed(true));
-        ui.settle_all();
         ui.window_focus(true);
         settle(&mut ui);
 
@@ -2111,7 +2110,6 @@ fn switching_windows_keeps_reading_position_when_scrolled_up() {
 
         ui.set_live_visible(false);
         ui.set_live_visible(true);
-        ui.settle_all();
         ui.update(|s, tx| {
             s.frame(
                 0,

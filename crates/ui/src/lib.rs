@@ -43,8 +43,9 @@ const MAIN_MIN_SIZE: (f32, f32) = (720.0, 480.0);
 fn bottom_right(displays: &[rune::Display]) -> Option<(i32, i32)> {
     let display = displays.iter().find(|d| d.primary).or(displays.first())?;
     let px = |points: f32| (f64::from(points) * display.scale).round() as i32;
-    let right = display.position.0 + i32::try_from(display.size.0).ok()?;
-    let bottom = display.position.1 + i32::try_from(display.size.1).ok()?;
+    let (origin, size) = display.work_area();
+    let right = origin.0 + i32::try_from(size.0).ok()?;
+    let bottom = origin.1 + i32::try_from(size.1).ok()?;
     Some((right - px(SIZE.0), bottom - px(SIZE.1)))
 }
 
@@ -57,19 +58,6 @@ fn saved_frame(prefs: &Prefs, displays: &[rune::Display]) -> Option<Frame> {
         (left..left + w).contains(&i64::from(x)) && (top..top + h).contains(&i64::from(y))
     });
     shown.then_some(frame)
-}
-
-fn centered(displays: &[rune::Display]) -> Option<(i32, i32)> {
-    let display = displays.iter().find(|d| d.primary).or(displays.first())?;
-    let px = |points: f32| (f64::from(points) * display.scale).round() as i32;
-    let (w, h) = (
-        i32::try_from(display.size.0).ok()?,
-        i32::try_from(display.size.1).ok()?,
-    );
-    Some((
-        display.position.0 + (w - px(MAIN_SIZE.0)) / 2,
-        display.position.1 + (h - px(MAIN_SIZE.1)) / 2,
-    ))
 }
 
 pub const VERSION: &str = match option_env!("LUDOLPH_VERSION") {
@@ -268,7 +256,7 @@ pub fn run(opts: Opts) -> Result<()> {
         let main_options = WindowOptions {
             resizable: true,
             visible: false,
-            position: saved.map(|f| f.position).or_else(|| centered(displays)),
+            position: saved.map(|f| f.position),
             physical_size: saved.map(|f| f.size),
             min_size: Some(MAIN_MIN_SIZE),
             ..Default::default()
@@ -276,6 +264,7 @@ pub fn run(opts: Opts) -> Result<()> {
         vec![
             WindowSpec::from_app("quick", quick).configured_options(options),
             WindowSpec::from_app("main", main)
+                .centered()
                 .options(main_options)
                 .on_ready(move |handle| {
                     // Not before its first frame: an app that becomes regular while its

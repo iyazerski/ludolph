@@ -114,13 +114,11 @@ fn chat_body(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
             body.children(transcript(chat, k, expanded, page.transcript_height))
         }
     };
-    // Only bottom-pin while the reader is at the bottom (and past the send commit so
-    // `scroll_to_bottom` glides smoothly to the new turn); otherwise Rune's uncover/reopen settle
-    // re-pins a scrolled-up transcript to the end.
-    let stick_bottom = page.at_bottom
-        && page
-            .existing()
-            .is_none_or(|chat| chat.top.as_ref().is_none_or(|top| top.shown));
+    // Hold off bottom-pinning on the send commit so `scroll_to_bottom` glides smoothly up to
+    // the new turn instead of snapping straight to the new max.
+    let stick_bottom = page
+        .existing()
+        .is_none_or(|chat| chat.top.as_ref().is_none_or(|top| top.shown));
     let mut scroll = col()
         .key("transcript")
         .w_full()
@@ -136,10 +134,6 @@ fn chat_body(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
                     page.transcript_height = height;
                 }
             }
-        })
-        .on_at_bottom_if(|s: &mut State, at| {
-            s.chat_mut()
-                .is_some_and(|page| std::mem::replace(&mut page.at_bottom, at) != at)
         })
         .on_far_from_bottom_if(160.0, None, |s: &mut State, far| {
             s.chat_mut()
