@@ -182,6 +182,7 @@ pub enum Part {
     },
     Error {
         error: String,
+        attempts: u32,
     },
     Note {
         text: String,

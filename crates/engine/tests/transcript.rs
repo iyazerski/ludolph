@@ -343,7 +343,13 @@ fn a_transcript_follows_the_leafs_branch_and_groups_turns() {
                     "content": [read],
                 }),
             ),
-            json!({"type": "model_change", "id": "m1", "parentId": "a2", "timestamp": "2026-05-01T10:00:00.000Z", "provider": "p", "modelId": "m"}),
+            json!({"type": "context_edit", "id": "e1", "parentId": "a2", "timestamp": "2026-05-01T10:00:00.000Z", "targetId": "a2", "replacement": null}),
+            message(
+                "a2b",
+                Some("e1"),
+                json!({"role": "assistant", "stopReason": "error", "errorMessage": "still overloaded", "timestamp": 7, "content": []}),
+            ),
+            json!({"type": "model_change", "id": "m1", "parentId": "a2b", "timestamp": "2026-05-01T10:00:00.000Z", "provider": "p", "modelId": "m"}),
             json!({"type": "compaction", "id": "k1", "parentId": "m1", "timestamp": "2026-05-01T10:00:01.000Z", "summary": "…", "firstKeptEntryId": "a2", "tokensBefore": 9}),
             message(
                 "b1",
@@ -386,7 +392,8 @@ fn a_transcript_follows_the_leafs_branch_and_groups_turns() {
                     tool("c2", "bash", "ls", ToolState::Done),
                     tool("c3", "read", &read_path, ToolState::Done),
                     Part::Error {
-                        error: "overloaded".into()
+                        error: "still overloaded".into(),
+                        attempts: 2,
                     },
                 ]
             ),

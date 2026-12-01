@@ -77,19 +77,29 @@ fn chat_body(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         body = body.max_w(READING_WIDTH);
     }
     let error = page.existing().and_then(|chat| {
-        chat.error.as_deref().filter(|why| {
+        let why = chat.error.as_deref().filter(|why| {
             !chat.messages().any(|message| {
                 message
                     .parts
                     .iter()
-                    .any(|part| matches!(part, Part::Error { error } if error == why))
+                    .any(|part| matches!(part, Part::Error { error, .. } if error == why))
             })
-        })
+        })?;
+        Some((chat, why))
     });
     if let Some(note) = engine_note(s, k) {
         body = body.child(note);
-    } else if let Some(e) = error {
-        body = body.child(errbox(k, e));
+    } else if let Some((chat, why)) = error {
+        body = body.child(error_row(
+            chat,
+            k,
+            "chat",
+            why,
+            Fate::Ended {
+                attempts: 1,
+                hint: false,
+            },
+        ));
     }
     if !page.can_send() {
         body = body.child(row().w_full().gap(10.0).padding(10.0).center_y().radius(10.0).fill(k.c.warning.bg)
@@ -318,22 +328,105 @@ fn hero(k: &Kit) -> El {
     )
 }
 
-fn errbox(k: &Kit, why: &str) -> El {
-    row()
-        .w_full()
+#[derive(Clone, Copy)]
+enum Fate {
+    /// pi is waiting to retry; the run note counts the attempts.
+    Retrying,
+    Recovered(u32),
+    /// `hint` offers the next step when the error ended the chat's last turn.
+    Ended {
+        attempts: u32,
+        hint: bool,
+    },
+}
+
+/// Most errors come from the model provider and can't be fixed here, so show one quiet line
+/// and keep the raw text behind a disclosure for reporting.
+fn error_row(page: &Existing, k: &Kit, key: &str, raw: &str, fate: Fate) -> El {
+    let summary = labels::error_summary(raw);
+    let expandable = summary != raw || raw.chars().count() > 120;
+    let key = format!("{key}#error");
+    let open = expandable && is_open(page, &key, false);
+    let (tint, color, label) = match fate {
+        Fate::Ended { .. } => (tones(k).failed, k.c.text_base, summary),
+        Fate::Retrying => (
+            k.c.icon_faint,
+            k.c.text_faint,
+            format!("Retrying · {summary}"),
+        ),
+        Fate::Recovered(1) => (
+            k.c.icon_faint,
+            k.c.text_faint,
+            format!("Retried · {summary}"),
+        ),
+        Fate::Recovered(n) => (
+            k.c.icon_faint,
+            k.c.text_faint,
+            format!("Retried {n} times · {summary}"),
+        ),
+    };
+    let mut head = row()
+        .h(TOOL_HEADER_HEIGHT)
         .gap(8.0)
-        .padding(10.0)
-        .radius(10.0)
-        .fill(k.c.danger.bg)
-        .child(icon(&icons::ALERT, 14.0).color(k.c.danger.icon))
-        .child(
-            text(why.to_owned())
-                .font(k.ty.ui)
-                .color(k.c.text_base)
+        .pr(6.0)
+        .center_y()
+        .min_w(0.0)
+        .child(icon(&icons::ALERT, 14.0).color(tint))
+        .child(text(label).font(k.ty.ui).color(color).truncate().min_w(0.0));
+    if expandable {
+        let toggle = key.clone();
+        head = head
+            .child(chevron(k, open))
+            .radius(6.0)
+            .shrink()
+            .hover_group()
+            .label(if open {
+                "Hide the error details"
+            } else {
+                "Show the error details"
+            })
+            .on_press(move |s: &mut State| toggle_group(s, &toggle, open));
+    }
+    let mut out = col()
+        .key(format!("error-{key}"))
+        .w_full()
+        .gap(2.0)
+        .child(row().w_full().child(head));
+    const NEXT: &str = "Send a message to try again.";
+    let note = match fate {
+        Fate::Ended {
+            attempts: n @ 2..,
+            hint: true,
+        } => Some(format!("Failed after {n} attempts. {NEXT}")),
+        Fate::Ended {
+            attempts: n @ 2..,
+            hint: false,
+        } => Some(format!("Failed after {n} attempts.")),
+        Fate::Ended { hint: true, .. } => Some(NEXT.to_owned()),
+        _ => None,
+    };
+    if let Some(note) = note {
+        out = out.child(
+            text(note)
+                .font(k.ty.small)
+                .color(k.c.text_faint)
                 .wrap()
-                .grow(1.0)
-                .min_w(0.0),
-        )
+                .pl(22.0),
+        );
+    }
+    if open {
+        out = out.child(
+            text(raw.to_owned())
+                .font(rail_text(k))
+                .color(k.c.text_muted)
+                .wrap()
+                .selectable(true)
+                .pl(22.0)
+                .pt(4.0)
+                .transition(disclosure_fade(k)),
+        );
+    }
+    out
 }
 
 fn transcript(page: &Existing, k: &Kit, expanded: bool, height: f32) -> Vec<El> {
@@ -677,7 +770,17 @@ fn assistant(
                 )
                 .key(format!("{}#{i}", m.id)),
             ],
-            Piece::Part(_, Part::Error { error }) => vec![errbox(k, error)],
+            Piece::Part(i, Part::Error { error, attempts }) => {
+                let fate = match (i == last, streaming) {
+                    (false, _) => Fate::Recovered(*attempts),
+                    (true, true) => Fate::Retrying,
+                    (true, false) => Fate::Ended {
+                        attempts: *attempts,
+                        hint: page.messages().last().is_some_and(|l| l.id == m.id),
+                    },
+                };
+                vec![error_row(page, k, &format!("{}#{i}", m.id), error, fate)]
+            }
             Piece::Part(_, Part::Note { text }) => vec![note(k, text)],
             Piece::Part(..) => Vec::new(),
             Piece::Work(_, steps) if !steps.iter().any(|s| matches!(s, Step::Tool(_))) => steps

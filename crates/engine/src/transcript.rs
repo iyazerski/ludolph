@@ -89,6 +89,8 @@ pub enum Part {
     },
     Error {
         error: String,
+        /// Failed replies in a row, as pi's auto-retry leaves them; `error` is the last one's.
+        attempts: u32,
     },
     Note {
         text: String,
@@ -1063,10 +1065,20 @@ fn render_turn(pieces: Vec<Piece>, message: &mut Message) {
                         let error = m
                             .error_message
                             .unwrap_or_else(|| "The model failed.".to_owned());
-                        parts.push(Part::Error { error });
+                        match parts.last_mut() {
+                            Some(Part::Error {
+                                error: last,
+                                attempts,
+                            }) => {
+                                *last = error;
+                                *attempts += 1;
+                            }
+                            _ => parts.push(Part::Error { error, attempts: 1 }),
+                        }
                     }
                     Some("length") => parts.push(Part::Error {
                         error: "The reply hit the model's length limit.".to_owned(),
+                        attempts: 1,
                     }),
                     Some("aborted") => message.status = MessageStatus::Aborted,
                     _ => {}
