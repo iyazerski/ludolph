@@ -1350,6 +1350,56 @@ fn test_settings() -> crate::data::Settings {
 }
 
 #[test]
+fn adding_a_provider_shows_its_card_with_the_ways_to_sign_in() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| {
+        s.open_settings();
+        s.show_settings_section(Section::Providers);
+        let page = s.settings_page_mut().unwrap();
+        page.settings = Some(test_settings());
+        page.accounts.list = Some(Ok(vec![crate::data::Account {
+            provider: "google".into(),
+            name: "Google".into(),
+            oauth: true,
+            api_key: true,
+            source: None,
+            label: None,
+        }]));
+    });
+    settle(&mut ui);
+    let find = |ui: &Runtime<State>, key: &str| {
+        ui.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+    };
+    assert!(
+        ui.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("No providers yet. Add one to start chatting."))
+    );
+    let add = find(&ui, "add-provider").expect("a button adds a provider");
+    click(&mut ui, &add);
+    let google = find(&ui, "provider-option-google").expect("the button opens the provider list");
+    click(&mut ui, &google);
+    assert!(find(&ui, "provider-pending").is_some());
+    assert!(
+        find(&ui, "add-provider").is_none(),
+        "one provider is added at a time"
+    );
+    let elements = ui.elements();
+    for way in ["Sign in", "Use API key"] {
+        assert!(elements.iter().any(|e| e.label.as_deref() == Some(way)));
+    }
+    let cancel = elements
+        .iter()
+        .find(|e| e.label.as_deref() == Some("Cancel adding Google"))
+        .unwrap();
+    click(&mut ui, cancel);
+    assert!(find(&ui, "provider-pending").is_none());
+    assert!(find(&ui, "add-provider").is_some());
+}
+
+#[test]
 fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {

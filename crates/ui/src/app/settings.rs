@@ -444,6 +444,14 @@ impl State {
         }
     }
 
+    /// Drops the provider being added, and cancels its sign-in.
+    pub fn dismiss_provider(&mut self) {
+        self.close_sign_in();
+        if let Some(page) = self.settings_state_mut() {
+            page.accounts.chosen = None;
+        }
+    }
+
     fn sign_in_flow_mut(&mut self, target: SignInTarget) -> Option<&mut SignInFlow> {
         let page = self.settings_state_mut()?;
         Some(match target {
@@ -588,10 +596,8 @@ impl State {
             flow.feed = None;
             match target {
                 SignInTarget::Accounts => {
+                    // The provider's card stays until the new list shows it signed in.
                     if signed_in {
-                        if let Some(page) = self.settings_state_mut() {
-                            page.accounts.chosen = None;
-                        }
                         self.load_accounts();
                         // The user approved it in the browser, so Piron comes back to show it worked.
                         self.api.app().focus();

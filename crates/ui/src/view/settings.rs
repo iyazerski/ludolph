@@ -182,36 +182,33 @@ pub(super) fn agent_tools_section(page: &SettingsPage, k: &Kit) -> El {
     loaded(page, k, || agent_tools(page, k, None))
 }
 
-/// The setup tour's sign-in step: the providers with credentials, then the sign-in form.
+/// The setup tour's sign-in step: the providers with credentials, then a way to add one.
 fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
     let list = match &page.accounts.list {
         None => return loading(k),
         Some(Err(why)) => return failed(k, format!("Couldn't list pi's providers: {why}")),
         Some(Ok(list)) => list,
     };
-    let signed_in: Vec<El> = list
+    let cards: Vec<El> = list
         .iter()
         .filter(|a| a.source.is_some())
         .map(|a| {
-            let hint = credentials_hint(a);
-            col()
-                .w_full()
-                .child(compact(
-                    k,
-                    &a.name,
-                    hint.as_deref(),
-                    sign_out_control(page, a, k),
-                ))
-                .children(limits(page, &a.provider, k))
-                .key(a.provider.clone())
+            let head = provider_head(
+                page,
+                &a.provider,
+                credentials_hint(a),
+                Some(sign_out_control(page, a, k)),
+                k,
+            );
+            group(k, vec![head]).key(format!("provider-{}", a.provider))
         })
         .collect();
-    let mut out = col().w_full().gap(12.0);
-    if !signed_in.is_empty() {
-        out = out.child(group(k, signed_in));
-    }
-    out.child(caption(k, "Add a provider"))
-        .child(group(k, add_account(page, list, k, layer)))
+    let empty = cards.is_empty();
+    col()
+        .w_full()
+        .gap(12.0)
+        .children(cards)
+        .child(add_provider(page, list, empty, k, layer))
 }
 
 fn providers(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
@@ -227,13 +224,13 @@ fn providers(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El
         Some(Ok(list)) => list,
     };
     let cards = provider_cards(s, page, list, k);
-    let out = if cards.is_empty() {
+    let empty = cards.is_empty();
+    let out = if empty {
         out
     } else {
         out.child(caption(k, "Your providers")).children(cards)
     };
-    out.child(caption(k, "Add a provider"))
-        .child(group(k, add_account(page, list, k, layer)))
+    out.child(add_provider(page, list, empty, k, layer))
 }
 
 /// One card per provider that has credentials or models: its account, then which of its models
@@ -270,7 +267,13 @@ fn provider_cards(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) -> 
             let account = list
                 .iter()
                 .find(|a| a.provider == provider && a.source.is_some());
-            let head = provider_head(page, provider, account, k);
+            let head = provider_head(
+                page,
+                provider,
+                account.and_then(credentials_hint),
+                account.map(|a| sign_out_control(page, a, k)),
+                k,
+            );
             let items = by_provider
                 .iter()
                 .find(|(p, _)| *p == provider)
@@ -325,11 +328,15 @@ fn provider_cards(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) -> 
         .collect()
 }
 
-/// The provider's name and where its credentials come from, then its usage limits.
-fn provider_head(page: &SettingsPage, provider: &str, account: Option<&Account>, k: &Kit) -> El {
-    let hint = account
-        .and_then(credentials_hint)
-        .map(|h| text(h).font(k.ty.text_small).color(k.c.text_muted).wrap());
+/// The provider's name with a hint and a control, then its usage limits.
+fn provider_head(
+    page: &SettingsPage,
+    provider: &str,
+    hint: Option<String>,
+    control: Option<El>,
+    k: &Kit,
+) -> El {
+    let hint = hint.map(|h| text(h).font(k.ty.text_small).color(k.c.text_muted).wrap());
     let name = text(page.accounts.name(provider).to_owned())
         .font(k.ty.ui_medium)
         .color(k.c.text_base)
@@ -350,7 +357,7 @@ fn provider_head(page: &SettingsPage, provider: &str, account: Option<&Account>,
                 .child(name)
                 .children(hint),
         )
-        .children(account.map(|a| sign_out_control(page, a, k)));
+        .children(control);
     col()
         .w_full()
         .child(title)
@@ -404,15 +411,49 @@ fn limits(page: &SettingsPage, provider: &str, k: &Kit) -> Option<El> {
     )
 }
 
-fn add_account(
+/// The card of the provider being added, or a button that adds one. With no providers yet, the
+/// button sits in a card that says so.
+fn add_provider(
+    page: &SettingsPage,
+    list: &[Account],
+    empty: bool,
+    k: &'static Kit,
+    layer: &mut Vec<El>,
+) -> El {
+    if let Some(chosen) = page.accounts.chosen() {
+        return pending_provider(page, chosen, k);
+    }
+    let button = provider_picker(page, list, k, layer);
+    if !empty {
+        return row().w_full().child(button);
+    }
+    group(
+        k,
+        vec![
+            col()
+                .w_full()
+                .items_center()
+                .px(PAD)
+                .py(20.0)
+                .gap(10.0)
+                .child(
+                    text("No providers yet. Add one to start chatting.")
+                        .font(k.ty.ui)
+                        .color(k.c.text_muted)
+                        .wrap(),
+                )
+                .child(button),
+        ],
+    )
+}
+
+fn provider_picker(
     page: &SettingsPage,
     list: &[Account],
     k: &'static Kit,
     layer: &mut Vec<El>,
-) -> Vec<El> {
+) -> El {
     let accounts = &page.accounts;
-    let state = &accounts.sign_in.state;
-    let running = accounts.sign_in.is_running();
     let options: Vec<ComboboxOption> = list
         .iter()
         .filter(|a| a.source.is_none())
@@ -422,30 +463,68 @@ fn add_account(
             option
         })
         .collect();
-    let picker = Combobox::new("provider", &accounts.picker, &options, |s: &mut State| {
+    Combobox::new("provider", &accounts.picker, &options, |s: &mut State| {
         &mut s
             .settings_state_mut()
             .expect("the picker is on the settings or setup page")
             .accounts
             .picker
     })
-    .label("Provider")
-    .placeholder("Choose a provider")
-    .current(accounts.chosen.as_deref())
+    .label("Add provider")
     .search_placeholder("Search providers")
+    .trigger(
+        Button::new("Add provider")
+            .icon(&icons::PLUS)
+            .variant(ButtonVariant::Ghost)
+            .expanded(accounts.picker.is_open())
+            .build(k)
+            .key("add-provider"),
+    )
     .width(CONTROL)
-    .disabled(running)
-    .on_choose(|s: &mut State, id, _| s.choose_provider(id))
-    .build(k, layer);
-    let mut rows = vec![wide(k, "Provider", picker)];
-    let name = state.provider.as_deref().map(|p| accounts.name(p));
-    if running {
+    .placement(Placement::BottomStart)
+    .on_choose(|s: &mut State, id, tx: &mut Tx| {
+        s.choose_provider(id);
+        tx.scroll_into_view("provider-pending");
+    })
+    .build(k, layer)
+}
+
+/// Starts signing in, and keeps the card in view as its steps grow it.
+fn start_sign_in(s: &mut State, tx: &mut Tx, api_key: bool) {
+    s.start_sign_in(api_key);
+    tx.scroll_into_view("provider-pending");
+}
+
+/// The provider being added: how to sign in, then the sign-in's steps.
+fn pending_provider(page: &SettingsPage, chosen: &Account, k: &Kit) -> El {
+    let flow = &page.accounts.sign_in;
+    let state = &flow.state;
+    let dismiss = IconButton::new(&icons::CLOSE)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .label(format!("Cancel adding {}", chosen.name))
+        .help("Cancel")
+        .on_press(State::dismiss_provider)
+        .build(k);
+    let mut rows = vec![provider_head(
+        page,
+        &chosen.provider,
+        None,
+        Some(dismiss),
+        k,
+    )];
+    if flow.is_running() {
         rows.extend(sign_in(page, k));
-    } else if let Some(chosen) = accounts.chosen() {
+    } else if state.result.as_ref().is_some_and(|r| r.signed_in) {
+        rows.push(status_row(
+            line(k, "Signed in.".to_owned(), k.c.success.fg),
+            busy(16.0, k),
+        ));
+    } else {
         let account = chosen.oauth.then(|| {
             Button::new("Sign in")
                 .variant(ButtonVariant::Neutral)
-                .on_press(|s: &mut State| s.start_sign_in(false))
+                .on_press_tx(|s: &mut State, tx: &mut Tx| start_sign_in(s, tx, false))
                 .build(k)
         });
         let key = chosen.api_key.then(|| {
@@ -455,25 +534,29 @@ fn add_account(
                 } else {
                     ButtonVariant::Neutral
                 })
-                .on_press(|s: &mut State| s.start_sign_in(true))
+                .on_press_tx(|s: &mut State, tx: &mut Tx| start_sign_in(s, tx, true))
                 .build(k)
         });
-        let failed = state.result.as_ref().filter(|r| !r.signed_in).map(|r| {
-            let why = r.error.as_deref().unwrap_or("pi didn't say why");
-            line(k, format!("Couldn't sign in: {why}"), k.c.danger.fg)
-        });
+        let says = match state.result.as_ref() {
+            Some(failed) => {
+                let why = failed.error.as_deref().unwrap_or("pi didn't say why");
+                line(k, format!("Couldn't sign in: {why}"), k.c.danger.fg)
+            }
+            None => {
+                let how = match (chosen.oauth, chosen.api_key) {
+                    (true, true) => "Sign in with your account or an API key.",
+                    (true, false) => "Sign in with your account.",
+                    _ => "Sign in with an API key.",
+                };
+                line(k, how.to_owned(), k.c.text_muted)
+            }
+        };
         rows.push(status_row(
-            failed.unwrap_or_else(|| el().grow(1.0)),
+            says,
             row().gap(8.0).children(key).children(account),
         ));
     }
-    if let (Some(name), Some(true)) = (name, state.result.as_ref().map(|r| r.signed_in)) {
-        rows.push(status_row(
-            line(k, format!("Signed in to {name}."), k.c.success.fg),
-            el(),
-        ));
-    }
-    rows
+    group(k, rows).key("provider-pending")
 }
 
 fn line(k: &Kit, says: String, color: Color) -> El {
