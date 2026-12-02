@@ -37,9 +37,10 @@ Outside macOS there's no launchd. The app runs `piron connect`, which joins its 
 | Turn changes | `changes/<session id>/` in the state folder | engine |
 | Settings | `settings.json` in the state folder | engine; the app changes them through it |
 | UI state (seen turns, window frames, accent, shortcut) | `ui.json` in the state folder | app |
+| App errors and panics, rotated at 1 MB | `app.log` and `app.old.log` in the state folder | app |
 | Attached images | `~/.pi/agent/attachments/<session id>/` | engine |
 
-The state folder is `~/Library/Application Support/Piron` on macOS, `$XDG_STATE_HOME/piron` (`~/.local/state/piron`) on Linux, and `%LOCALAPPDATA%\Piron` for the Windows app's `ui.json`.
+The state folder is `~/Library/Application Support/Piron` on macOS, `$XDG_STATE_HOME/piron` (`~/.local/state/piron`) on Linux, and `%LOCALAPPDATA%\Piron` for the Windows app's `ui.json` and logs.
 
 pi's session files are the only chat history. Piron never keeps a second transcript store. Its index is a cache that can be rebuilt from the files, except for the "interrupted by the engine" mark.
 
