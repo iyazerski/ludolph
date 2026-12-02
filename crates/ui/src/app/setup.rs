@@ -445,11 +445,11 @@ impl State {
                             s.setup.tour = Some(Tour::new(TourStep::Pi));
                         }
                     }
-                    Some(Status::Ready) if s.prefs.borrow().needs_onboarding() => {
-                        if s.setup.tour.is_none() {
-                            s.setup.tour = Some(Tour::new(TourStep::Accounts));
-                            s.load_tour_data();
-                        }
+                    Some(Status::Ready)
+                        if s.prefs.borrow().needs_onboarding() && s.setup.tour.is_none() =>
+                    {
+                        s.setup.tour = Some(Tour::new(TourStep::Accounts));
+                        s.load_tour_data();
                     }
                     _ => {}
                 }
