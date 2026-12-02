@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "ludolph-phone",
+      "name": "piron-phone",
       "devDependencies": {
         "happy-dom": "21.0.4",
       },

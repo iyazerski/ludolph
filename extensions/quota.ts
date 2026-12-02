@@ -3,7 +3,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { hasQuota, modelQuota } from "./lib/quota.ts";
 
 /** The engine reads this status key; its text is `{ provider, windows }` as JSON. */
-export const STATUS_KEY = "ludolph-quota";
+export const STATUS_KEY = "piron-quota";
 const EVERY_MS = 60_000;
 
 export default function (pi: ExtensionAPI) {

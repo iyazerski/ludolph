@@ -1,6 +1,6 @@
 [package]
-name = "ludolph"
-description = "A Mac app for pi coding agents"
+name = "piron"
+description = "A tiny, native app for coding agents, powered by pi"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,15 +12,15 @@ workspace = true
 
 [features]
 default = ["desktop"]
-desktop = ["dep:ludolph-ui"]
+desktop = ["dep:piron-ui"]
 
 [dependencies]
 anyhow.workspace = true
-ludolph-ui = { workspace = true, optional = true }
+piron-ui = { workspace = true, optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
-ludolph-engine = { path = "crates/engine" }
+piron-engine = { path = "crates/engine" }
 tokio = { workspace = true, features = ["io-std"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -38,7 +38,7 @@ members = ["crates/*"]
 version = "0.2.0"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/iyazerski/ludolph"
+repository = "https://github.com/iyazerski/piron"
 publish = false
 
 [workspace.dependencies]
@@ -55,10 +55,10 @@ dispatch2 = { version = "0.3", default-features = false, features = ["alloc"] }
 libc = "0.2"
 linkify = "0.12"
 notify = { version = "9", default-features = false }
-ludolph-json-file = { path = "crates/json-file" }
-ludolph-prompt = { path = "crates/prompt" }
-ludolph-relay-proto = { path = "crates/relay-proto" }
-ludolph-ui = { path = "crates/ui" }
+piron-json-file = { path = "crates/json-file" }
+piron-prompt = { path = "crates/prompt" }
+piron-relay-proto = { path = "crates/relay-proto" }
+piron-ui = { path = "crates/ui" }
 objc2 = "0.6"
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }
 objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "block2", "AVAudioBuffer", "AVAudioEngine", "AVAudioFormat", "AVAudioIONode", "AVAudioNode", "AVAudioTime", "AVAudioTypes"] }

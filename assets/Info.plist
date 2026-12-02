@@ -2,11 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Ludolph</string>
-  <key>CFBundleDisplayName</key><string>Ludolph</string>
-  <key>CFBundleIdentifier</key><string>dev.iyazerski.ludolph</string>
-  <key>CFBundleExecutable</key><string>ludolph</string>
-  <key>CFBundleIconFile</key><string>Ludolph</string>
+  <key>CFBundleName</key><string>Piron</string>
+  <key>CFBundleDisplayName</key><string>Piron</string>
+  <key>CFBundleIdentifier</key><string>dev.iyazerski.piron</string>
+  <key>CFBundleExecutable</key><string>piron</string>
+  <key>CFBundleIconFile</key><string>Piron</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>@VERSION@</string>
   <key>CFBundleVersion</key><string>@VERSION@</string>
@@ -14,8 +14,8 @@
   <key>NSHumanReadableCopyright</key><string>© Ihar Yazerski. MIT License.</string>
   <!-- No Dock icon at launch: the app shows one only while the main window is open. -->
   <key>LSUIElement</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Ludolph's dictation button listens to the microphone.</string>
-  <key>NSSpeechRecognitionUsageDescription</key><string>Ludolph's dictation button turns your speech into text.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Piron's dictation button listens to the microphone.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Piron's dictation button turns your speech into text.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 </dict>

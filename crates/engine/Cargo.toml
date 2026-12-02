@@ -1,6 +1,6 @@
 [package]
-name = "ludolph-engine"
-description = "Ludolph's engine: pi processes, the chat index, titles and deleting chats"
+name = "piron-engine"
+description = "Piron's engine: pi processes, the chat index, titles and deleting chats"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,9 +16,9 @@ base64.workspace = true
 chrono.workspace = true
 futures-util.workspace = true
 libc.workspace = true
-ludolph-json-file.workspace = true
-ludolph-prompt.workspace = true
-ludolph-relay-proto.workspace = true
+piron-json-file.workspace = true
+piron-prompt.workspace = true
+piron-relay-proto.workspace = true
 plist.workspace = true
 pulldown-cmark.workspace = true
 ring.workspace = true

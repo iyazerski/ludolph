@@ -134,7 +134,7 @@ def setup(command):
               "message": json.dumps(body)})
 
     def reply(answer):
-        notify({"ludolphSetup": answer})
+        notify({"pironSetup": answer})
         respond(command)
 
     topic = request["topic"]
@@ -167,9 +167,9 @@ def setup(command):
             auth.pop(mcp_key(server, url), None)
             with open(auth_path, "w") as f:
                 json.dump(auth, f)
-        notify({"ludolphSignIn": {"event": {"type": "auth_url",
+        notify({"pironSignIn": {"event": {"type": "auth_url",
                                             "url": f"https://auth.example.com/authorize?server={server}"}}})
-        asked = {"ludolphSignIn": {"prompt": {"type": "manual_code",
+        asked = {"pironSignIn": {"prompt": {"type": "manual_code",
                                               "message": "Paste the redirect URL from your browser"}}}
         dialog = f"m{time.time()}"
         emit({"type": "extension_ui_request", "id": dialog, "method": "input", "title": json.dumps(asked)})
@@ -186,10 +186,10 @@ def setup(command):
             json.dump(auth, f)
         return reply({"ok": None})
     if not request["apiKey"]:
-        notify({"ludolphSignIn": {"event": {"type": "device_code", "userCode": "ABCD-1234",
+        notify({"pironSignIn": {"event": {"type": "device_code", "userCode": "ABCD-1234",
                                              "verificationUri": "https://example.com/device",
                                              "openBrowserOnConfirm": False}}})
-    asked = {"ludolphSignIn": {"prompt": {"type": "secret", "message": "Enter Fake API key"}}}
+    asked = {"pironSignIn": {"prompt": {"type": "secret", "message": "Enter Fake API key"}}}
     dialog = f"k{time.time()}"
     emit({"type": "extension_ui_request", "id": dialog, "method": "input", "title": json.dumps(asked)})
     for line in sys.stdin:
@@ -338,7 +338,7 @@ def expand(text):
 
 
 def prompt(command):
-    if command["message"].startswith("/ludolph-setup "):
+    if command["message"].startswith("/piron-setup "):
         return setup(command)
     if command["message"] == "compact-before-prompt":
         log("compacting")
@@ -348,7 +348,7 @@ def prompt(command):
         log("exit")
         sys.exit(0)
     text = command["message"]
-    job_type = "ludolph-job-result"
+    job_type = "piron-job-result"
     if text.startswith(f"/{job_type} "):
         respond(command, {"disposition": "handled"})
         content = json.loads(text.split(" ", 1)[1])
@@ -370,12 +370,12 @@ def prompt(command):
         log("crash")
         os._exit(1)
     if command["message"] == "quota":
-        # Like Ludolph's quota extension, for this provider and another.
+        # Like Piron's quota extension, for this provider and another.
         for provider, used in (("other", 0.9), ("fake", 0.25)):
             windows = [{"label": "5h", "used": 0.5, "resetsAt": 1000},
                        {"label": "Week", "used": used, "resetsAt": 4102444800000}]
             emit({"type": "extension_ui_request", "id": f"q-{provider}", "method": "setStatus",
-                  "statusKey": "ludolph-quota", "statusText": json.dumps({"provider": provider, "windows": windows})})
+                  "statusKey": "piron-quota", "statusText": json.dumps({"provider": provider, "windows": windows})})
     if command["message"] in ("ask", "ask-briefly"):
         ask(command["message"] == "ask-briefly")
         return

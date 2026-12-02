@@ -587,7 +587,7 @@ impl State {
                             page.accounts.chosen = None;
                         }
                         self.load_accounts();
-                        // The user approved it in the browser, so Ludolph comes back to show it worked.
+                        // The user approved it in the browser, so Piron comes back to show it worked.
                         self.api.app().focus();
                     }
                 }

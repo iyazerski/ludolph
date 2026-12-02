@@ -2,7 +2,7 @@ name: Release
 
 # Trigger manually from Actions (or `gh workflow run release.yml`).
 # Default is a dry run that uploads build artifacts; set publish=true on main to ship.
-# Keep Ludolph.zip, Ludolph-Setup.exe, and ludolph-linux-*.tar.gz stable:
+# Keep Piron.zip, Piron-Setup.exe, and piron-linux-*.tar.gz stable:
 # install.sh and the in-app updaters download them by name.
 on:
   workflow_dispatch:
@@ -67,7 +67,7 @@ jobs:
     timeout-minutes: 20
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      ASSET: Ludolph.zip
+      ASSET: Piron.zip
       TARGET: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v7
@@ -76,15 +76,15 @@ jobs:
           targets: ${{ env.TARGET }}
       - uses: Swatinem/rust-cache@v2.9.3
       - name: Build binary
-        run: LUDOLPH_VERSION="$VERSION" cargo build --release --locked --target "$TARGET" -p ludolph
+        run: PIRON_VERSION="$VERSION" cargo build --release --locked --target "$TARGET" -p piron
       - name: Check version
-        run: strings "target/$TARGET/release/ludolph" | grep -q "<string>$VERSION</string>"
+        run: strings "target/$TARGET/release/piron" | grep -q "<string>$VERSION</string>"
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: false
       - uses: oven-sh/setup-bun@v2
       # A self-signed certificate, the same for every release, so macOS keeps
-      # the microphone, speech and Keychain grants when Ludolph updates.
+      # the microphone, speech and Keychain grants when Piron updates.
       - name: Import signing certificate
         env:
           CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
@@ -108,21 +108,21 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/cert.p12"
-          echo "LUDOLPH_SIGN_IDENTITY=Ludolph Code Signing" >> "$GITHUB_ENV"
+          echo "PIRON_SIGN_IDENTITY=Piron Code Signing" >> "$GITHUB_ENV"
       - name: Package app
         run: |
           mkdir dist
-          scripts/bundle.sh "target/$TARGET/release/ludolph" "$VERSION" dist
-          if [ -n "${LUDOLPH_SIGN_IDENTITY:-}" ]; then
-            codesign --verify --strict -R "=identifier \"dev.iyazerski.ludolph\" and certificate leaf = H\"$(sed -nE 's/^leaf="([0-9a-f]+)"$/\1/p' install.sh)\"" dist/Ludolph.app
+          scripts/bundle.sh "target/$TARGET/release/piron" "$VERSION" dist
+          if [ -n "${PIRON_SIGN_IDENTITY:-}" ]; then
+            codesign --verify --strict -R "=identifier \"dev.iyazerski.piron\" and certificate leaf = H\"$(sed -nE 's/^leaf="([0-9a-f]+)"$/\1/p' install.sh)\"" dist/Piron.app
           else
-            codesign --verify --strict dist/Ludolph.app
+            codesign --verify --strict dist/Piron.app
           fi
           # Without extended attributes, which `codesign --verify --strict` refuses
           # in install.sh and the updater.
-          ditto -c -k --norsrc --noextattr --keepParent dist/Ludolph.app "dist/$ASSET"
-          uvx dmgbuild -s scripts/dmg.py -D app=dist/Ludolph.app Ludolph dist/Ludolph.dmg
-          rm -rf dist/Ludolph.app
+          ditto -c -k --norsrc --noextattr --keepParent dist/Piron.app "dist/$ASSET"
+          uvx dmgbuild -s scripts/dmg.py -D app=dist/Piron.app Piron dist/Piron.dmg
+          rm -rf dist/Piron.app
           cd dist
           shasum -a 256 "$ASSET" > "$ASSET.sha256"
       - uses: actions/upload-artifact@v7
@@ -147,7 +147,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      ASSET: ludolph-linux-${{ matrix.arch }}.tar.gz
+      ASSET: piron-linux-${{ matrix.arch }}.tar.gz
     steps:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev
@@ -155,15 +155,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2.9.3
       - uses: oven-sh/setup-bun@v2
       - name: Build binary
-        run: LUDOLPH_VERSION="$VERSION" cargo build --release --locked -p ludolph
+        run: PIRON_VERSION="$VERSION" cargo build --release --locked -p piron
       - name: Package
         run: |
-          share=dist/ludolph/share/ludolph
-          mkdir -p dist/ludolph/bin "$share"
-          cp target/release/ludolph dist/ludolph/bin/
+          share=dist/piron/share/piron
+          mkdir -p dist/piron/bin "$share"
+          cp target/release/piron dist/piron/bin/
           cp LICENSE THIRD_PARTY_LICENSES.md "$share/"
           (cd extensions && bun install --frozen-lockfile && bun run build "$GITHUB_WORKSPACE/$share/pi")
-          tar -czf "$ASSET" -C dist ludolph
+          tar -czf "$ASSET" -C dist piron
       - uses: actions/upload-artifact@v7
         with:
           name: linux-${{ matrix.arch }}
@@ -172,15 +172,15 @@ jobs:
           retention-days: ${{ env.PUBLISH == 'true' && 1 || 7 }}
           if-no-files-found: error
       - name: Build WSL engine
-        run: LUDOLPH_VERSION="$VERSION" cargo build --release --no-default-features --locked -p ludolph
+        run: PIRON_VERSION="$VERSION" cargo build --release --no-default-features --locked -p piron
       - name: Package WSL engine
         run: |
-          cp target/release/ludolph dist/ludolph/bin/
-          tar -czf "ludolph-engine-linux-${{ matrix.arch }}.tar.gz" -C dist ludolph
+          cp target/release/piron dist/piron/bin/
+          tar -czf "piron-engine-linux-${{ matrix.arch }}.tar.gz" -C dist piron
       - uses: actions/upload-artifact@v7
         with:
           name: wsl-engine-${{ matrix.arch }}
-          path: ludolph-engine-linux-*.tar.gz
+          path: piron-engine-linux-*.tar.gz
           compression-level: 0
           retention-days: ${{ env.PUBLISH == 'true' && 1 || 7 }}
           if-no-files-found: error
@@ -199,7 +199,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2.9.3
       - name: Build app
-        run: LUDOLPH_VERSION="$VERSION" cargo build --release --locked -p ludolph
+        run: PIRON_VERSION="$VERSION" cargo build --release --locked -p piron
       - uses: actions/download-artifact@v8
         with:
           pattern: wsl-engine-*
@@ -211,11 +211,11 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" scripts/windows.iss
       - name: Package
-        run: cp target/Ludolph-Setup.exe Ludolph-Setup.exe
+        run: cp target/Piron-Setup.exe Piron-Setup.exe
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: Ludolph-Setup.exe
+          path: Piron-Setup.exe
           compression-level: 0
           retention-days: ${{ env.PUBLISH == 'true' && 1 || 7 }}
           if-no-files-found: error
@@ -265,7 +265,7 @@ jobs:
           openssl pkcs12 -legacy -in "$work/cert.p12" -passin env:CERT_PASSWORD -nocerts -nodes -out "$work/key.pem"
           openssl rsa -in "$work/key.pem" -RSAPublicKey_out -outform DER -out "$work/public.der"
           cmp assets/update-public-key.der "$work/public.der"
-          sha=$(sha256sum dist/Ludolph-Setup.exe | cut -d' ' -f1)
+          sha=$(sha256sum dist/Piron-Setup.exe | cut -d' ' -f1)
           printf '{"version":"%s","sha256":"%s"}\n' "$VERSION" "$sha" > dist/windows-update.json
           openssl dgst -sha256 -sign "$work/key.pem" -out dist/windows-update.sig dist/windows-update.json
       - name: Prepare attestation subjects
@@ -273,11 +273,11 @@ jobs:
           (
             cd dist
             sha256sum \
-              Ludolph.dmg \
-              Ludolph.zip \
-              Ludolph-Setup.exe \
-              ludolph-linux-x86_64.tar.gz \
-              ludolph-linux-aarch64.tar.gz
+              Piron.dmg \
+              Piron.zip \
+              Piron-Setup.exe \
+              piron-linux-x86_64.tar.gz \
+              piron-linux-aarch64.tar.gz
           ) > "$RUNNER_TEMP/subjects.txt"
       # Lets anyone check with gh attestation verify that a download was built here.
       - uses: actions/attest@v4
@@ -305,31 +305,31 @@ jobs:
             cat <<EOF
           ## Install
 
-          - **Mac (Apple silicon):** [Ludolph.dmg](https://github.com/$GH_REPO/releases/download/v$VERSION/Ludolph.dmg) · \`brew install --cask iyazerski/tap/ludolph\`
-          - **Windows (WSL):** [Ludolph-Setup.exe](https://github.com/$GH_REPO/releases/download/v$VERSION/Ludolph-Setup.exe)
+          - **Mac (Apple silicon):** [Piron.dmg](https://github.com/$GH_REPO/releases/download/v$VERSION/Piron.dmg) · \`brew install --cask iyazerski/tap/piron\`
+          - **Windows (WSL):** [Piron-Setup.exe](https://github.com/$GH_REPO/releases/download/v$VERSION/Piron-Setup.exe)
           - **Mac / Linux (Terminal):** \`curl -fsSL https://raw.githubusercontent.com/$GH_REPO/main/install.sh | sh\`
 
-          Needs [pi](https://pi.dev). See [install & unsigned-app notes](https://github.com/$GH_REPO#get-started) and [download verification](https://github.com/$GH_REPO/blob/main/SECURITY.md#check-a-download).
+          Ready right after install — guided setup installs [pi](https://pi.dev) and connects your provider on first launch. See [install & unsigned-app notes](https://github.com/$GH_REPO#get-started) and [download verification](https://github.com/$GH_REPO/blob/main/SECURITY.md#check-a-download).
           EOF
           } | gh release create "v$VERSION" dist/* \
             --target "$GITHUB_SHA" \
-            --title "Ludolph v$VERSION" \
+            --title "Piron v$VERSION" \
             --notes-file - \
             --latest
       - name: Update Homebrew cask
         env:
           DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
         run: |
-          sha=$(cut -d' ' -f1 dist/Ludolph.zip.sha256)
+          sha=$(cut -d' ' -f1 dist/Piron.zip.sha256)
           export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/tap_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
           echo "$DEPLOY_KEY" > "$RUNNER_TEMP/tap_key"
           chmod 600 "$RUNNER_TEMP/tap_key"
           git clone --depth 1 git@github.com:iyazerski/homebrew-tap.git "$RUNNER_TEMP/tap"
           cd "$RUNNER_TEMP/tap"
-          sed -i -E "s/^  version \".*\"/  version \"$VERSION\"/; s/^  sha256 \".*\"/  sha256 \"$sha\"/" Casks/ludolph.rb
+          sed -i -E "s/^  version \".*\"/  version \"$VERSION\"/; s/^  sha256 \".*\"/  sha256 \"$sha\"/" Casks/piron.rb
           git diff --stat
           if ! git diff --quiet; then
             git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              commit -am "Update Ludolph to $VERSION"
+              commit -am "Update Piron to $VERSION"
             git push
           fi

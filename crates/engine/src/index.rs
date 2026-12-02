@@ -26,7 +26,7 @@ pub struct Index {
 
 impl Index {
     pub fn load(path: &Path) -> Result<Self> {
-        let Some(saved) = ludolph_json_file::load::<serde_json::Value>(path)? else {
+        let Some(saved) = piron_json_file::load::<serde_json::Value>(path)? else {
             return Ok(Self::default());
         };
         if saved["format"] != FORMAT {
@@ -51,7 +51,7 @@ impl Index {
             #[serde(flatten)]
             index: &'a Index,
         }
-        ludolph_json_file::save(
+        piron_json_file::save(
             path,
             &SavedRef {
                 format: FORMAT,

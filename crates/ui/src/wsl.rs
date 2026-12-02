@@ -71,7 +71,7 @@ pub async fn inspect() -> Result<Status> {
         "set -eu\n{FIND_PI_SNIPPET}\n{}",
         r#"
 printf '%s\n' "$WSL_DISTRO_NAME"
-if [ "$("$HOME/.local/bin/ludolph" --version 2>/dev/null || true)" != "$1" ]; then
+if [ "$("$HOME/.local/bin/piron" --version 2>/dev/null || true)" != "$1" ]; then
     echo engine
 elif find_pi >/dev/null; then
     echo ready
@@ -164,11 +164,8 @@ fi
 }
 
 pub async fn install(distribution: &str) -> Result<Status> {
-    let exe = std::env::current_exe().context("finding Ludolph")?;
-    let assets = exe
-        .parent()
-        .context("finding Ludolph's folder")?
-        .join("wsl");
+    let exe = std::env::current_exe().context("finding Piron")?;
+    let assets = exe.parent().context("finding Piron's folder")?.join("wsl");
     let assets = assets
         .to_str()
         .context("the installation path isn't Unicode")?;
@@ -266,8 +263,7 @@ pub async fn install_pi(distribution: Option<&str>) -> std::result::Result<PiInf
     match inspect_pi().await {
         Ok(Some(info)) => Ok(info),
         Ok(None) => Err(InstallError {
-            message: "pi finished installing in WSL, but Ludolph still couldn't find it."
-                .to_owned(),
+            message: "pi finished installing in WSL, but Piron still couldn't find it.".to_owned(),
             log: None,
         }),
         Err(e) => Err(InstallError {

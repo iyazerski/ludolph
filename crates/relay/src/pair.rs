@@ -7,7 +7,7 @@ use axum::extract::ws::{Message, WebSocket};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use futures_util::StreamExt;
-use ludolph_relay_proto::{PROTOCOL, PairStart, Paired};
+use piron_relay_proto::{PROTOCOL, PairStart, Paired};
 use ring::rand::{SecureRandom, SystemRandom};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -94,7 +94,7 @@ impl Pairings {
         let start: PairStart = serde_json::from_str(&body)?;
         if start.protocol != PROTOCOL {
             return Err(anyhow!(
-                "this Mac speaks another relay protocol; update Ludolph or the relay"
+                "this Mac speaks another relay protocol; update Piron or the relay"
             ));
         }
         let name = start.name.trim();

@@ -1,16 +1,16 @@
 # Security
 
-Ludolph runs coding agents that can read and change files and run commands on your computer. It can also link your computer to a relay, so you can reach those agents from your phone. Please report anything that could let someone else control your agents or read your chats.
+Piron runs coding agents that can read and change files and run commands on your computer. It can also link your computer to a relay, so you can reach those agents from your phone. Please report anything that could let someone else control your agents or read your chats.
 
 ## Report a vulnerability
 
-Report it privately through [GitHub's vulnerability reporting](https://github.com/iyazerski/ludolph/security/advisories/new). Please don't open a public issue.
+Report it privately through [GitHub's vulnerability reporting](https://github.com/iyazerski/piron/security/advisories/new). Please don't open a public issue.
 
-Include what you found, how to reproduce it, and the Ludolph version (shown in Settings → About). You'll get an answer within a week.
+Include what you found, how to reproduce it, and the Piron version (shown in Settings → About). You'll get an answer within a week.
 
 ## Supported versions
 
-Only the latest release gets fixes. On Mac and Windows, Ludolph updates itself from Settings. On Linux, re-run the install script.
+Only the latest release gets fixes. On Mac and Windows, Piron updates itself from Settings. On Linux, re-run the install script.
 
 ## Phone and relay
 
@@ -19,35 +19,35 @@ Everything sent between your phone and your computer over the relay is end-to-en
 ## How releases are protected
 
 - Every release is built by [GitHub Actions](.github/workflows/release.yml) from the public source. The workflow attests each download, so anyone can check which commit and workflow run built it.
-- Every macOS release is signed with the same certificate. Ludolph's updater and `install.sh` refuse a download that isn't signed with it.
-- Every Windows update publishes a signed manifest (`windows-update.json` + `windows-update.sig`) verified against the RSA public key built into Ludolph (`assets/update-public-key.der`).
+- Every macOS release is signed with the same certificate. Piron's updater and `install.sh` refuse a download that isn't signed with it.
+- Every Windows update publishes a signed manifest (`windows-update.json` + `windows-update.sig`) verified against the RSA public key built into Piron (`assets/update-public-key.der`).
 - GitHub lists a SHA-256 digest for every release asset (shown on the release page and in the Releases API).
-- Ludolph isn't notarized by Apple or Authenticode-signed on Windows yet.
+- Piron isn't notarized by Apple or Authenticode-signed on Windows yet.
 
 ## Check a download
 
 With the [GitHub CLI](https://cli.github.com), check that a file came from this repository's release workflow:
 
 ```sh
-gh attestation verify Ludolph.dmg --repo iyazerski/ludolph
+gh attestation verify Piron.dmg --repo iyazerski/piron
 ```
 
-This works for `Ludolph.dmg`, `Ludolph.zip`, `Ludolph-Setup.exe`, `ludolph-linux-x86_64.tar.gz`, and `ludolph-linux-aarch64.tar.gz` on attested releases and prints the commit and workflow run that built the file.
+This works for `Piron.dmg`, `Piron.zip`, `Piron-Setup.exe`, `piron-linux-x86_64.tar.gz`, and `piron-linux-aarch64.tar.gz` on attested releases and prints the commit and workflow run that built the file.
 
 Without the GitHub CLI, compare the file's SHA-256 against the digest shown next to the asset on the GitHub release page:
 
 ```sh
 # macOS
-shasum -a 256 Ludolph.dmg
+shasum -a 256 Piron.dmg
 
 # Linux
-sha256sum ludolph-linux-x86_64.tar.gz
+sha256sum piron-linux-x86_64.tar.gz
 ```
 
-On Windows, run `Get-FileHash Ludolph-Setup.exe` in PowerShell.
+On Windows, run `Get-FileHash Piron-Setup.exe` in PowerShell.
 
-You can also check that an installed `Ludolph.app` on macOS is signed with Ludolph's release certificate:
+You can also check that an installed `Piron.app` on macOS is signed with Piron's release certificate:
 
 ```sh
-codesign --verify --strict -R '=identifier "dev.iyazerski.ludolph" and certificate leaf = H"7c6d7b2fa7382af0dd7f9f3e31f6e016fbe2fd46"' /Applications/Ludolph.app
+codesign --verify --strict -R '=identifier "dev.iyazerski.piron" and certificate leaf = H"38ce964ae937f26e1d64f7e4fa64cf417958d4ab"' /Applications/Piron.app
 ```

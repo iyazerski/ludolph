@@ -1,10 +1,10 @@
 # Architecture
 
-How Ludolph fits together, and the rules that hold across modules. Module details live in the code. pi behavior Ludolph depends on is in [pi.md](pi.md), the phone link in [relay.md](relay.md), and resource limits in [performance.md](performance.md).
+How Piron fits together, and the rules that hold across modules. Module details live in the code. pi behavior Piron depends on is in [pi.md](pi.md), the phone link in [relay.md](relay.md), and resource limits in [performance.md](performance.md).
 
 ## Scope
 
-A Mac app for pi only, and an alternative to pi's terminal UI: it aims for the same features and controls, through pi's RPC mode. Chats grouped by project, a main window, a quick window on a global shortcut, and a phone web app through a self-hosted relay. No other agents, Ludolph accounts, sync, terminals, or worktrees.
+A Mac app for pi only, and an alternative to pi's terminal UI: it aims for the same features and controls, through pi's RPC mode. Chats grouped by project, a main window, a quick window on a global shortcut, and a phone web app through a self-hosted relay. No other agents, Piron accounts, sync, terminals, or worktrees.
 
 Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (dictation, computer use, Open at login, the Keychain, battery and idle checks for the phone) is left out rather than rebuilt. Windows runs only the app, because pi and the tools it runs belong in WSL. Linux installs updates outside the app.
 
@@ -18,15 +18,15 @@ Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (
                                          └── git            (turn changes)
 ```
 
-- **Engine** (`ludolph engine`): a launchd job with no UI. It owns the pi processes, the index, settings, turn changes, and the relay link. It's a separate process so agents and the phone keep working when the app quits, crashes, or updates.
+- **Engine** (`piron engine`): a launchd job with no UI. It owns the pi processes, the index, settings, turn changes, and the relay link. It's a separate process so agents and the phone keep working when the app quits, crashes, or updates.
   - Its plist is `engine.plist` in the state folder, not in `~/Library/LaunchAgents`. The app loads it for the login session on each start. So nothing starts at login unless **Open at login** is on.
   - launchd's environment is bare, so the engine reads the login shell's (`$SHELL -i -l -c env`, 10 s limit), as VS Code does. Without that, pi wouldn't see the tools, API keys, and proxy settings a terminal does.
-- **App**: one process for both windows. It's an accessory app, with a Dock icon only while the main window is open. `app.lock` keeps a second copy from fighting over the shortcut on macOS and Linux. On Windows, Rune's single-instance handoff forwards another launch to the running app and restores the main window. Its identity is scoped to the canonical state folder, so development state doesn't activate the installed app. The login item runs `open -g -a Ludolph.app --args --hidden` through LaunchServices, so opening the app later reaches the running copy.
+- **App**: one process for both windows. It's an accessory app, with a Dock icon only while the main window is open. `app.lock` keeps a second copy from fighting over the shortcut on macOS and Linux. On Windows, Rune's single-instance handoff forwards another launch to the running app and restores the main window. Its identity is scoped to the canonical state folder, so development state doesn't activate the installed app. The login item runs `open -g -a Piron.app --args --hidden` through LaunchServices, so opening the app later reaches the running copy.
 - **Relay** (`crates/relay`): a small server the user hosts. It routes sealed messages it can't read.
 
-Both processes run from the same binary. A development run (`LUDOLPH_DIR` set, or outside a bundle) leaves the installed engine's job and login item alone.
+Both processes run from the same binary. A development run (`PIRON_DIR` set, or outside a bundle) leaves the installed engine's job and login item alone.
 
-Outside macOS there's no launchd. The app runs `ludolph connect`, which joins its stdin and stdout to `engine.sock`, and first starts the engine in its own process group if nothing answers. `engine.lock` keeps a second engine from starting. The Windows app runs the same command in the default WSL distribution with `wsl.exe`, so it needs no open port, and the socket's 0600 mode stays the only access check. Paths in the API are the engine's, so the Windows app maps folders it picks into WSL with `wslpath`, refuses folders in another distribution, and doesn't open files inside WSL.
+Outside macOS there's no launchd. The app runs `piron connect`, which joins its stdin and stdout to `engine.sock`, and first starts the engine in its own process group if nothing answers. `engine.lock` keeps a second engine from starting. The Windows app runs the same command in the default WSL distribution with `wsl.exe`, so it needs no open port, and the socket's 0600 mode stays the only access check. Paths in the API are the engine's, so the Windows app maps folders it picks into WSL with `wslpath`, refuses folders in another distribution, and doesn't open files inside WSL.
 
 ## Sources of truth
 
@@ -39,11 +39,11 @@ Outside macOS there's no launchd. The app runs `ludolph connect`, which joins it
 | UI state (seen turns, window frames, accent, shortcut) | `ui.json` in the state folder | app |
 | Attached images | `~/.pi/agent/attachments/<session id>/` | engine |
 
-The state folder is `~/Library/Application Support/Ludolph` on macOS, `$XDG_STATE_HOME/ludolph` (`~/.local/state/ludolph`) on Linux, and `%LOCALAPPDATA%\Ludolph` for the Windows app's `ui.json`.
+The state folder is `~/Library/Application Support/Piron` on macOS, `$XDG_STATE_HOME/piron` (`~/.local/state/piron`) on Linux, and `%LOCALAPPDATA%\Piron` for the Windows app's `ui.json`.
 
-pi's session files are the only chat history. Ludolph never keeps a second transcript store. Its index is a cache that can be rebuilt from the files, except for the "interrupted by the engine" mark.
+pi's session files are the only chat history. Piron never keeps a second transcript store. Its index is a cache that can be rebuilt from the files, except for the "interrupted by the engine" mark.
 
-Ludolph changes sessions only through pi (`prompt`, `set_session_name`, and so on). Moving a chat is the one exception, since pi has no move RPC: with the chat's pi stopped, the engine copies the file into the destination folder with a new header `cwd`, then removes the old copies. It never overwrites a destination file.
+Piron changes sessions only through pi (`prompt`, `set_session_name`, and so on). Moving a chat is the one exception, since pi has no move RPC: with the chat's pi stopped, the engine copies the file into the destination folder with a new header `cwd`, then removes the old copies. It never overwrites a destination file.
 
 ### Reading session files
 
@@ -54,12 +54,12 @@ Ludolph changes sessions only through pi (`prompt`, `set_session_name`, and so o
 
 ### Projects
 
-A project is a session's `cwd`, as is, the way pi groups sessions. The git root gave the same groups on real data, but it costs a git call per folder. Chats in the home folder or a Ludolph scratch folder go under **No project**. A chat whose folder is gone is read-only, because pi's RPC mode refuses to open it.
+A project is a session's `cwd`, as is, the way pi groups sessions. The git root gave the same groups on real data, but it costs a git call per folder. Chats in the home folder or a Piron scratch folder go under **No project**. A chat whose folder is gone is read-only, because pi's RPC mode refuses to open it.
 
 ## pi processes
 
 - A process starts only when a chat needs pi: sending, changing the model, or listing skills. Reading a transcript reads the file.
-- A new chat starts pi with `--session-id <uuid>`, so Ludolph knows the id up front. It stays a draft until the first prompt, because pi writes the file only then.
+- A new chat starts pi with `--session-id <uuid>`, so Piron knows the id up front. It stays a draft until the first prompt, because pi writes the file only then.
 - An idle chat's pi is stopped after 5 minutes by closing its stdin, unless a question is open. A restart costs about 270 ms, while a loaded pi holds up to ~300 MB, so this is the biggest memory saving.
 - A pi that crashes takes its process group with it, so its tools stop changing files. A clean exit leaves background jobs alone, as a terminal pi does.
 - `runtime.json` records each pi's pid, start time, session, and whether a run is in flight. After an engine restart, the engine kills those processes before any new pi can write to the session, and marks in-flight runs as interrupted.
@@ -83,9 +83,9 @@ Titles come from the sidecar model through `pi -p` with no session, tools, exten
 
 ### Agent tools
 
-Ludolph's pi extensions live in `extensions/` and ship as one JS file each in `Contents/Resources/pi`. The engine passes the ones turned on in Settings to each chat's pi with `--extension`, and the GUI and reviewer selections through environment variables. So a settings change reaches a chat when its pi next starts.
+Piron's pi extensions live in `extensions/` and ship as one JS file each in `Contents/Resources/pi`. The engine passes the ones turned on in Settings to each chat's pi with `--extension`, and the GUI and reviewer selections through environment variables. So a settings change reaches a chat when its pi next starts.
 
-- Ludolph's extensions stay out of pi's own setup, so a terminal pi doesn't load them. Settings that are pi's own, such as sign-in or which skills load, change pi's setup as pi's terminal UI would, so a terminal pi sees them too.
+- Piron's extensions stay out of pi's own setup, so a terminal pi doesn't load them. Settings that are pi's own, such as sign-in or which skills load, change pi's setup as pi's terminal UI would, so a terminal pi sees them too.
 - The sidecar and the second-opinion reviewer load no extensions. A GUI subagent loads only `gui.js` in its role mode, which adds no subagent tools. So no child can start another.
 - Browser and computer use install browse or Cua Driver only after the user confirms. Both run their MCP server inside a subagent, so a chat's pi doesn't start them until a task needs them.
 - Outside macOS, browse pairs with a code that the app shows, because in WSL the browser is on Windows, where browse can't find or open it. The extension there reaches browse's relay on `127.0.0.1:19988` inside WSL through WSL's localhost forwarding.
@@ -108,7 +108,7 @@ The app talks to the engine over a Unix socket (`engine.sock`, mode 0600) with J
 
 ## Releases
 
-The Windows installer carries both Linux engine architectures, built without the default `desktop` feature so WSL doesn't need GUI libraries. Setup changes only the current user's Ludolph files in the approved WSL distribution, not pi, its settings, or its sessions. The app connects only to a matching engine version. Consent to engine installation and later upgrades is tied to the distribution, so changing WSL's default requires new consent before installing there.
+The Windows installer carries both Linux engine architectures, built without the default `desktop` feature so WSL doesn't need GUI libraries. Setup changes only the current user's Piron files in the approved WSL distribution, not pi, its settings, or its sessions. The app connects only to a matching engine version. Consent to engine installation and later upgrades is tied to the distribution, so changing WSL's default requires new consent before installing there.
 
 Windows updates verify an RSA-SHA256 signature over the version and installer checksum before running the installer. The public key is pinned in the app and comes from the Mac release certificate. CI signs with that certificate's existing private key, never a key shipped in a download. The installer carries the matching engines, so they inherit its signature check. HTTPS and checksums alone don't authenticate an update. Manual Windows installers still lack Authenticode signing.
 
@@ -118,6 +118,6 @@ Each push to `main` that changes the app publishes `vX.Y.n` (`.github/workflows/
 
 - **One process for the engine and the app.** It saves a few MB, but quitting or updating the app would stop every agent and cut off the phone.
 - **Embedding pi through its TypeScript SDK.** It puts a JavaScript runtime in the engine and ties it to pi's internals. RPC is pi's documented interface.
-- **Ludolph's own transcript store.** It would be a second copy of every chat, and it would drift from pi's files.
+- **Piron's own transcript store.** It would be a second copy of every chat, and it would drift from pi's files.
 - **Polling instead of FSEvents and pushed updates.** Polling costs CPU while nothing happens.
 - **Grouping projects by git root.** See [Projects](#projects).

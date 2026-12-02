@@ -194,8 +194,7 @@ fn write_prefs(rt: &Handle, path: PathBuf) -> watch::Sender<Value> {
         while latest.changed().await.is_ok() {
             let prefs = latest.borrow_and_update().clone();
             let path = path.clone();
-            let written =
-                tokio::task::spawn_blocking(move || ludolph_json_file::save(&path, &prefs));
+            let written = tokio::task::spawn_blocking(move || piron_json_file::save(&path, &prefs));
             if let Ok(Err(e)) = written.await {
                 eprintln!("{e:#}");
             }

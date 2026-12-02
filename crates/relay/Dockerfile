@@ -19,15 +19,15 @@ RUN case "$TARGETARCH" in \
     esac > /target \
   && rustup target add "$(cat /target)"
 COPY --from=plan /src/recipe.json recipe.json
-RUN cargo chef cook --release --locked --zigbuild -p ludolph-relay --target "$(cat /target)" --recipe-path recipe.json
+RUN cargo chef cook --release --locked --zigbuild -p piron-relay --target "$(cat /target)" --recipe-path recipe.json
 COPY . .
 RUN target="$(cat /target)" \
-  && cargo zigbuild --release --locked -p ludolph-relay --target "$target" \
-  && cp "target/$target/release/ludolph-relay" /ludolph-relay
+  && cargo zigbuild --release --locked -p piron-relay --target "$target" \
+  && cp "target/$target/release/piron-relay" /piron-relay
 
 FROM scratch
-COPY --from=build /ludolph-relay /ludolph-relay
+COPY --from=build /piron-relay /piron-relay
 ENV BIND_ADDR=0.0.0.0:8080 DATA_DIR=/data
 EXPOSE 8080
 USER 10001:10001
-ENTRYPOINT ["/ludolph-relay"]
+ENTRYPOINT ["/piron-relay"]

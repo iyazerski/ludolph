@@ -1,6 +1,6 @@
 [package]
-name = "ludolph-relay"
-description = "A tiny relay between a phone browser and the Ludolph engines on your Macs"
+name = "piron-relay"
+description = "A tiny relay between a phone browser and the Piron engines on your Macs"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -17,8 +17,8 @@ axum-extra.workspace = true
 base64.workspace = true
 clap.workspace = true
 futures-util.workspace = true
-ludolph-json-file.workspace = true
-ludolph-relay-proto.workspace = true
+piron-json-file.workspace = true
+piron-relay-proto.workspace = true
 reqwest.workspace = true
 ring.workspace = true
 rustls.workspace = true

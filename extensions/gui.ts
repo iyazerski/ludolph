@@ -22,13 +22,13 @@ import { GuiArtifacts } from "./lib/gui-artifacts.ts";
  * cheaper with direct tools. The servers must not also be in mcp.json, or the main agent would
  * reach them too.
  *
- * Ludolph sets LUDOLPH_GUI_TOOLS to the roles turned on in its settings, and LUDOLPH_GUI_MODEL and
- * LUDOLPH_GUI_THINKING to the model picked for them. Without a model, the child uses pi's default.
+ * Piron sets PIRON_GUI_TOOLS to the roles turned on in its settings, and PIRON_GUI_MODEL and
+ * PIRON_GUI_THINKING to the model picked for them. Without a model, the child uses pi's default.
  */
 
 const ROLE_ENV = "PI_GUI_SUBAGENT";
-const MODEL = process.env.LUDOLPH_GUI_MODEL || undefined;
-const THINKING = THINKING_LEVELS.find((level) => level === process.env.LUDOLPH_GUI_THINKING) ?? "medium";
+const MODEL = process.env.PIRON_GUI_MODEL || undefined;
+const THINKING = THINKING_LEVELS.find((level) => level === process.env.PIRON_GUI_THINKING) ?? "medium";
 const TIMEOUT_MS = 20 * 60_000;
 const SESSION_DIR = path.join(getAgentDir(), "gui-subagent-sessions");
 const SERVER_WAIT_MS = 15_000;
@@ -118,7 +118,7 @@ function toolPrefix(server: string): string {
 
 function guiModel(ctx: ExtensionContext, requested: string): string {
 	const model = resolveModel(ctx, requested);
-	if (!model) throw new Error(`GUI model ${requested} is unavailable. Pick an available model in Ludolph's settings or pass the model argument.`);
+	if (!model) throw new Error(`GUI model ${requested} is unavailable. Pick an available model in Piron's settings or pass the model argument.`);
 	if (!model.images) throw new Error(`GUI model ${requested} does not support images`);
 	return model.id;
 }
@@ -253,7 +253,7 @@ export default function (pi: ExtensionAPI) {
 		setUpSubagent(pi, role);
 		return;
 	}
-	const enabled = process.env.LUDOLPH_GUI_TOOLS?.split(",");
+	const enabled = process.env.PIRON_GUI_TOOLS?.split(",");
 	const roles = Object.fromEntries(Object.entries(ROLES).filter(([name]) => !enabled || enabled.includes(name)));
 	setUpMain(pi, roles, fileURLToPath(import.meta.url));
 }

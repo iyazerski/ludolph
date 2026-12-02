@@ -18,7 +18,7 @@ on:
         default: ""
 
 concurrency:
-  group: ludolph-relay-deploy
+  group: piron-relay-deploy
   cancel-in-progress: false
 
 permissions:
@@ -73,7 +73,7 @@ jobs:
           chmod 600 ~/.kube/config
 
       - name: Record running release
-        run: scripts/release_guard.sh record deployment/ludolph-relay
+        run: scripts/release_guard.sh record deployment/piron-relay
 
       - name: Deploy
         run: |
@@ -87,7 +87,7 @@ jobs:
           else
             host deployment
           fi | kubectl -n "${NAMESPACE}" apply -f -
-          kubectl -n "${NAMESPACE}" rollout status deployment/ludolph-relay --timeout=180s
+          kubectl -n "${NAMESPACE}" rollout status deployment/piron-relay --timeout=180s
 
       - name: Smoke check public site
         run: scripts/release_guard.sh smoke 200 "https://${PUBLIC_HOST}/healthz"

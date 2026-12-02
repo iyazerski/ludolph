@@ -23,5 +23,5 @@ targets = [
 ]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
-# Ludolph's own crates (publish = false) are under LICENSE.
+# Piron's own crates (publish = false) are under LICENSE.
 private = { ignore = true }

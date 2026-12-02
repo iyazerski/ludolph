@@ -1,10 +1,10 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: ludolph-relay-data
+  name: piron-relay-data
   labels:
-    app.kubernetes.io/part-of: ludolph
-    app: ludolph-relay
+    app.kubernetes.io/part-of: piron
+    app: piron-relay
 spec:
   accessModes:
     - ReadWriteOnce

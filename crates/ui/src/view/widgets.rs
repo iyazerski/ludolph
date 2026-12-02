@@ -211,7 +211,7 @@ pub fn engine_note(s: &State, k: &Kit) -> Option<El> {
                         .truncate(),
                 )
                 .child(
-                    text("Its log is in ~/Library/Logs/Ludolph")
+                    text("Its log is in ~/Library/Logs/Piron")
                         .font(k.ty.text_xsmall)
                         .color(k.c.text_muted)
                         .truncate(),

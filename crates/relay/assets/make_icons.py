@@ -1,5 +1,4 @@
-"""Draw the app icons: a pi sign of rounded cells, after Ludolph van Ceulen,
-who gave years to its digits.
+"""Draw Piron's app icons: a pi sign of rounded cells.
 
 Run: uv run --with pillow python crates/relay/assets/make_icons.py crates/relay/assets assets
 """
@@ -58,7 +57,7 @@ def svg(size: int, plate: float, plate_radius: float, scale: float) -> str:
 def icns(path: Path, plate: float, plate_radius: float, scale: float, bg: tuple, fg: tuple) -> None:
     """Write the Mac app's icon to `path`, each size drawn on its own, as `iconutil` takes them."""
     with tempfile.TemporaryDirectory() as tmp:
-        iconset = Path(tmp) / "Ludolph.iconset"
+        iconset = Path(tmp) / "Piron.iconset"
         iconset.mkdir()
         for size in (16, 32, 128, 256, 512):
             draw(size, plate, plate_radius, scale, bg, fg).save(iconset / f"icon_{size}x{size}.png")
@@ -79,11 +78,11 @@ def main() -> None:
     draw(512, 1.0, 0.0, 0.48, black, white).save(out / "icon-maskable.png")
     # Notification badge: Android uses only the alpha channel.
     draw(96, 1.0, 0.0, 0.8, (0, 0, 0, 0), white).save(out / "badge.png")
-    icns(desktop / "Ludolph.icns", *home, black, white)
+    icns(desktop / "Piron.icns", *home, black, white)
     sizes = (16, 24, 32, 48, 64, 128, 256)
     *smaller, largest = [draw(size, *home, black, white) for size in sizes]
     # Bitmap resources avoid loading Windows image codecs before the first frame.
-    largest.save(desktop / "Ludolph.ico", sizes=[(size, size) for size in sizes], append_images=smaller, bitmap_format="bmp")
+    largest.save(desktop / "Piron.ico", sizes=[(size, size) for size in sizes], append_images=smaller, bitmap_format="bmp")
 
 
 if __name__ == "__main__":

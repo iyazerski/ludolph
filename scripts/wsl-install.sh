@@ -12,21 +12,21 @@ esac
 
 prefix="$HOME/.local"
 mkdir -p "$prefix/bin" "$prefix/share"
-work=$(mktemp -d "$prefix/.ludolph-install.XXXXXX")
+work=$(mktemp -d "$prefix/.piron-install.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
-tar -xzf "$assets/ludolph-engine-linux-$arch.tar.gz" -C "$work"
-new="$work/ludolph"
-if [ "$("$new/bin/ludolph" --version)" != "$version" ]; then
+tar -xzf "$assets/piron-engine-linux-$arch.tar.gz" -C "$work"
+new="$work/piron"
+if [ "$("$new/bin/piron" --version)" != "$version" ]; then
   echo "The bundled engine doesn't match the Windows app." >&2
   exit 1
 fi
 
-# Only this user's installed engine, never other Ludolph builds or a whole WSL distribution.
+# Only this user's installed engine, never other Piron builds or a whole WSL distribution.
 engine_pids() {
-  for pid in $(pgrep -u "$(id -u)" -x ludolph || true); do
+  for pid in $(pgrep -u "$(id -u)" -x piron || true); do
     exe=$(readlink "/proc/$pid/exe" 2>/dev/null || true)
-    [ "${exe% (deleted)}" = "$prefix/bin/ludolph" ] || continue
+    [ "${exe% (deleted)}" = "$prefix/bin/piron" ] || continue
     arg=$(tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | awk 'NR == 2 {print; exit}')
     [ "$arg" = engine ] && printf '%s\n' "$pid"
   done
@@ -51,17 +51,17 @@ done
 restore() {
   status=$?
   if [ "$status" -ne 0 ]; then
-    if [ -e "$work/old-bin" ]; then mv -f "$work/old-bin" "$prefix/bin/ludolph"; fi
+    if [ -e "$work/old-bin" ]; then mv -f "$work/old-bin" "$prefix/bin/piron"; fi
     if [ -d "$work/old-share" ]; then
-      rm -rf "$prefix/share/ludolph"
-      mv "$work/old-share" "$prefix/share/ludolph"
+      rm -rf "$prefix/share/piron"
+      mv "$work/old-share" "$prefix/share/piron"
     fi
   fi
   rm -rf "$work"
   exit "$status"
 }
 trap restore EXIT
-if [ -e "$prefix/bin/ludolph" ]; then cp -p "$prefix/bin/ludolph" "$work/old-bin"; fi
-if [ -d "$prefix/share/ludolph" ]; then mv "$prefix/share/ludolph" "$work/old-share"; fi
-mv "$new/share/ludolph" "$prefix/share/ludolph"
-mv -f "$new/bin/ludolph" "$prefix/bin/ludolph"
+if [ -e "$prefix/bin/piron" ]; then cp -p "$prefix/bin/piron" "$work/old-bin"; fi
+if [ -d "$prefix/share/piron" ]; then mv "$prefix/share/piron" "$work/old-share"; fi
+mv "$new/share/piron" "$prefix/share/piron"
+mv -f "$new/bin/piron" "$prefix/bin/piron"

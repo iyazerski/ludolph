@@ -1,10 +1,10 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: ludolph-relay
+  name: piron-relay
   labels:
-    app.kubernetes.io/part-of: ludolph
-    app: ludolph-relay
+    app.kubernetes.io/part-of: piron
+    app: piron-relay
 spec:
   replicas: 1
   # One process owns state.json and the Mac links: never run two.
@@ -12,11 +12,11 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app: ludolph-relay
+      app: piron-relay
   template:
     metadata:
       labels:
-        app: ludolph-relay
+        app: piron-relay
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -24,7 +24,7 @@ spec:
           type: RuntimeDefault
         fsGroup: 10001
       containers:
-        - name: ludolph-relay
+        - name: piron-relay
           image: __APP_IMAGE__
           imagePullPolicy: IfNotPresent
           ports:
@@ -68,4 +68,4 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: ludolph-relay-data
+            claimName: piron-relay-data

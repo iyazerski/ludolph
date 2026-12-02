@@ -1,7 +1,6 @@
 use std::ffi::CStr;
 
 use anyhow::Result;
-use ludolph_relay_proto::{Battery, BatteryState};
 use objc2_core_foundation::{
     CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType,
 };
@@ -10,6 +9,7 @@ use objc2_io_kit::{
     kIOPSACPowerValue, kIOPSCurrentCapacityKey, kIOPSInternalBatteryType, kIOPSIsChargingKey,
     kIOPSMaxCapacityKey, kIOPSNotifyAnyPowerSource, kIOPSPowerSourceStateKey, kIOPSTypeKey,
 };
+use piron_relay_proto::{Battery, BatteryState};
 
 use crate::notify::Changes;
 

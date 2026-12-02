@@ -1,6 +1,6 @@
-# dmgbuild settings for Ludolph.dmg: the app beside a link to Applications, with
+# dmgbuild settings for Piron.dmg: the app beside a link to Applications, with
 # an arrow between them. Run from the repo root:
-#   uvx dmgbuild -s scripts/dmg.py -D app=<Ludolph.app> Ludolph <out.dmg>
+#   uvx dmgbuild -s scripts/dmg.py -D app=<Piron.app> Piron <out.dmg>
 # ruff: noqa: F821 (dmgbuild runs this file with `defines` in scope)
 import os
 
@@ -11,7 +11,7 @@ filesystem = "APFS"
 files = [app]
 symlinks = {"Applications": "/Applications"}
 # The volume's icon in Finder.
-icon = "assets/Ludolph.icns"
+icon = "assets/Piron.icns"
 
 # Drawn from assets/dmg-background.svg at 1x and 2x, joined with `tiffutil -cathidpicheck`.
 background = "assets/dmg-background.tiff"

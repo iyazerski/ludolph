@@ -3005,135 +3005,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
-name = "ludolph"
-version = "0.2.0"
-dependencies = [
- "anyhow",
- "embed-resource",
- "libc",
- "ludolph-engine",
- "ludolph-ui",
- "plist",
- "serde",
- "tokio",
-]
-
-[[package]]
-name = "ludolph-engine"
-version = "0.2.0"
-dependencies = [
- "anyhow",
- "base64 0.23.1",
- "chrono",
- "dispatch2",
- "futures-util",
- "libc",
- "ludolph-json-file",
- "ludolph-prompt",
- "ludolph-relay-proto",
- "notify",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-services",
- "objc2-io-kit",
- "plist",
- "pulldown-cmark",
- "ring",
- "rustls",
- "security-framework",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-tungstenite 0.30.0",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "ludolph-json-file"
-version = "0.2.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "ludolph-prompt"
-version = "0.2.0"
-
-[[package]]
-name = "ludolph-relay"
-version = "0.2.0"
-dependencies = [
- "anyhow",
- "axum",
- "axum-extra",
- "base64 0.23.1",
- "clap",
- "futures-util",
- "ludolph-json-file",
- "ludolph-relay-proto",
- "reqwest",
- "ring",
- "rustls",
- "serde",
- "serde_json",
- "tempfile",
- "time",
- "tokio",
- "tokio-tungstenite 0.30.0",
- "url",
- "uuid",
- "web-push-native",
- "webauthn-rs",
- "webpki-root-certs",
-]
-
-[[package]]
-name = "ludolph-relay-proto"
-version = "0.2.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "ludolph-ui"
-version = "0.2.0"
-dependencies = [
- "anyhow",
- "base64 0.23.1",
- "block2 0.6.2",
- "chrono",
- "image",
- "libc",
- "linkify",
- "ludolph-json-file",
- "ludolph-prompt",
- "objc2 0.6.5",
- "objc2-av-foundation",
- "objc2-avf-audio",
- "objc2-foundation 0.3.2",
- "objc2-speech",
- "pulldown-cmark",
- "qrcode",
- "ring",
- "rune",
- "rune-kit",
- "rune-notify",
- "rune-theme-opencode",
- "semver",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "unicode-segmentation",
- "uuid",
- "windows-sys 0.101.0",
-]
-
-[[package]]
 name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4189,6 +4060,135 @@ dependencies = [
  "atomic-waker",
  "fastrand",
  "futures-io",
+]
+
+[[package]]
+name = "piron"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "embed-resource",
+ "libc",
+ "piron-engine",
+ "piron-ui",
+ "plist",
+ "serde",
+ "tokio",
+]
+
+[[package]]
+name = "piron-engine"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "chrono",
+ "dispatch2",
+ "futures-util",
+ "libc",
+ "notify",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-services",
+ "objc2-io-kit",
+ "piron-json-file",
+ "piron-prompt",
+ "piron-relay-proto",
+ "plist",
+ "pulldown-cmark",
+ "ring",
+ "rustls",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "piron-json-file"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "piron-prompt"
+version = "0.2.0"
+
+[[package]]
+name = "piron-relay"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "axum-extra",
+ "base64 0.23.1",
+ "clap",
+ "futures-util",
+ "piron-json-file",
+ "piron-relay-proto",
+ "reqwest",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+ "url",
+ "uuid",
+ "web-push-native",
+ "webauthn-rs",
+ "webpki-root-certs",
+]
+
+[[package]]
+name = "piron-relay-proto"
+version = "0.2.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "piron-ui"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "block2 0.6.2",
+ "chrono",
+ "image",
+ "libc",
+ "linkify",
+ "objc2 0.6.5",
+ "objc2-av-foundation",
+ "objc2-avf-audio",
+ "objc2-foundation 0.3.2",
+ "objc2-speech",
+ "piron-json-file",
+ "piron-prompt",
+ "pulldown-cmark",
+ "qrcode",
+ "ring",
+ "rune",
+ "rune-kit",
+ "rune-notify",
+ "rune-theme-opencode",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "unicode-segmentation",
+ "uuid",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

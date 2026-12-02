@@ -3,24 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ludolph: A native desktop and phone app for pi coding agents</title>
-  <meta name="description" content="A fast, native Rust app for pi coding agents on Mac, Linux, and Windows, with a floating quick window on a global shortcut and an end-to-end encrypted phone web app.">
+  <title>Piron — Tiny and fast native app for coding agents</title>
+  <meta name="description" content="A tiny, fast native Rust app for coding agents on Apple Metal, Linux, and Windows. Ready right after install, powered by pi, with a floating quick window and an end-to-end encrypted phone app.">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
 
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.png">
-  <link rel="canonical" href="https://iyazerski.github.io/ludolph/">
+  <link rel="canonical" href="https://iyazerski.github.io/piron/">
 
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Ludolph: Follow and steer pi agents anywhere">
-  <meta property="og:description" content="A fast, native app for pi coding agents on Mac, Linux, and Windows, with a floating quick window on ⌃⌥Space and an end-to-end encrypted phone web app.">
-  <meta property="og:url" content="https://iyazerski.github.io/ludolph/">
-  <meta property="og:image" content="https://iyazerski.github.io/ludolph/assets/social-preview.png">
+  <meta property="og:title" content="Piron — Tiny and fast, so you can focus on agentic work">
+  <meta property="og:description" content="A lightweight, native Rust app for coding agents on Apple Metal, Linux, and Windows — ready right after install, powered by pi.">
+  <meta property="og:url" content="https://iyazerski.github.io/piron/">
+  <meta property="og:image" content="https://iyazerski.github.io/piron/assets/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Ludolph: Follow and steer pi agents anywhere">
-  <meta name="twitter:description" content="A fast, native app for pi coding agents on Mac, Linux, and Windows, with a floating quick window on ⌃⌥Space and an end-to-end encrypted phone web app.">
-  <meta name="twitter:image" content="https://iyazerski.github.io/ludolph/assets/social-preview.png">
+  <meta name="twitter:title" content="Piron — Tiny and fast, so you can focus on agentic work">
+  <meta name="twitter:description" content="A lightweight, native Rust app for coding agents on Apple Metal, Linux, and Windows — ready right after install, powered by pi.">
+  <meta name="twitter:image" content="https://iyazerski.github.io/piron/assets/social-preview.png">
 
   <style>
     :root {
@@ -229,6 +229,18 @@
     }
     .shot picture,
     .shot img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    .chart-shot {
+      margin-top: 28px;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+    }
+    .chart-shot picture,
+    .chart-shot img {
       display: block;
       width: 100%;
       height: auto;
@@ -609,13 +621,14 @@
     <div class="wrap">
       <a class="brand" href="./">
         <img src="icon.svg" alt="" width="28" height="28">
-        Ludolph
+        Piron
       </a>
       <nav>
+        <a class="nav-section" href="#performance">Performance</a>
         <a class="nav-section" href="#how-it-works">How it works</a>
         <a class="nav-section" href="#install">Install</a>
         <a class="nav-section" href="#faq">FAQ</a>
-        <a href="https://github.com/iyazerski/ludolph">
+        <a href="https://github.com/iyazerski/piron">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.03 11.03 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.07.78 2.15 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
           GitHub
         </a>
@@ -625,15 +638,15 @@
 
   <main>
     <div class="hero wrap">
-      <h1>Follow and steer pi agents anywhere.</h1>
+      <h1>Tiny and fast, so you can focus on agentic work.</h1>
       <p class="lead">
-        A fast, native Rust app for <a href="https://pi.dev">pi</a> coding agents on Mac, Linux, and Windows.
-        Full window by project, floating quick window on <kbd>⌃⌥Space</kbd>, and an end-to-end encrypted phone app.
+        A native Rust app for coding agents on Apple Metal, Linux, and Windows — ready right after install.
+        Lightweight alternative to heavy Electron ADEs, with a floating quick window on <kbd>⌃⌥Space</kbd> and an end-to-end encrypted phone app.
       </p>
 
       <p id="mobile-note" class="note" hidden></p>
       <div id="hero-actions" class="cta-row">
-        <a id="download" class="download" href="https://github.com/iyazerski/ludolph/releases/latest/download/Ludolph.dmg">
+        <a id="download" class="download" href="https://github.com/iyazerski/piron/releases/latest/download/Piron.dmg">
           <svg width="19" height="19" aria-hidden="true"><use href="#os-mac"/></svg>
           <span>Download for Mac</span>
         </a>
@@ -643,54 +656,69 @@
         </a>
       </div>
       <p id="dl-note" class="note">
-        macOS 13+ on Apple silicon · Requires <a href="https://pi.dev">pi</a> · Unsigned app. <a href="#install-mac">First-launch steps</a>.
+        macOS 13+ on Apple silicon · Ready right after install · Unsigned app. <a href="#install-mac">First-launch steps</a>.
       </p>
     </div>
 
     <div class="shot">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/app-dark.png">
-        <img src="assets/app-light.png" width="1280" height="680" alt="Ludolph desktop window grouped by project alongside the end-to-end encrypted phone web app">
+        <img src="assets/app-light.png" width="1280" height="680" alt="Piron desktop window grouped by project alongside the end-to-end encrypted phone web app">
       </picture>
     </div>
 
     <section class="section">
       <div class="wrap">
-        <h2>Made for pi, without the bloat</h2>
+        <h2>Focused on what matters, without the bloat</h2>
         <p class="section-intro">
-          Drives pi through its RPC mode with no extra agent framework in between. No Electron, no web view, and idle agents don't keep a process running.
+          Built from scratch in Rust to stay tiny and responsive on any machine. No Electron, no web view, no unused clutter — just a fast workspace over one of the leanest coding harnesses available.
         </p>
 
         <div class="features-grid">
           <div>
-            <h3>Three ways to follow agents</h3>
-            <p>A full window with chats grouped by project, a floating quick window on <kbd>⌃⌥Space</kbd>, and a phone web app with push notifications.</p>
+            <h3>Ready right after install</h3>
+            <p>No terminal prep. Piron's guided first launch installs <a href="https://pi.dev">pi</a> (and Node.js if needed), connects your model provider, and lets you enable built-in tools in a minute.</p>
           </div>
           <div>
-            <h3>Native Rust and lightweight</h3>
-            <p>Built on <a href="https://github.com/anomalyco/rune">Rune</a>. Its background engine keeps agents and your phone connected even when you close the window.</p>
+            <h3>Native Rust on Apple Metal</h3>
+            <p>Powered by <a href="https://github.com/anomalyco/rune">Rune</a> — GPU-accelerated directly on Apple Metal on macOS, native on Linux and Windows. Its under-30 MB background engine keeps agents and your phone connected even when the window is closed.</p>
           </div>
           <div>
-            <h3>Optional built-in agent tools</h3>
-            <p>Turn on Tool routing, Second opinion from another model family, Browser use in Chrome, or Computer use on Mac right from Settings.</p>
+            <h3>Lean, cost-efficient harness</h3>
+            <p>Drives <a href="https://pi.dev">pi</a> directly over RPC with no extra framework overhead. Use Claude, OpenAI, Gemini, and more with low token overhead and zero vendor lock-in.</p>
           </div>
           <div>
-            <h3>Tidy by default</h3>
-            <p>Auto-titles new chats from your first message, shows the five newest chats per project, and keeps every session you started in terminal pi visible too.</p>
+            <h3>Three clean ways to steer agents</h3>
+            <p>A full window grouped by project, a floating quick window on <kbd>⌃⌥Space</kbd>, and an end-to-end encrypted phone app with push notifications — plus optional Tool routing, Second opinion, Browser use, and Computer use in Settings.</p>
           </div>
         </div>
 
         <div class="pillars">
           <div class="pillar">
-            <h3>pi's sessions are the history</h3>
-            <p>Ludolph reads pi's own session files and keeps only a small index beside them, so there is never a second copy of your chats. No account, no analytics, and MIT licensed.</p>
-            <p><a href="https://github.com/iyazerski/ludolph/blob/main/PRIVACY.md">Read the privacy policy</a></p>
+            <h3>Local sessions, zero lock-in</h3>
+            <p>Piron reads pi's own session files and keeps only a small index beside them, so there is never a second copy of your chats, and terminal pi sessions show up too. No account, no analytics, and MIT licensed.</p>
+            <p><a href="https://github.com/iyazerski/piron/blob/main/PRIVACY.md">Read the privacy policy</a></p>
           </div>
           <div class="pillar">
             <h3>Your phone, privately</h3>
-            <p>Passkey sign-in and end-to-end AES-256-GCM encryption through a small relay your computer dials out to. No VPN or open ports needed, and you can <a href="https://github.com/iyazerski/ludolph/blob/main/crates/relay/README.md">host the relay yourself</a>.</p>
-            <p><a href="https://github.com/iyazerski/ludolph/blob/main/SECURITY.md">Read the security model</a></p>
+            <p>Passkey sign-in and end-to-end AES-256-GCM encryption through a small relay your computer dials out to. No VPN or open ports needed, and you can <a href="https://github.com/iyazerski/piron/blob/main/crates/relay/README.md">host the relay yourself</a>.</p>
+            <p><a href="https://github.com/iyazerski/piron/blob/main/SECURITY.md">Read the security model</a></p>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="performance" class="section">
+      <div class="wrap">
+        <h2>Runs smoothly on any machine</h2>
+        <p class="section-intro">
+          A lightweight native alternative to Codex Desktop, Claude Desktop, T3 Code, Paseo, and other Electron ADEs. Idle agent processes automatically stop after 5 minutes, so RAM stays flat even with dozens of projects.
+        </p>
+        <div class="chart-shot">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="assets/resources-dark.png">
+            <img src="assets/resources-light.png" width="1280" height="640" alt="Approximate RAM and idle CPU comparison of Piron vs MonoCode, Zeron, T3 Code, Paseo, Claude Desktop, and Codex Desktop">
+          </picture>
         </div>
       </div>
     </section>
@@ -701,8 +729,8 @@
         <ol class="steps">
           <li>
             <span class="step-num">01</span>
-            <h3>Install pi and Ludolph</h3>
-            <p>Make sure <a href="https://pi.dev">pi</a> is installed and signed in to a model provider, then install Ludolph on Mac, Windows, or Linux.</p>
+            <h3>Install and open Piron</h3>
+            <p>Download Piron on Mac, Windows, or Linux. On first launch, the guided tour installs <a href="https://pi.dev">pi</a>, signs in to your model provider, and lets you pick optional tools.</p>
           </li>
           <li>
             <span class="step-num">02</span>
@@ -722,13 +750,13 @@
       <div class="wrap">
         <div class="install-head">
           <div>
-            <h2>Install Ludolph</h2>
-            <p class="section-intro">Requires <a href="https://pi.dev">pi</a> · Built from source by GitHub Actions.</p>
+            <h2>Install Piron</h2>
+            <p class="section-intro">Ready right after install · Built from source by GitHub Actions.</p>
           </div>
           <div class="install-head-meta">
-            <a href="https://github.com/iyazerski/ludolph/blob/main/SECURITY.md#check-a-download">Verify a download</a>
+            <a href="https://github.com/iyazerski/piron/blob/main/SECURITY.md#check-a-download">Verify a download</a>
             <span>·</span>
-            <a href="https://github.com/iyazerski/ludolph/releases/latest">GitHub Releases</a>
+            <a href="https://github.com/iyazerski/piron/releases/latest">GitHub Releases</a>
           </div>
         </div>
 
@@ -743,7 +771,7 @@
             </div>
             <div class="install-body">
               <div class="install-actions">
-                <a class="dl-link" href="https://github.com/iyazerski/ludolph/releases/latest/download/Ludolph.dmg">
+                <a class="dl-link" href="https://github.com/iyazerski/piron/releases/latest/download/Piron.dmg">
                   <span>Download for Mac</span>
                   <span class="dl-ext">.dmg</span>
                 </a>
@@ -752,21 +780,21 @@
                 <div class="cmd-bar">
                   <span class="cmd-bar-title">
                     <strong>Terminal</strong>
-                    <span>verifies SHA-256 &amp; signature · skips first-launch warning · <a href="https://raw.githubusercontent.com/iyazerski/ludolph/main/install.sh">read script</a></span>
+                    <span>verifies SHA-256 &amp; signature · skips first-launch warning · <a href="https://raw.githubusercontent.com/iyazerski/piron/main/install.sh">read script</a></span>
                   </span>
                   <button class="copy" type="button" data-copy="cmd-mac-sh">Copy</button>
                 </div>
-                <pre id="cmd-mac-sh"><span class="c">curl</span> <span class="f">-fsSL</span> <span class="s">https://raw.githubusercontent.com/iyazerski/ludolph/main/install.sh</span> <span class="o">|</span> <span class="c">sh</span></pre>
+                <pre id="cmd-mac-sh"><span class="c">curl</span> <span class="f">-fsSL</span> <span class="s">https://raw.githubusercontent.com/iyazerski/piron/main/install.sh</span> <span class="o">|</span> <span class="c">sh</span></pre>
               </div>
               <div class="cmd">
                 <div class="cmd-bar">
                   <span class="cmd-bar-title"><strong>Homebrew</strong></span>
                   <button class="copy" type="button" data-copy="cmd-brew">Copy</button>
                 </div>
-                <pre id="cmd-brew"><span class="c">brew</span> install <span class="f">--cask</span> <span class="s">iyazerski/tap/ludolph</span></pre>
+                <pre id="cmd-brew"><span class="c">brew</span> install <span class="f">--cask</span> <span class="s">iyazerski/tap/piron</span></pre>
               </div>
               <p class="install-hint">
-                Not notarized by Apple yet. If you use the <code>.dmg</code> or Homebrew, open Ludolph once, then go to <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>.
+                Not notarized by Apple yet. If you use the <code>.dmg</code> or Homebrew, open Piron once, then go to <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>.
               </p>
             </div>
           </div>
@@ -781,7 +809,7 @@
             </div>
             <div class="install-body">
               <div class="install-actions">
-                <a class="dl-link" href="https://github.com/iyazerski/ludolph/releases/latest/download/Ludolph-Setup.exe">
+                <a class="dl-link" href="https://github.com/iyazerski/piron/releases/latest/download/Piron-Setup.exe">
                   <span>Download for Windows</span>
                   <span class="dl-ext">.exe</span>
                 </a>
@@ -805,11 +833,11 @@
                 <div class="cmd-bar">
                   <span class="cmd-bar-title">
                     <strong>Terminal</strong>
-                    <span>installs to <code>~/.local/bin/ludolph</code> · <a href="https://raw.githubusercontent.com/iyazerski/ludolph/main/install.sh">read script</a></span>
+                    <span>installs to <code>~/.local/bin/piron</code> · <a href="https://raw.githubusercontent.com/iyazerski/piron/main/install.sh">read script</a></span>
                   </span>
                   <button class="copy" type="button" data-copy="cmd-linux">Copy</button>
                 </div>
-                <pre id="cmd-linux"><span class="c">curl</span> <span class="f">-fsSL</span> <span class="s">https://raw.githubusercontent.com/iyazerski/ludolph/main/install.sh</span> <span class="o">|</span> <span class="c">sh</span></pre>
+                <pre id="cmd-linux"><span class="c">curl</span> <span class="f">-fsSL</span> <span class="s">https://raw.githubusercontent.com/iyazerski/piron/main/install.sh</span> <span class="o">|</span> <span class="c">sh</span></pre>
               </div>
               <p class="install-hint">
                 Re-run the same command to update. Linux and Windows ship without macOS dictation, Computer use, or Open at login.
@@ -824,49 +852,49 @@
       <div class="wrap faq-wrap">
         <div class="faq-aside">
           <h2>Questions</h2>
-          <p>More answers in the <a href="https://github.com/iyazerski/ludolph#faq">README</a>.</p>
+          <p>More answers in the <a href="https://github.com/iyazerski/piron#faq">README</a>.</p>
         </div>
 
         <div class="faq">
           <details>
-            <summary>Does Ludolph work with other coding agents besides pi?</summary>
+            <summary>Why is Piron powered by pi under the hood?</summary>
             <div class="faq-body">
-              <p>No. Ludolph is built specifically for <a href="https://pi.dev">pi</a> and drives it through pi's RPC mode, reading pi's own session files directly.</p>
+              <p><a href="https://pi.dev">pi</a> is one of the leanest, most token- and cost-efficient open-source coding harnesses, supporting Anthropic, OpenAI, Google, and more with plain local JSONL sessions. Driving pi directly over RPC keeps Piron fast, simple, and free of vendor lock-in.</p>
             </div>
           </details>
 
           <details>
             <summary>How does the phone app work, and is it private?</summary>
             <div class="faq-body">
-              <p>Link your phone from Settings by scanning a QR code and signing in with a passkey. Your computer dials out to a small relay (<code>ludolph.iyazerski.dev</code> by default), so no VPN or open ports are needed. Chats, tool calls, and notification contents are end-to-end encrypted with AES-256-GCM before leaving your computer.</p>
+              <p>Link your phone from Settings by scanning a QR code and signing in with a passkey. Your computer dials out to a small relay (<code>piron.iyazerski.dev</code> by default), so no VPN or open ports are needed. Chats, tool calls, and notification contents are end-to-end encrypted with AES-256-GCM before leaving your computer.</p>
             </div>
           </details>
 
           <details>
             <summary>Can I host the relay myself?</summary>
             <div class="faq-body">
-              <p>Yes. The relay is a tiny static Rust binary with a Dockerfile and Kubernetes manifests. See <a href="https://github.com/iyazerski/ludolph/blob/main/crates/relay/README.md">crates/relay/README.md</a> for setup instructions.</p>
+              <p>Yes. The relay is a tiny static Rust binary with a Dockerfile and Kubernetes manifests. See <a href="https://github.com/iyazerski/piron/blob/main/crates/relay/README.md">crates/relay/README.md</a> for setup instructions.</p>
             </div>
           </details>
 
           <details>
             <summary>What are the optional agent tools in Settings?</summary>
             <div class="faq-body">
-              <p>Ludolph can load extensions into the pi chats it starts: <strong>Tool routing</strong> steers agents to the right tool, <strong>Second opinion</strong> asks a reviewer from another model family for feedback, and <strong>Browser use</strong> / <strong>Computer use</strong> delegate Chrome or Mac app tasks to a subagent after you confirm installing them.</p>
+              <p>Piron can load extensions into the pi chats it starts: <strong>Tool routing</strong> steers agents to the right tool, <strong>Second opinion</strong> asks a reviewer from another model family for feedback, and <strong>Browser use</strong> / <strong>Computer use</strong> delegate Chrome or Mac app tasks to a subagent after you confirm installing them.</p>
             </div>
           </details>
 
           <details>
             <summary>Is it safe to install an unsigned app?</summary>
             <div class="faq-body">
-              <p>Every release is built from this repository by GitHub Actions and attested with GitHub Artifact Attestations. You can check any download with <code>gh attestation verify</code>, SHA-256 checksums, or the macOS release certificate. See <a href="https://github.com/iyazerski/ludolph/blob/main/SECURITY.md#check-a-download">SECURITY.md</a>.</p>
+              <p>Every release is built from this repository by GitHub Actions and attested with GitHub Artifact Attestations. You can check any download with <code>gh attestation verify</code>, SHA-256 checksums, or the macOS release certificate. See <a href="https://github.com/iyazerski/piron/blob/main/SECURITY.md#check-a-download">SECURITY.md</a>.</p>
             </div>
           </details>
 
           <details>
-            <summary>Why is it called Ludolph?</summary>
+            <summary>Do I need to install pi or Node.js before using Piron?</summary>
             <div class="faq-body">
-              <p>π is also called Ludolph's number, after Ludolph van Ceulen, who spent years working out its first 35 digits by hand.</p>
+              <p>No. Piron's guided first launch installs pi (and Node.js if needed), walks you through signing in to a model provider, and lets you enable optional tools right inside the app.</p>
             </div>
           </details>
         </div>
@@ -878,30 +906,30 @@
     <div class="wrap">
       <span>Made by <a href="https://github.com/iyazerski">Ihar Yazerski</a></span>
       <nav>
-        <a href="https://github.com/iyazerski/ludolph">GitHub</a>
-        <a href="https://github.com/iyazerski/ludolph/releases">Releases</a>
-        <a href="https://github.com/iyazerski/ludolph/issues">Report a bug</a>
-        <a href="https://github.com/iyazerski/ludolph/blob/main/PRIVACY.md">Privacy</a>
-        <a href="https://github.com/iyazerski/ludolph/blob/main/SECURITY.md">Security</a>
+        <a href="https://github.com/iyazerski/piron">GitHub</a>
+        <a href="https://github.com/iyazerski/piron/releases">Releases</a>
+        <a href="https://github.com/iyazerski/piron/issues">Report a bug</a>
+        <a href="https://github.com/iyazerski/piron/blob/main/PRIVACY.md">Privacy</a>
+        <a href="https://github.com/iyazerski/piron/blob/main/SECURITY.md">Security</a>
         <a href="https://buymeacoffee.com/iyazerski">Buy me a coffee</a>
       </nav>
-      <p class="trademark">Ludolph isn't affiliated with or endorsed by Apple, Microsoft, or Anthropic. Product names are trademarks of their owners.</p>
+      <p class="trademark">Piron isn't affiliated with or endorsed by Apple, Microsoft, or Anthropic. Product names are trademarks of their owners.</p>
     </div>
   </footer>
 
   <script>
     (function () {
-      var base = 'https://github.com/iyazerski/ludolph/releases/latest/download/';
+      var base = 'https://github.com/iyazerski/piron/releases/latest/download/';
       var links = {
         mac: {
           name: 'Download for Mac',
-          href: base + 'Ludolph.dmg',
+          href: base + 'Piron.dmg',
           icon: '#os-mac',
-          note: 'macOS 13+ on Apple silicon · Requires <a href="https://pi.dev">pi</a> · Unsigned app. <a href="#install-mac">First-launch steps</a>.'
+          note: 'macOS 13+ on Apple silicon · Ready right after install · Unsigned app. <a href="#install-mac">First-launch steps</a>.'
         },
         win: {
           name: 'Download for Windows',
-          href: base + 'Ludolph-Setup.exe',
+          href: base + 'Piron-Setup.exe',
           icon: '#os-win',
           note: 'Windows 10/11 with WSL · Unsigned installer. <a href="#install-win">Setup details</a>.'
         },
@@ -909,7 +937,7 @@
           name: 'Install on Linux',
           href: '#install-linux',
           icon: '#os-linux',
-          note: 'x86_64 &amp; ARM64 · Requires <a href="https://pi.dev">pi</a> · Installs to <code>~/.local/bin</code>.'
+          note: 'x86_64 &amp; ARM64 · Ready right after install · Installs to <code>~/.local/bin</code>.'
         }
       };
 
@@ -919,7 +947,7 @@
 
       if (mobile) {
         var note = document.getElementById('mobile-note');
-        note.innerHTML = 'Install Ludolph on <a href="#install-mac">Mac</a>, <a href="#install-win">Windows</a>, or <a href="#install-linux">Linux</a> first, then scan the QR code in Settings to open the phone app.';
+        note.innerHTML = 'Install Piron on <a href="#install-mac">Mac</a>, <a href="#install-win">Windows</a>, or <a href="#install-linux">Linux</a> first, then scan the QR code in Settings to open the phone app.';
         note.hidden = false;
         document.getElementById('hero-actions').hidden = true;
         document.getElementById('dl-note').hidden = true;
@@ -944,11 +972,11 @@
         if (tag) document.getElementById('version').textContent = tag;
       }
 
-      var key = 'ludolph_latest_tag';
+      var key = 'piron_latest_tag';
       var cached = sessionStorage.getItem(key);
       if (cached) return showVersion(cached);
 
-      fetch('https://api.github.com/repos/iyazerski/ludolph/releases/latest')
+      fetch('https://api.github.com/repos/iyazerski/piron/releases/latest')
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (data) {
           if (!data || !data.tag_name) return;

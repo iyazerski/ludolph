@@ -1,0 +1,366 @@
+<!doctype html>
+<!-- Source of site/assets/resources-{light,dark}.png. Render from the repo root with:
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
+    --force-device-scale-factor=2 --window-size=1280,640 --screenshot=site/assets/resources-light.png \
+    "file://$PWD/scripts/resources-chart.html?theme=light"
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
+    --force-device-scale-factor=2 --window-size=1280,640 --screenshot=site/assets/resources-dark.png \
+    "file://$PWD/scripts/resources-chart.html?theme=dark"
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --canvas: #f5f5f3;
+    --card: #ffffff;
+    --card-border: #e5e7eb;
+    --title: #111318;
+    --sub: #545b68;
+    --muted: #6b7280;
+    --faint: #8b93a1;
+    --track: #eff1f5;
+    --bar: #cbd2dc;
+    --bar-text: #374151;
+    --accent: #2563eb;
+    --accent-soft: rgba(37, 99, 235, 0.08);
+    --accent-border: rgba(37, 99, 235, 0.28);
+    --accent-text: #1d4ed8;
+    --pill-bg: #ffffff;
+    --pill-border: #e5e7eb;
+  }
+  html.dark {
+    --canvas: #13161c;
+    --card: #191d26;
+    --card-border: #262c38;
+    --title: #f3f4f6;
+    --sub: #9aa2b1;
+    --muted: #8b94a5;
+    --faint: #6c7587;
+    --track: #232834;
+    --bar: #475266;
+    --bar-text: #d1d5db;
+    --accent: #3b82f6;
+    --accent-soft: rgba(59, 130, 246, 0.13);
+    --accent-border: rgba(96, 165, 250, 0.35);
+    --accent-text: #60a5fa;
+    --pill-bg: #191d26;
+    --pill-border: #262c38;
+  }
+
+  * { box-sizing: border-box; margin: 0; }
+  html, body {
+    width: 1280px;
+    height: 640px;
+    overflow: hidden;
+  }
+  body {
+    background: var(--canvas);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    color: var(--title);
+    padding: 36px 44px 28px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 24px;
+  }
+  .header h1 {
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: var(--title);
+    line-height: 1.15;
+  }
+  .header .sub {
+    margin-top: 6px;
+    font-size: 14.5px;
+    color: var(--sub);
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--accent-text);
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .badge-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 22px;
+    margin-top: 20px;
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 14px;
+    padding: 20px 24px 18px;
+  }
+  .card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+  .card-title {
+    font-size: 15.5px;
+    font-weight: 650;
+    color: var(--title);
+    letter-spacing: -0.01em;
+  }
+  .card-unit {
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+
+  .rows {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 158px 1fr 68px;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 8px;
+    margin: 0 -8px;
+    border-radius: 8px;
+  }
+  .row.hero {
+    background: var(--accent-soft);
+    outline: 1px solid var(--accent-border);
+    padding: 6px 8px;
+  }
+
+  .label {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--title);
+    line-height: 1.2;
+  }
+  .row.hero .name {
+    color: var(--accent-text);
+    font-weight: 700;
+  }
+  .stack {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 1px;
+  }
+
+  .track {
+    height: 14px;
+    border-radius: 7px;
+    background: var(--track);
+    overflow: hidden;
+    position: relative;
+  }
+  .fill {
+    height: 100%;
+    border-radius: 7px;
+    background: var(--bar);
+  }
+  .row.hero .fill {
+    background: var(--accent);
+  }
+
+  .val {
+    text-align: right;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--bar-text);
+    white-space: nowrap;
+  }
+  .row.hero .val {
+    color: var(--accent-text);
+    font-weight: 700;
+  }
+
+  .highlights {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+    margin-top: 16px;
+  }
+  .pill {
+    background: var(--pill-bg);
+    border: 1px solid var(--pill-border);
+    border-radius: 10px;
+    padding: 11px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .pill strong {
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--title);
+  }
+  .pill span {
+    font-size: 12px;
+    color: var(--sub);
+  }
+
+  .disclaimer {
+    margin-top: 14px;
+    font-size: 11.5px;
+    color: var(--faint);
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+  <div>
+    <div class="header">
+      <div>
+        <h1>Built for speed, not bloat</h1>
+        <p class="sub">Typical desktop footprint while open and idle — lower is better.</p>
+      </div>
+      <div class="badge"><span class="badge-dot"></span>Rust · Apple Metal · Zero Electron</div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">Memory usage (RAM)</span>
+          <span class="card-unit">App open, idle · MB</span>
+        </div>
+        <div class="rows">
+          <div class="row hero">
+            <div class="label"><span class="name">Piron</span><span class="stack">Rust · Metal (&lt;30 MB engine)</span></div>
+            <div class="track"><div class="fill" style="width: 11.2%"></div></div>
+            <div class="val">~135 MB</div>
+          </div>
+          <div class="row">
+            <div class="label"><span class="name">MonoCode</span><span class="stack">Tauri · WebView</span></div>
+            <div class="track"><div class="fill" style="width: 29%"></div></div>
+            <div class="val">~350 MB</div>
+          </div>
+          <div class="row">
+            <div class="label"><span class="name">Zeron</span><span class="stack">Native · Engine + UI</span></div>
+            <div class="track"><div class="fill" style="width: 54%"></div></div>
+            <div class="val">~650 MB</div>
+          </div>
+          <div class="row">
+            <div class="label"><span class="name">T3 Code</span><span class="stack">Electron</span></div>
+            <div class="track"><div class="fill" style="width: 67%"></div></div>
+            <div class="val">~800 MB</div>
+          </div>
+          <div class="row">
+            <div class="label"><span class="name">Paseo</span><span class="stack">Electron · Daemon</span></div>
+            <div class="track"><div class="fill" style="width: 71%"></div></div>
+            <div class="val">~850 MB</div>
+          </div>
+          <div class="row">
+            <div class="label"><span class="name">Claude Desktop</span><span class="stack">Electron</span></div>
+            <div class="track"><div class="fill" style="width: 75%"></div></div>
+            <div class="val">~900 MB</div>
+          </div>
+          <div class="row">
+            <div class="label"><span class="name">Codex Desktop</span><span class="stack">Electron</span></div>
+            <div class="track"><div class="fill" style="width: 100%"></div></div>
+            <div class="val">~1.2 GB</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">Idle CPU usage</span>
+          <span class="card-unit">App open, no active turn · % core</span>
+        </div>
+        <div class="rows">
+          <div class="row hero">
+            <div class="label"><span class="name">Piron</span><span class="stack">Event-driven, no polling</span></div>
+            <div class="track"><div class="fill" style="width: 14px"></div></div>
+            <div class="val">~0%</div>
+          </div>
+          <div class="row">
+            <div class="label"><span class="name">MonoCode</span><span class="stack">Tauri · WebView</span></div>
+            <div class="track"><div class="fill" style="width: 12%"></div></div>
+            <div class="val">~1.5%</div>
+          </div>
+          <div class="row">
+            <div class="label"><span class="name">T3 Code</span><span class="stack">Electron</span></div>
+            <div class="track"><div class="fill" style="width: 22%"></div></div>
+            <div class="val">~3%</div>
+          </div>
+          <div class="row">
+            <div class="label"><span class="name">Paseo</span><span class="stack">Electron · Daemon</span></div>
+            <div class="track"><div class="fill" style="width: 30%"></div></div>
+            <div class="val">~4%</div>
+          </div>
+          <div class="row">
+            <div class="label"><span class="name">Claude Desktop</span><span class="stack">Electron</span></div>
+            <div class="track"><div class="fill" style="width: 58%"></div></div>
+            <div class="val">~8%</div>
+          </div>
+          <div class="row">
+            <div class="label"><span class="name">Zeron</span><span class="stack">Native · Engine + UI</span></div>
+            <div class="track"><div class="fill" style="width: 85%"></div></div>
+            <div class="val">~12%</div>
+          </div>
+          <div class="row">
+            <div class="label"><span class="name">Codex Desktop</span><span class="stack">Electron</span></div>
+            <div class="track"><div class="fill" style="width: 92%"></div></div>
+            <div class="val">~12%+</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="highlights">
+      <div class="pill">
+        <strong>Runs on Apple Metal</strong>
+        <span>GPU-accelerated Rust UI via Rune, no Chromium or WebView.</span>
+      </div>
+      <div class="pill">
+        <strong>Under 30 MB engine</strong>
+        <span>Closing the window frees GPU memory while agents stay live.</span>
+      </div>
+      <div class="pill">
+        <strong>Idle agents auto-sleep</strong>
+        <span>Unused pi processes stop after 5 min, keeping RAM flat.</span>
+      </div>
+    </div>
+  </div>
+
+  <p class="disclaimer">
+    Approximate typical values on Apple silicon (macOS) with the app open and idle. Actual usage varies by machine, OS, version, and number of active sessions.
+  </p>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    if (params.get("theme") === "dark") document.documentElement.classList.add("dark");
+  </script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 [package]
-name = "ludolph-json-file"
+name = "piron-json-file"
 description = "Small JSON state files, read whole and replaced atomically"
 version.workspace = true
 edition.workspace = true

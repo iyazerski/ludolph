@@ -305,7 +305,7 @@ fn pi_stage(s: &State, k: &Kit) -> El {
                 &icons::TERMINAL,
                 Some(k.c.success.fg),
                 "pi is ready",
-                "Ludolph uses pi to run coding agents and keep your sessions in sync.",
+                "Piron uses pi to run coding agents and keep your sessions in sync.",
                 k,
             ))
             .child(status_card);
@@ -356,7 +356,7 @@ fn agent_tools_stage(s: &State, tour: &Tour, theme: &'static Theme) -> El {
             &icons::EXTENSIONS,
             None,
             "Enable agent tools",
-            "Choose which extra tools Ludolph loads into your chats. You can change these anytime in Settings.",
+            "Choose which extra tools Piron loads into your chats. You can change these anytime in Settings.",
             k,
         ))
         .child(body)
@@ -374,7 +374,7 @@ fn starting_engine(k: &Kit) -> El {
             .gap(10.0)
             .child(busy(16.0, k))
             .child(
-                text("Starting Ludolph's engine…")
+                text("Starting Piron's engine…")
                     .font(k.ty.ui)
                     .color(k.c.text_muted),
             ),
@@ -403,7 +403,7 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                     "Checking for pi"
                 },
                 if cfg!(windows) {
-                    "Looking for Ludolph's engine and pi in your default Linux distribution."
+                    "Looking for Piron's engine and pi in your default Linux distribution."
                 } else {
                     "Looking for pi on your machine."
                 },
@@ -424,11 +424,11 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
         #[cfg(windows)]
         Status::NeedsWsl(detail) => {
             let subtitle = if detail.is_empty() {
-                "Ludolph runs pi and its tools in WSL. Install WSL, restart Windows if asked, and create your Linux user."
+                "Piron runs pi and its tools in WSL. Install WSL, restart Windows if asked, and create your Linux user."
                     .to_owned()
             } else {
                 format!(
-                    "Ludolph runs pi and its tools in WSL. Install WSL, restart Windows if asked, and create your Linux user.
+                    "Piron runs pi and its tools in WSL. Install WSL, restart Windows if asked, and create your Linux user.
 
 {detail}"
                 )
@@ -489,9 +489,9 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
             .child(hero(
                 &icons::TERMINAL,
                 None,
-                "Set up Ludolph's engine",
+                "Set up Piron's engine",
                 &format!(
-                    "Install the bundled engine in {distribution}? Ludolph will also keep it in sync when you update the Windows app. This stops any running Ludolph chats in that distribution. Your projects, pi settings and chat history stay where they are."
+                    "Install the bundled engine in {distribution}? Piron will also keep it in sync when you update the Windows app. This stops any running Piron chats in that distribution. Your projects, pi settings and chat history stay where they are."
                 ),
                 k,
             ))
@@ -509,7 +509,7 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                             .min_w(0.0)
                             .gap(2.0)
                             .child(
-                                text(format!("Ludolph engine ({distribution})"))
+                                text(format!("Piron engine ({distribution})"))
                                     .font(k.ty.ui_medium)
                                     .color(k.c.text_base),
                             )
@@ -535,7 +535,7 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                 &icons::TERMINAL,
                 None,
                 "Setting up the engine",
-                "Installing the engine bundled with this version of Ludolph.",
+                "Installing the engine bundled with this version of Piron.",
                 k,
             ))
             .child(card(
@@ -559,12 +559,12 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                 Some(distro) => (
                     "Install pi in WSL",
                     format!(
-                        "Ludolph's engine is ready in {distro}. Install pi there so Ludolph can run coding agents."
+                        "Piron's engine is ready in {distro}. Install pi there so Piron can run coding agents."
                     ),
                 ),
                 None => (
                     "Install pi",
-                    "Ludolph runs pi coding agents. Install pi now, or install it yourself from pi.dev."
+                    "Piron runs pi coding agents. Install pi now, or install it yourself from pi.dev."
                         .to_owned(),
                 ),
             };

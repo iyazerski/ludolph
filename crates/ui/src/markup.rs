@@ -77,7 +77,7 @@ pub fn analyze(text: &str) -> Markup {
                 }
                 if skills {
                     let mut at = range.start;
-                    for (piece, skill) in ludolph_prompt::skill_words(&text[range.clone()]) {
+                    for (piece, skill) in piron_prompt::skill_words(&text[range.clone()]) {
                         let end = at + piece.len();
                         if skill {
                             out.push((at..end, Shade::Skill));

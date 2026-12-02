@@ -31,7 +31,7 @@ const DEFAULT_MODEL: &str = "default";
 const NO_REVIEWER: &str = "unset";
 /// Cua Driver sets up on macOS only, and macOS runs the app and the engine together.
 const COMPUTER_USE: bool = cfg!(target_os = "macos");
-/// Only Ludolph.app has a login item.
+/// Only Piron.app has a login item.
 const LOGIN_ITEM: bool = cfg!(target_os = "macos");
 
 pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
@@ -1718,7 +1718,7 @@ fn about(page: &SettingsPage, k: &Kit) -> El {
         Update::Checking => ("Checking for updates…".to_owned(), false),
         Update::Latest => ("This is the latest version.".to_owned(), false),
         Update::Available(version) => (
-            format!("Version {version} is out. Updating restarts Ludolph and stops running chats."),
+            format!("Version {version} is out. Updating restarts Piron and stops running chats."),
             false,
         ),
         Update::Installing(version) => (format!("Installing version {version}…"), false),
@@ -1751,7 +1751,7 @@ fn about(page: &SettingsPage, k: &Kit) -> El {
                 .grow(1.0)
                 .gap(2.0)
                 .child(
-                    text(format!("Ludolph {}", crate::VERSION))
+                    text(format!("Piron {}", crate::VERSION))
                         .font(k.ty.ui_medium)
                         .color(k.c.text_base),
                 )
@@ -1789,7 +1789,7 @@ fn pi_about(s: &State, k: &Kit) -> El {
         PiState::Installed(info) => (format!("pi {}", info.version), info.location.clone(), false),
         PiState::Missing => (
             "pi".to_owned(),
-            "Not installed. Ludolph needs pi to run agents.".to_owned(),
+            "Not installed. Piron needs pi to run agents.".to_owned(),
             false,
         ),
         PiState::Installing => (

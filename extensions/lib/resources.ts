@@ -5,7 +5,7 @@ import { DefaultPackageManager, SettingsManager, type ResolvedResource } from "@
  * Lists and switches the user's skills and extensions the way `pi config` does.
  *
  * Only user scope: Settings aren't tied to a project. Extensions loaded with `--extension`, such as
- * Ludolph's own, aren't in pi's settings, so they aren't listed.
+ * Piron's own, aren't in pi's settings, so they aren't listed.
  */
 
 // pi's built-in extensions, as settings.md names them. resolve() lists only those it's given.

@@ -78,7 +78,7 @@ impl Watcher {
                 kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer,
             )
         };
-        let queue = DispatchQueue::new("app.ludolph.watch", None);
+        let queue = DispatchQueue::new("app.piron.watch", None);
         // SAFETY: `stream` was just created, and `queue` outlives it, since
         // the Watcher holds both and stops the stream first.
         let started = unsafe {

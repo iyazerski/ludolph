@@ -700,7 +700,7 @@ impl State {
         if path.starts_with('/') {
             self.fail(
                 "Couldn't open the file",
-                "Ludolph can't open files inside WSL yet",
+                "Piron can't open files inside WSL yet",
             );
             return;
         }

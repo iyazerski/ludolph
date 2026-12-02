@@ -18,7 +18,7 @@ use super::{Allowed, Heard, join};
 
 /// The recognizer's error for a session that ended before any speech.
 const NO_SPEECH: isize = 1110;
-const SETTINGS: &str = "Allow Ludolph in System Settings ▸ Privacy & Security";
+const SETTINGS: &str = "Allow Piron in System Settings ▸ Privacy & Security";
 
 /// A running session; dropping it stops listening and drops what's unheard.
 pub struct Listening {

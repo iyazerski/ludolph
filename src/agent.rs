@@ -7,11 +7,11 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
-const LABEL: &str = "dev.iyazerski.ludolph.engine";
+const LABEL: &str = "dev.iyazerski.piron.engine";
 
 pub fn start(home: &Path, state_dir: &Path) -> Result<()> {
-    let exe = std::env::current_exe().context("finding the ludolph binary")?;
-    let log = home.join("Library/Logs/Ludolph/engine.log");
+    let exe = std::env::current_exe().context("finding the piron binary")?;
+    let log = home.join("Library/Logs/Piron/engine.log");
     if let Some(dir) = log.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
@@ -25,7 +25,7 @@ pub fn start(home: &Path, state_dir: &Path) -> Result<()> {
         standard_out_path: log.clone(),
         standard_error_path: log,
         environment_variables: Env {
-            ludolph_build: ludolph_engine::VERSION,
+            piron_build: piron_engine::VERSION,
         },
     };
     let mut xml = Vec::new();
@@ -86,7 +86,7 @@ struct Job {
 #[derive(Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 struct Env {
-    ludolph_build: &'static str,
+    piron_build: &'static str,
 }
 
 /// Restart after a crash, but not after the clean exit SIGTERM brings.

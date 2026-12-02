@@ -1,5 +1,5 @@
 {
-  "name": "ludolph-extensions",
+  "name": "piron-extensions",
   "private": true,
   "type": "module",
   "scripts": {

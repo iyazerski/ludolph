@@ -1,10 +1,10 @@
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
-  name: ludolph-relay-https-redirect
+  name: piron-relay-https-redirect
   labels:
-    app.kubernetes.io/part-of: ludolph
-    app: ludolph-relay
+    app.kubernetes.io/part-of: piron
+    app: piron-relay
 spec:
   redirectScheme:
     scheme: https
@@ -13,10 +13,10 @@ spec:
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
-  name: ludolph-relay-security-headers
+  name: piron-relay-security-headers
   labels:
-    app.kubernetes.io/part-of: ludolph
-    app: ludolph-relay
+    app.kubernetes.io/part-of: piron
+    app: piron-relay
 spec:
   headers:
     contentTypeNosniff: true
@@ -29,10 +29,10 @@ spec:
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
-  name: ludolph-relay-rate-limit
+  name: piron-relay-rate-limit
   labels:
-    app.kubernetes.io/part-of: ludolph
-    app: ludolph-relay
+    app.kubernetes.io/part-of: piron
+    app: piron-relay
 spec:
   rateLimit:
     average: 20

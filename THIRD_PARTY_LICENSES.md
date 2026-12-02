@@ -1,6 +1,6 @@
 # Third-party licenses
 
-Ludolph is built from the open-source software below. Each entry gives the
+Piron is built from the open-source software below. Each entry gives the
 license and the packages that use it.
 
 ## BSD Zero Clause License
@@ -14890,7 +14890,7 @@ the following restrictions:
 
 ## MIT License (JavaScript)
 
-Used by Ludolph's pi extensions:
+Used by Piron's pi extensions:
 - shell-quote 1.x
 
 ```text

@@ -39,7 +39,7 @@ pub async fn to_wsl(path: &Path) -> Result<String, String> {
         && !other.eq_ignore_ascii_case(distribution)
     {
         return Err(format!(
-            "The folder is in {other}, but Ludolph runs in {distribution}"
+            "The folder is in {other}, but Piron runs in {distribution}"
         ));
     }
     Ok(wsl.to_owned())

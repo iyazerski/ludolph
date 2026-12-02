@@ -22,7 +22,7 @@ pub struct Prefs {
     pub release_checked: Option<DateTime<Utc>>,
     /// The release whose notice was closed, so it isn't offered again.
     pub dismissed_release: Option<String>,
-    /// The last version launched, so an update can be announced when Ludolph re-opens.
+    /// The last version launched, so an update can be announced when Piron re-opens.
     pub last_version: Option<String>,
     /// Whether the guided first-run setup has been finished or skipped.
     pub onboarding_done: Option<bool>,
@@ -155,7 +155,7 @@ impl From<Option<String>> for ProjectPick {
 
 impl Prefs {
     pub fn load(path: &Path) -> (Self, bool) {
-        match ludolph_json_file::load::<Prefs>(path) {
+        match piron_json_file::load::<Prefs>(path) {
             Ok(Some(prefs)) => (prefs, true),
             Ok(None) => (Self::default(), false),
             Err(e) => {

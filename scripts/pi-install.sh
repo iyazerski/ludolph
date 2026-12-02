@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Non-interactive pi install run by Ludolph after the user confirms.
+# Non-interactive pi install run by Piron after the user confirms.
 # Installs standalone Node.js 22.x if Node 22.19+ and npm aren't already available,
 # then runs pi's official installer (https://pi.dev/install.sh).
 set -eu
@@ -39,7 +39,7 @@ node_ok() {
   "$node_bin" -e 'const [maj, min] = process.versions.node.split(".").map(Number); process.exit(maj > 22 || (maj === 22 && min >= 19) ? 0 : 1)' >/dev/null 2>&1
 }
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/ludolph-pi-install.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/piron-pi-install.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 
 install_node() {
