@@ -4,9 +4,9 @@
 
 # Piron
 
-**Coding agents, without the bloat.**
+**A calm home for your coding agents.**
 
-A fast, native Rust app on Apple Metal, Linux, and Windows — ready right after install.<br>
+A tiny, fast ADE for macOS, Linux, and Windows.<br>
 Full window by project, floating quick window on <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>, and an end-to-end encrypted phone app.
 
 [![Latest release](https://img.shields.io/github/v/release/iyazerski/piron?color=2563eb)](https://github.com/iyazerski/piron/releases/latest)
