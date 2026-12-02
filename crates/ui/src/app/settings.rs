@@ -8,7 +8,7 @@ use rune::{Image, Shortcut, ShortcutError, TextEdit, Tx};
 use rune_kit::{ComboboxState, ShortcutRecorderState};
 use serde_json::{Value, json};
 
-use super::{ModelSelectorState, Page, State, Window};
+use super::{ModelSelectorState, Page, PiState, State, Window};
 use crate::client::Subscription;
 use crate::data::{
     Account, GuiTool, LinkStatus, McpList, McpState, Pairing, PhoneLink, PromptKind, QuotaWindow,
@@ -213,12 +213,21 @@ pub enum Update {
     Checking,
     Latest,
     Available(String),
-    #[cfg_attr(
-        target_os = "linux",
-        expect(dead_code, reason = "Linux opens the release page for updates")
-    )]
     Installing(String),
-    Failed(String),
+    Failed {
+        message: String,
+        log: Option<String>,
+    },
+}
+
+impl Update {
+    pub(super) fn failed(message: String) -> Self {
+        Self::Failed { message, log: None }
+    }
+
+    pub(super) fn is_busy(&self) -> bool {
+        matches!(self, Self::Checking | Self::Installing(_))
+    }
 }
 
 pub struct Phone {
@@ -903,6 +912,11 @@ impl State {
         self.refresh_tour_data();
     }
 
+    pub fn check_updates(&mut self) {
+        self.check_update();
+        self.check_pi_update();
+    }
+
     pub fn check_update(&mut self) {
         let Some(page) = self.settings_page_mut() else {
             return;
@@ -924,7 +938,7 @@ impl State {
                 page.update = match result.map_err(anyhow::Error::from).and_then(|r| r) {
                     Ok(Some(version)) => Update::Available(version),
                     Ok(None) => Update::Latest,
-                    Err(e) => Update::Failed(format!("Couldn't check for updates: {e:#}")),
+                    Err(e) => Update::failed(format!("Couldn't check for updates: {e:#}")),
                 };
             },
         );
@@ -993,11 +1007,27 @@ impl State {
         let Some(version) = self.updated_notice.clone() else {
             return;
         };
-        if let Err(e) = tx.open_url(&update::release_page(&version)) {
-            self.fail("Couldn't open the release notes", e.to_string());
-            return;
+        if self.open_release_notes(&version, tx) {
+            self.dismiss_updated();
         }
-        self.dismiss_updated();
+    }
+
+    pub fn open_release_notes(&mut self, version: &str, tx: &mut Tx) -> bool {
+        let opened = tx.open_url(&update::release_page(version));
+        if let Err(e) = &opened {
+            self.fail("Couldn't open the release notes", e.to_string());
+        }
+        opened.is_ok()
+    }
+
+    pub fn report_bug(&mut self, tx: &mut Tx) {
+        let pi = match &self.setup.pi {
+            PiState::Installed(info) => Some(info.version.as_str()),
+            _ => None,
+        };
+        if let Err(e) = tx.open_url(&update::bug_report_page(pi)) {
+            self.fail("Couldn't open the bug report", e.to_string());
+        }
     }
 
     pub fn dismiss_updated(&mut self) {
@@ -1034,7 +1064,7 @@ impl State {
             && let Update::Available(version) = &page.update
             && let Err(e) = tx.open_url(&update::release_page(version))
         {
-            page.update = Update::Failed(format!("Couldn't open the release page: {e}"));
+            page.update = Update::failed(format!("Couldn't open the release page: {e}"));
         }
     }
 
@@ -1059,7 +1089,7 @@ impl State {
                     Ok(()) => tx.quit(),
                     Err(e) => {
                         if let Some(page) = s.settings_page_mut() {
-                            page.update = Update::Failed(format!("Couldn't update: {e:#}"));
+                            page.update = Update::failed(format!("Couldn't update: {e:#}"));
                         }
                     }
                 }

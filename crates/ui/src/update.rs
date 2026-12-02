@@ -11,6 +11,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
 #[cfg(target_os = "macos")]
 pub use bundle::{install, relaunch};
@@ -24,21 +25,76 @@ pub fn available() -> Result<Option<String>> {
     struct Release {
         tag_name: String,
     }
-    let body = curl(&[
-        "-H",
-        "Accept: application/vnd.github+json",
-        // Overrides curl()'s download limit: quitting waits for a stuck check.
-        "--max-time",
-        "30",
+    let release: Release = latest(
+        "application/vnd.github+json",
         &format!("https://api.github.com/repos/{REPO}/releases/latest"),
-    ])?;
-    let release: Release = serde_json::from_slice(&body).context("reading the latest release")?;
+    )?;
     let latest = release.tag_name.trim_start_matches('v');
     Ok(newer(latest, crate::VERSION)?.then(|| latest.to_owned()))
 }
 
+/// The release `pi update` would install, from where pi itself looks.
+pub fn pi_available(current: &str) -> Result<Option<String>> {
+    #[derive(Deserialize)]
+    struct Release {
+        version: String,
+    }
+    let release: Release = latest("application/json", "https://pi.dev/api/latest-version")?;
+    let latest = release.version.trim();
+    Ok(newer(latest, current)?.then(|| latest.to_owned()))
+}
+
+fn latest<T: DeserializeOwned>(accept: &str, url: &str) -> Result<T> {
+    let body = curl(&[
+        "-H",
+        &format!("Accept: {accept}"),
+        // Overrides curl()'s download limit: quitting waits for a stuck check.
+        "--max-time",
+        "30",
+        url,
+    ])?;
+    serde_json::from_slice(&body).with_context(|| format!("reading {url}"))
+}
+
 pub fn release_page(version: &str) -> String {
     format!("https://github.com/{REPO}/releases/tag/v{version}")
+}
+
+/// A bug report with the issue form's version fields filled in.
+pub fn bug_report_page(pi: Option<&str>) -> String {
+    let mut url = format!(
+        "https://github.com/{REPO}/issues/new?template=bug_report.yml&version={}",
+        query(crate::VERSION)
+    );
+    if let Some(pi) = pi {
+        url.push_str(&format!("&pi={}", query(pi)));
+    }
+    if let Some(macos) = macos_version() {
+        url.push_str(&format!("&macos={}", query(&macos)));
+    }
+    url
+}
+
+fn query(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' | b'_' | b'~' => {
+                char::from(b).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn macos_version() -> Option<String> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let plist = std::fs::read_to_string("/System/Library/CoreServices/SystemVersion.plist").ok()?;
+    let (_, rest) = plist.split_once("<key>ProductVersion</key>")?;
+    let (_, rest) = rest.split_once("<string>")?;
+    Some(rest.split_once("</string>")?.0.trim().to_owned())
 }
 
 pub(crate) fn newer(candidate: &str, current: &str) -> Result<bool> {

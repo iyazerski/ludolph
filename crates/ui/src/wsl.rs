@@ -203,6 +203,37 @@ pub async fn install(distribution: &str) -> Result<Status> {
 }
 
 pub async fn install_pi(distribution: Option<&str>) -> std::result::Result<PiInfo, InstallError> {
+    run_pi_setup(
+        distribution,
+        include_bytes!("../../../scripts/pi-install.sh"),
+        "pi's installer",
+    )
+    .await
+}
+
+pub async fn update_pi() -> std::result::Result<PiInfo, InstallError> {
+    // A login shell puts npm or Bun on PATH for a pi they installed. pi's path goes in the
+    // environment, which fish reads like sh, unlike positional arguments.
+    let script = format!(
+        "set -eu\n{FIND_PI_SNIPPET}\n{}",
+        r#"
+if ! PIRON_PI=$(find_pi); then
+    echo "Piron couldn't find pi to update." >&2
+    exit 1
+fi
+export PIRON_PI
+exec "${SHELL:-/bin/sh}" -ilc 'exec "$PIRON_PI" update --self' </dev/null
+"#
+    );
+    run_pi_setup(None, script.as_bytes(), "pi update").await
+}
+
+/// Runs `script` in WSL to install or update pi, then checks the pi it left.
+async fn run_pi_setup(
+    distribution: Option<&str>,
+    script: &[u8],
+    what: &str,
+) -> std::result::Result<PiInfo, InstallError> {
     let mut cmd = command();
     if let Some(distro) = distribution {
         cmd.args(["--distribution", distro]);
@@ -214,19 +245,16 @@ pub async fn install_pi(distribution: Option<&str>) -> std::result::Result<PiInf
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| InstallError {
-            message: format!("starting pi installer in WSL: {e}"),
+            message: format!("starting {what} in WSL: {e}"),
             log: None,
         })?;
     let mut stdin = child.stdin.take().ok_or_else(|| InstallError {
-        message: "opening WSL installer input".to_owned(),
+        message: format!("opening {what} input in WSL"),
         log: None,
     })?;
-    if let Err(e) = stdin
-        .write_all(include_bytes!("../../../scripts/pi-install.sh"))
-        .await
-    {
+    if let Err(e) = stdin.write_all(script).await {
         return Err(InstallError {
-            message: format!("sending pi installer script to WSL: {e}"),
+            message: format!("sending {what} script to WSL: {e}"),
             log: None,
         });
     }
@@ -235,13 +263,13 @@ pub async fn install_pi(distribution: Option<&str>) -> std::result::Result<PiInf
         .await
         .map_err(|_| InstallError {
             message: format!(
-                "pi's installer took over {} minutes",
+                "{what} took over {} minutes",
                 PI_INSTALL_TIMEOUT.as_secs() / 60
             ),
             log: None,
         })?
         .map_err(|e| InstallError {
-            message: format!("running pi's installer in WSL: {e}"),
+            message: format!("running {what} in WSL: {e}"),
             log: None,
         })?;
     if !output.status.success() {
@@ -252,8 +280,8 @@ pub async fn install_pi(distribution: Option<&str>) -> std::result::Result<PiInf
         );
         let log = plain(&both);
         let message = match output.status.code() {
-            Some(code) => format!("pi's installer failed in WSL (exit code {code})"),
-            None => "pi's installer was stopped in WSL".to_owned(),
+            Some(code) => format!("{what} failed in WSL (exit code {code})"),
+            None => format!("{what} was stopped in WSL"),
         };
         return Err(InstallError {
             message,
@@ -263,11 +291,11 @@ pub async fn install_pi(distribution: Option<&str>) -> std::result::Result<PiInf
     match inspect_pi().await {
         Ok(Some(info)) => Ok(info),
         Ok(None) => Err(InstallError {
-            message: "pi finished installing in WSL, but Piron still couldn't find it.".to_owned(),
+            message: format!("{what} finished in WSL, but Piron couldn't find pi afterwards."),
             log: None,
         }),
         Err(e) => Err(InstallError {
-            message: format!("pi installed in WSL, but checking its version failed: {e:#}"),
+            message: format!("{what} finished in WSL, but checking pi's version failed: {e:#}"),
             log: None,
         }),
     }
