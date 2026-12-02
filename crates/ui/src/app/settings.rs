@@ -29,9 +29,8 @@ pub enum Section {
     #[default]
     General,
     Appearance,
-    Accounts,
+    Providers,
     AgentTools,
-    Model,
     Resources,
     Mcp,
     Phone,
@@ -39,12 +38,11 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 8] = [
         Self::General,
         Self::Appearance,
-        Self::Accounts,
+        Self::Providers,
         Self::AgentTools,
-        Self::Model,
         Self::Resources,
         Self::Mcp,
         Self::Phone,
@@ -251,7 +249,7 @@ impl Phone {
 impl SettingsPage {
     pub fn for_tour() -> Self {
         Self {
-            section: Section::Accounts,
+            section: Section::Providers,
             settings: None,
             error: None,
             shortcut: ShortcutRecorderState::new(None),
@@ -399,8 +397,7 @@ impl State {
         if section == Section::About {
             self.check_pi_info();
         }
-        // Model groups its picker by provider and titles each group with the account's name.
-        if matches!(section, Section::Accounts | Section::Model) && accounts {
+        if section == Section::Providers && accounts {
             self.load_accounts();
         }
     }
@@ -444,6 +441,14 @@ impl State {
         self.close_sign_in();
         if let Some(page) = self.settings_state_mut() {
             page.accounts.chosen = Some(provider.to_owned());
+        }
+    }
+
+    /// Drops the provider being added, and cancels its sign-in.
+    pub fn dismiss_provider(&mut self) {
+        self.close_sign_in();
+        if let Some(page) = self.settings_state_mut() {
+            page.accounts.chosen = None;
         }
     }
 
@@ -591,10 +596,8 @@ impl State {
             flow.feed = None;
             match target {
                 SignInTarget::Accounts => {
+                    // The provider's card stays until the new list shows it signed in.
                     if signed_in {
-                        if let Some(page) = self.settings_state_mut() {
-                            page.accounts.chosen = None;
-                        }
                         self.load_accounts();
                         // The user approved it in the browser, so Piron comes back to show it worked.
                         self.api.app().focus();

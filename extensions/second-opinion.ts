@@ -8,7 +8,7 @@ import { resolveModel, runPi, THINKING_LEVELS, type Thinking } from "./lib/child
 const TIMEOUT_MS = 20 * 60_000;
 const DEFAULT_THINKING: Thinking = "medium";
 
-const SETTINGS = "Piron Settings → Model → Second opinion";
+const SETTINGS = "Piron Settings → Agent tools → Second opinion";
 
 // Reviewers tend to rate every real edge case as must-fix, so severity is tied to how likely a
 // finding is and what it breaks.

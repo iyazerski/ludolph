@@ -1,19 +1,19 @@
 use rune::{Color, El, Icon, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::shell::{Sidebar, SidebarRow};
 use rune_kit::{
-    Button, ButtonVariant, Combobox, ComboboxOption, ControlSize, Kit, Placement, SegmentedControl,
-    ShortcutRecorder, Switch, TextInput, shortcut_error_message,
+    Button, ButtonVariant, Combobox, ComboboxOption, ControlSize, IconButton, IconButtonVariant,
+    Kit, Placement, SegmentedControl, ShortcutRecorder, Switch, TextInput, shortcut_error_message,
 };
 
 use super::model_selector::{ModelOption, ModelSelector, model_options};
 use super::widgets::{self, busy, dot};
 use super::{icons, theme};
 use crate::app::{
-    ModelSelectorState, Outcome, PiState, QR_SIZE, Section, SettingsPage, State, Update,
+    Catalog, ModelSelectorState, Outcome, PiState, QR_SIZE, Section, SettingsPage, State, Update,
 };
 use crate::data::{
-    Account, GuiTool, LinkStatus, McpServer, McpState, Notify, Pairing, PromptKind, RelayLink,
-    ResourceKind, ReviewModel, SendBehavior, SignInPrompt, ToolStatus, levels_of,
+    Account, GuiTool, LinkStatus, McpServer, McpState, Model, Notify, Pairing, PromptKind,
+    RelayLink, ResourceKind, ReviewModel, SendBehavior, SignInPrompt, ToolStatus, levels_of,
 };
 use crate::prefs::{Accent, TextSize};
 
@@ -22,13 +22,15 @@ const PAD: f32 = 12.0;
 const LABEL: f32 = 170.0;
 const CONTROL: f32 = 300.0;
 const GROUP_LIST_VISIBLE: usize = 5;
+/// The width of a reviewer's number and the gap after it.
+const ORDER_W: f32 = 12.0;
+const ORDER_GAP: f32 = 10.0;
 /// Five 44 pt rows with their dividers, plus half of the sixth row so the list
 /// visibly continues alongside its scrollbar.
 const GROUP_LIST_MAX_HEIGHT: f32 = GROUP_LIST_VISIBLE as f32 * 45.0 + 22.0;
 /// The sidecar picker's id for pi's default model, which follows pi's
 /// settings; a model's id has a `/`.
 const DEFAULT_MODEL: &str = "default";
-const NO_REVIEWER: &str = "unset";
 /// Cua Driver sets up on macOS only, and macOS runs the app and the engine together.
 const COMPUTER_USE: bool = cfg!(target_os = "macos");
 /// Only Piron.app has a login item.
@@ -42,21 +44,8 @@ pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>
             .child(loaded(page, k, || group(k, general(s, page, k))))
             .child(group(k, vec![quit(k)])),
         Section::Appearance => group(k, vec![accents(s, k), text_size(s, k)]),
-        Section::AgentTools => loaded(page, k, || group(k, agent_tools(page, k))),
-        Section::Model => loaded(page, k, || {
-            col()
-                .w_full()
-                .gap(12.0)
-                .child(group(
-                    k,
-                    vec![sidecar(s, page, k, layer), gui_model(s, page, k, layer)],
-                ))
-                .child(caption(k, "Second opinion"))
-                .child(group(k, reviewers(s, page, k, layer)))
-                .child(caption(k, "Chat model picker"))
-                .children(chat_models(s, page, k))
-        }),
-        Section::Accounts => accounts(page, k, layer),
+        Section::Providers => loaded(page, k, || providers(s, page, k, layer)),
+        Section::AgentTools => loaded(page, k, || agent_tools(page, k, Some((s, layer)))),
         Section::Resources => resources(page, k),
         Section::Mcp => mcp(page, k),
         Section::Phone => loaded(page, k, || phone(page, k)),
@@ -117,9 +106,8 @@ fn title(section: Section) -> &'static str {
     match section {
         Section::General => "General",
         Section::Appearance => "Appearance",
-        Section::Accounts => "Accounts",
+        Section::Providers => "Model providers",
         Section::AgentTools => "Agent tools",
-        Section::Model => "Model",
         Section::Resources => "Skills and extensions",
         Section::Mcp => "MCP servers",
         Section::Phone => "Phone",
@@ -131,9 +119,8 @@ fn key(section: Section) -> &'static str {
     match section {
         Section::General => "general",
         Section::Appearance => "appearance",
-        Section::Accounts => "accounts",
+        Section::Providers => "providers",
         Section::AgentTools => "agent-tools",
-        Section::Model => "model",
         Section::Resources => "resources",
         Section::Mcp => "mcp",
         Section::Phone => "phone",
@@ -145,9 +132,8 @@ fn page_key(section: Section) -> &'static str {
     match section {
         Section::General => "settings-general-page",
         Section::Appearance => "settings-appearance-page",
-        Section::Accounts => "settings-accounts-page",
+        Section::Providers => "settings-providers-page",
         Section::AgentTools => "settings-agent-tools-page",
-        Section::Model => "settings-model-page",
         Section::Resources => "settings-resources-page",
         Section::Mcp => "settings-mcp-page",
         Section::Phone => "settings-phone-page",
@@ -159,9 +145,8 @@ fn section_icon(section: Section) -> &'static Icon {
     match section {
         Section::General => &icons::SLIDERS,
         Section::Appearance => &icons::APPEARANCE,
-        Section::Accounts => &icons::ACCOUNT,
+        Section::Providers => &icons::MODELS,
         Section::AgentTools => &icons::EXTENSIONS,
-        Section::Model => &icons::MODELS,
         Section::Resources => &icons::SKILL,
         Section::Mcp => &icons::MCP,
         Section::Phone => &icons::PHONE,
@@ -194,75 +179,298 @@ pub(super) fn accounts_section(page: &SettingsPage, k: &'static Kit, layer: &mut
 }
 
 pub(super) fn agent_tools_section(page: &SettingsPage, k: &Kit) -> El {
-    loaded(page, k, || group(k, agent_tools(page, k)))
+    loaded(page, k, || agent_tools(page, k, None))
 }
 
+/// The setup tour's sign-in step: the providers with credentials, then a way to add one.
 fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
-    let accounts = &page.accounts;
-    let list = match &accounts.list {
+    let list = match &page.accounts.list {
         None => return loading(k),
         Some(Err(why)) => return failed(k, format!("Couldn't list pi's providers: {why}")),
         Some(Ok(list)) => list,
     };
-    let signed_in: Vec<El> =
-        list.iter()
-            .filter_map(|a| {
-                let source = a.source.as_deref()?;
-                // Credentials pi finds outside its sign-ins, which sign-out can't remove.
-                let hint = match (source, &a.label) {
-                    ("stored", _) => None,
-                    (_, Some(label)) => Some(format!("From {label}")),
-                    ("models_json_key" | "models_json_command", None) => {
-                        Some("From models.json".to_owned())
-                    }
-                    _ => None,
-                };
-                let control = if accounts.signing_out.as_ref() == Some(&a.provider) {
-                    busy(16.0, k)
-                } else if source == "stored" {
-                    let provider = a.provider.clone();
-                    Button::new("Sign out")
-                        .variant(ButtonVariant::Outline)
-                        .disabled(accounts.signing_out.is_some())
-                        .on_press(move |s: &mut State| s.sign_out(&provider))
-                        .build(k)
-                } else {
-                    el()
-                };
-                let record = compact(k, &a.name, hint.as_deref(), control);
-                let limits = accounts.quota.get(&a.provider).filter(|q| !q.is_empty());
-                let record =
-                    match limits {
-                        None => record,
-                        Some(limits) => {
-                            let now = chrono::Utc::now();
-                            col().w_full().child(record).child(
-                                col().w_full().px(PAD).pb(12.0).gap(12.0).children(
-                                    limits.iter().map(|w| super::details::limit(w, now, k)),
-                                ),
-                            )
-                        }
-                    };
-                Some(record.key(a.provider.clone()))
-            })
-            .collect();
-    let mut out = col().w_full().gap(12.0);
-    if !signed_in.is_empty() {
-        out = out.child(group(k, signed_in));
-    }
-    out.child(caption(k, "Add a provider"))
-        .child(group(k, add_account(page, list, k, layer)))
+    let cards: Vec<El> = list
+        .iter()
+        .filter(|a| a.source.is_some())
+        .map(|a| {
+            let head = provider_head(
+                page,
+                &a.provider,
+                credentials_hint(a),
+                Some(sign_out_control(page, a, k)),
+                k,
+            );
+            group(k, vec![head]).key(format!("provider-{}", a.provider))
+        })
+        .collect();
+    let empty = cards.is_empty();
+    col()
+        .w_full()
+        .gap(12.0)
+        .children(cards)
+        .child(add_provider(page, list, empty, k, layer))
 }
 
-fn add_account(
+fn providers(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
+    let out = col()
+        .w_full()
+        .gap(12.0)
+        .child(group(k, vec![background_model(s, page, k, layer)]));
+    let list = match &page.accounts.list {
+        None => return out.child(group(k, vec![loading(k)])),
+        Some(Err(why)) => {
+            return out.child(failed(k, format!("Couldn't list pi's providers: {why}")));
+        }
+        Some(Ok(list)) => list,
+    };
+    let cards = provider_cards(s, page, list, k);
+    if cards.is_empty() {
+        return out.child(add_provider(page, list, true, k, layer));
+    }
+    // Cards with their models run long, so adding one starts at the top of the list.
+    let pending = page.accounts.chosen().map(|c| pending_provider(page, c, k));
+    let add = pending
+        .is_none()
+        .then(|| provider_picker(page, list, Placement::BottomEnd, k, layer));
+    let heading = row()
+        .w_full()
+        .pt(4.0)
+        // The button's height, so the heading holds still while the button hides.
+        .min_h(32.0)
+        .center_y()
+        .child(
+            text("Your providers")
+                .font(k.ty.text_small_medium)
+                .color(k.c.text_muted)
+                .pl(4.0)
+                .grow(1.0),
+        )
+        .children(add);
+    out.child(heading).children(pending).children(cards)
+}
+
+/// One card per provider that has credentials or models: its account, then which of its models
+/// the chat model picker offers.
+fn provider_cards(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) -> Vec<El> {
+    let models = s.catalog.ready();
+    let by_provider = models.map_or_else(Vec::new, |models| group_by(models, provider_of));
+    let mut providers: Vec<&str> = list
+        .iter()
+        .filter(|a| a.source.is_some())
+        .map(|a| a.provider.as_str())
+        .collect();
+    for (provider, _) in &by_provider {
+        if !providers.contains(provider) {
+            providers.push(provider);
+        }
+    }
+    providers.sort_by_cached_key(|p| page.accounts.name(p).to_lowercase());
+
+    let picked = page
+        .settings
+        .as_ref()
+        .map_or(&[][..], |v| v.chat_models.as_slice());
+    let offered = |id: &str| picked.is_empty() || picked.iter().any(|m| m == id);
+    let total_offered = models
+        .unwrap_or_default()
+        .iter()
+        .filter(|m| offered(&m.id))
+        .count();
+
+    providers
+        .into_iter()
+        .map(|provider| {
+            let account = list
+                .iter()
+                .find(|a| a.provider == provider && a.source.is_some());
+            let head = provider_head(
+                page,
+                provider,
+                account.and_then(credentials_hint),
+                account.map(|a| sign_out_control(page, a, k)),
+                k,
+            );
+            let items = by_provider
+                .iter()
+                .find(|(p, _)| *p == provider)
+                .map_or(&[][..], |(_, items)| items.as_slice());
+            let enabled = items.iter().filter(|m| offered(&m.id)).count();
+            let note = |says: String| {
+                row().w_full().px(PAD).py(12.0).child(
+                    text(says)
+                        .font(k.ty.text_small)
+                        .color(k.c.text_muted)
+                        .wrap(),
+                )
+            };
+            let list = if let Catalog::Failed(why) = &s.catalog {
+                note(format!("Couldn't load pi's models: {why}"))
+            } else if models.is_none() {
+                loading(k)
+            } else if items.is_empty() {
+                note("pi offers no models from this provider.".to_owned())
+            } else {
+                let rows = items
+                    .iter()
+                    .map(|m| {
+                        let on = offered(&m.id);
+                        let name = s.catalog.label(&m.id);
+                        let id = m.id.clone();
+                        let pick = Switch::new(on)
+                            .hide_label()
+                            .label(format!("Show {name} in the chat model picker"))
+                            // The picker can't be empty, and an empty list offers every model.
+                            .disabled(on && total_offered == 1)
+                            .on_toggle(move |s: &mut State| s.toggle_chat_model(&id))
+                            .build(k);
+                        compact(k, &name, None, pick).key(m.id.clone())
+                    })
+                    .collect();
+                let list = divided(k, rows);
+                if items.len() > GROUP_LIST_VISIBLE {
+                    let key = format!("chat-models-scroll-{provider}");
+                    widgets::visible_scroll_bar(k, key, GROUP_LIST_MAX_HEIGHT, list)
+                } else {
+                    list
+                }
+            };
+            let label = list_label(
+                k,
+                "Shown in the chat model picker",
+                (!items.is_empty()).then(|| format!("{enabled} of {}", items.len())),
+            );
+            group(k, vec![head, label, list]).key(format!("provider-{provider}"))
+        })
+        .collect()
+}
+
+/// The provider's name with a hint and a control, then its usage limits.
+fn provider_head(
+    page: &SettingsPage,
+    provider: &str,
+    hint: Option<String>,
+    control: Option<El>,
+    k: &Kit,
+) -> El {
+    let hint = hint.map(|h| text(h).font(k.ty.text_small).color(k.c.text_muted).wrap());
+    let name = text(page.accounts.name(provider).to_owned())
+        .font(k.ty.ui_medium)
+        .color(k.c.text_base)
+        .truncate();
+    let title = row()
+        .w_full()
+        .px(PAD)
+        .py(10.0)
+        .min_h(52.0)
+        .center_y()
+        .gap(10.0)
+        .child(icon(icons::mark(provider), 18.0).color(k.c.icon_base))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(name)
+                .children(hint),
+        )
+        .children(control);
+    col()
+        .w_full()
+        .child(title)
+        .children(limits(page, provider, k))
+}
+
+fn provider_of(model: &Model) -> &str {
+    model.id.split_once('/').map_or("Other", |(p, _)| p)
+}
+
+/// Where pi finds credentials outside its own sign-ins, which signing out can't remove.
+fn credentials_hint(account: &Account) -> Option<String> {
+    match (account.source.as_deref()?, &account.label) {
+        ("stored", _) => None,
+        (_, Some(label)) => Some(format!("From {label}")),
+        ("models_json_key" | "models_json_command", None) => Some("From models.json".to_owned()),
+        _ => None,
+    }
+}
+
+fn sign_out_control(page: &SettingsPage, account: &Account, k: &Kit) -> El {
+    let signing_out = page.accounts.signing_out.as_ref();
+    if signing_out == Some(&account.provider) {
+        return busy(16.0, k);
+    }
+    if account.source.as_deref() != Some("stored") {
+        return el();
+    }
+    let provider = account.provider.clone();
+    Button::new("Sign out")
+        .variant(ButtonVariant::Outline)
+        .disabled(signing_out.is_some())
+        .on_press(move |s: &mut State| s.sign_out(&provider))
+        .build(k)
+}
+
+fn limits(page: &SettingsPage, provider: &str, k: &Kit) -> Option<El> {
+    let limits = page
+        .accounts
+        .quota
+        .get(provider)
+        .filter(|q| !q.is_empty())?;
+    let now = chrono::Utc::now();
+    Some(
+        col()
+            .w_full()
+            .px(PAD)
+            .pb(12.0)
+            .gap(12.0)
+            .children(limits.iter().map(|w| super::details::limit(w, now, k))),
+    )
+}
+
+/// The card of the provider being added, or a button that adds one below the providers. With no
+/// providers yet, the button sits in a card that says so.
+fn add_provider(
     page: &SettingsPage,
     list: &[Account],
+    empty: bool,
     k: &'static Kit,
     layer: &mut Vec<El>,
-) -> Vec<El> {
+) -> El {
+    if let Some(chosen) = page.accounts.chosen() {
+        return pending_provider(page, chosen, k);
+    }
+    let button = provider_picker(page, list, Placement::BottomStart, k, layer);
+    if !empty {
+        return row().w_full().child(button);
+    }
+    group(
+        k,
+        vec![
+            col()
+                .w_full()
+                .items_center()
+                .px(PAD)
+                .py(20.0)
+                .gap(10.0)
+                .child(
+                    text("No providers yet. Add one to start chatting.")
+                        .font(k.ty.ui)
+                        .color(k.c.text_muted)
+                        .wrap(),
+                )
+                .child(button),
+        ],
+    )
+}
+
+fn provider_picker(
+    page: &SettingsPage,
+    list: &[Account],
+    placement: Placement,
+    k: &'static Kit,
+    layer: &mut Vec<El>,
+) -> El {
     let accounts = &page.accounts;
-    let state = &accounts.sign_in.state;
-    let running = accounts.sign_in.is_running();
     let options: Vec<ComboboxOption> = list
         .iter()
         .filter(|a| a.source.is_none())
@@ -272,30 +480,68 @@ fn add_account(
             option
         })
         .collect();
-    let picker = Combobox::new("provider", &accounts.picker, &options, |s: &mut State| {
+    Combobox::new("provider", &accounts.picker, &options, |s: &mut State| {
         &mut s
             .settings_state_mut()
             .expect("the picker is on the settings or setup page")
             .accounts
             .picker
     })
-    .label("Provider")
-    .placeholder("Choose a provider")
-    .current(accounts.chosen.as_deref())
+    .label("Add provider")
     .search_placeholder("Search providers")
+    .trigger(
+        Button::new("Add provider")
+            .icon(&icons::PLUS)
+            .variant(ButtonVariant::Ghost)
+            .expanded(accounts.picker.is_open())
+            .build(k)
+            .key("add-provider"),
+    )
     .width(CONTROL)
-    .disabled(running)
-    .on_choose(|s: &mut State, id, _| s.choose_provider(id))
-    .build(k, layer);
-    let mut rows = vec![wide(k, "Provider", picker)];
-    let name = state.provider.as_deref().map(|p| accounts.name(p));
-    if running {
+    .placement(placement)
+    .on_choose(|s: &mut State, id, tx: &mut Tx| {
+        s.choose_provider(id);
+        tx.scroll_into_view("provider-pending");
+    })
+    .build(k, layer)
+}
+
+/// Starts signing in, and keeps the card in view as its steps grow it.
+fn start_sign_in(s: &mut State, tx: &mut Tx, api_key: bool) {
+    s.start_sign_in(api_key);
+    tx.scroll_into_view("provider-pending");
+}
+
+/// The provider being added: how to sign in, then the sign-in's steps.
+fn pending_provider(page: &SettingsPage, chosen: &Account, k: &Kit) -> El {
+    let flow = &page.accounts.sign_in;
+    let state = &flow.state;
+    let dismiss = IconButton::new(&icons::CLOSE)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .label(format!("Cancel adding {}", chosen.name))
+        .help("Cancel")
+        .on_press(State::dismiss_provider)
+        .build(k);
+    let mut rows = vec![provider_head(
+        page,
+        &chosen.provider,
+        None,
+        Some(dismiss),
+        k,
+    )];
+    if flow.is_running() {
         rows.extend(sign_in(page, k));
-    } else if let Some(chosen) = accounts.chosen() {
+    } else if state.result.as_ref().is_some_and(|r| r.signed_in) {
+        rows.push(status_row(
+            line(k, "Signed in.".to_owned(), k.c.success.fg),
+            busy(16.0, k),
+        ));
+    } else {
         let account = chosen.oauth.then(|| {
             Button::new("Sign in")
                 .variant(ButtonVariant::Neutral)
-                .on_press(|s: &mut State| s.start_sign_in(false))
+                .on_press_tx(|s: &mut State, tx: &mut Tx| start_sign_in(s, tx, false))
                 .build(k)
         });
         let key = chosen.api_key.then(|| {
@@ -305,25 +551,29 @@ fn add_account(
                 } else {
                     ButtonVariant::Neutral
                 })
-                .on_press(|s: &mut State| s.start_sign_in(true))
+                .on_press_tx(|s: &mut State, tx: &mut Tx| start_sign_in(s, tx, true))
                 .build(k)
         });
-        let failed = state.result.as_ref().filter(|r| !r.signed_in).map(|r| {
-            let why = r.error.as_deref().unwrap_or("pi didn't say why");
-            line(k, format!("Couldn't sign in: {why}"), k.c.danger.fg)
-        });
+        let says = match state.result.as_ref() {
+            Some(failed) => {
+                let why = failed.error.as_deref().unwrap_or("pi didn't say why");
+                line(k, format!("Couldn't sign in: {why}"), k.c.danger.fg)
+            }
+            None => {
+                let how = match (chosen.oauth, chosen.api_key) {
+                    (true, true) => "Sign in with your account or an API key.",
+                    (true, false) => "Sign in with your account.",
+                    _ => "Sign in with an API key.",
+                };
+                line(k, how.to_owned(), k.c.text_muted)
+            }
+        };
         rows.push(status_row(
-            failed.unwrap_or_else(|| el().grow(1.0)),
+            says,
             row().gap(8.0).children(key).children(account),
         ));
     }
-    if let (Some(name), Some(true)) = (name, state.result.as_ref().map(|r| r.signed_in)) {
-        rows.push(status_row(
-            line(k, format!("Signed in to {name}."), k.c.success.fg),
-            el(),
-        ));
-    }
-    rows
+    group(k, rows).key("provider-pending")
 }
 
 fn line(k: &Kit, says: String, color: Color) -> El {
@@ -491,18 +741,12 @@ fn resources(page: &SettingsPage, k: &Kit) -> El {
                     compact(k, &r.name, None, pick).key(r.path.clone())
                 })
                 .collect();
-            out = out.child(grouped_card(
-                k,
-                GroupCard {
-                    key: format!("resource-{kind_id}-{source}"),
-                    leading: None,
-                    title: source,
-                    title_help: Some(source),
-                    detail: format!("{enabled} of {}", items.len()),
-                    rows,
-                    scroll_key: None,
-                },
-            ));
+            let label = list_label(k, source, Some(format!("{enabled} of {}", items.len())))
+                // A long path truncates.
+                .help(source);
+            out = out.child(
+                group(k, vec![label, divided(k, rows)]).key(format!("resource-{kind_id}-{source}")),
+            );
         }
     }
     if !any {
@@ -1005,7 +1249,7 @@ fn unregistered(s: &State, page: &SettingsPage, k: &Kit) -> Option<El> {
     )
 }
 
-fn sidecar(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El {
+fn background_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El {
     let current = page
         .settings
         .as_ref()
@@ -1022,21 +1266,21 @@ fn sidecar(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El {
     let picker = ModelSelector::new("sidecar", &page.model, &options, |s: &mut State| {
         s.settings_page_mut().map(|p| &mut p.model)
     })
-    .label("Sidecar model")
+    .label("Background model")
     .current_model(Some(current.unwrap_or(DEFAULT_MODEL)))
     .mark_model(current.or(default_id))
     .placeholder(missing_model(s, current))
     .placement(Placement::BottomEnd)
-    .trigger_width(CONTROL)
     .on_choose_model(|s: &mut State, id, _| {
         let model = (id != DEFAULT_MODEL).then(|| id.to_owned());
         s.change_settings(|v| v.sidecar_model = model);
     })
     .build(k, layer);
-    with_hint(
-        wide(k, "Sidecar model", picker),
+    compact(
         k,
-        "Names chats and cleans up dictation.",
+        "Background model",
+        Some("Names chats and cleans up dictation."),
+        picker,
     )
 }
 
@@ -1049,58 +1293,6 @@ fn missing_model(s: &State, model: Option<&str>) -> String {
     }
 }
 
-fn chat_models(s: &State, page: &SettingsPage, k: &Kit) -> Vec<El> {
-    let Some(models) = s.catalog.ready() else {
-        return vec![group(k, vec![loading(k)])];
-    };
-    if models.is_empty() {
-        return vec![failed(k, "No models available.".to_owned())];
-    }
-    let picked = page
-        .settings
-        .as_ref()
-        .map_or(&[][..], |v| v.chat_models.as_slice());
-    let offered = |id: &String| picked.is_empty() || picked.contains(id);
-    let total_enabled = models.iter().filter(|m| offered(&m.id)).count();
-    group_by(models, |m| m.id.split_once('/').map_or("Other", |(p, _)| p))
-        .into_iter()
-        .map(|(provider, items)| {
-            let enabled = items.iter().filter(|m| offered(&m.id)).count();
-            let scroll = (items.len() > GROUP_LIST_VISIBLE)
-                .then(|| format!("chat-models-scroll-{provider}"));
-            let leading = Some(icon(icons::mark(&items[0].id), 14.0).color(k.c.icon_muted));
-            let rows = items
-                .iter()
-                .map(|m| {
-                    let on = offered(&m.id);
-                    let name = s.catalog.label(&m.id);
-                    let id = m.id.clone();
-                    let pick = Switch::new(on)
-                        .hide_label()
-                        .label(format!("Offer {name}"))
-                        // The picker can't be empty, and an empty list offers every model.
-                        .disabled(on && total_enabled == 1)
-                        .on_toggle(move |s: &mut State| s.toggle_chat_model(&id))
-                        .build(k);
-                    compact(k, &name, None, pick).key(m.id.clone())
-                })
-                .collect();
-            grouped_card(
-                k,
-                GroupCard {
-                    key: format!("chat-models-{provider}"),
-                    leading,
-                    title: page.accounts.name(provider),
-                    title_help: None,
-                    detail: format!("{enabled} of {}", items.len()),
-                    rows,
-                    scroll_key: scroll,
-                },
-            )
-        })
-        .collect()
-}
-
 fn caption(k: &Kit, title: &str) -> El {
     text(title.to_owned())
         .font(k.ty.text_small_medium)
@@ -1111,7 +1303,6 @@ fn caption(k: &Kit, title: &str) -> El {
 
 fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El {
     let settings = page.settings.as_ref();
-    let enabled = settings.is_some_and(|v| v.browser_use || v.computer_use);
     let current = settings.and_then(|v| v.gui_model.as_deref());
     let default_id = s.catalog.default_model();
     let models = s.catalog.ready().unwrap_or_default();
@@ -1139,7 +1330,7 @@ fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El
         .or_else(|| levels.first())
         .map(String::as_str);
 
-    let label = if COMPUTER_USE {
+    let tools = if COMPUTER_USE {
         "Browser and computer use"
     } else {
         "Browser use"
@@ -1147,14 +1338,12 @@ fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El
     let picker = ModelSelector::new("gui-model", &page.gui_model, &options, |s: &mut State| {
         s.settings_page_mut().map(|p| &mut p.gui_model)
     })
-    .label(format!("{label} model"))
+    .label(format!("{tools} model"))
     .current_model(Some(current.unwrap_or(DEFAULT_MODEL)))
     .mark_model(effective)
     .placeholder(missing_model(s, current))
     .reasoning(levels, chosen_thinking)
     .placement(Placement::BottomEnd)
-    .trigger_width(CONTROL)
-    .disabled(!enabled)
     .on_choose_model(|s: &mut State, id, _| {
         let model = (id != DEFAULT_MODEL).then(|| id.to_owned());
         let effective = model
@@ -1179,156 +1368,261 @@ fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El
         s.change_settings(|v| v.gui_thinking = Some(level));
     })
     .build(k, layer);
-    wide(k, label, picker)
+    compact(
+        k,
+        "Model",
+        Some(if COMPUTER_USE {
+            "Runs browser and computer tasks for the agent."
+        } else {
+            "Runs browser tasks for the agent."
+        }),
+        picker,
+    )
 }
 
-/// The saved reviewers, then a row that adds one.
+/// The saved reviewers in the order chats try them, then a button that adds one.
 fn reviewers(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
     let saved = page
         .settings
         .as_ref()
         .map_or(&[][..], |v| v.second_opinion_reviewers.as_slice());
-    let mut rows: Vec<El> = (0..=saved.len())
-        .map(|index| reviewer(s, page, k, layer, saved, index))
+    let models = s.catalog.ready().unwrap_or_default();
+    // Reviewers think through the work, and a model can review only once.
+    let choices = |current: Option<&str>| {
+        model_options(
+            models.iter().filter(|m| {
+                let taken = saved.iter().any(|r| r.model == m.id) && current != Some(&m.id);
+                !m.reasoning_levels.is_empty() && !taken
+            }),
+            true,
+        )
+    };
+    let mut rows: Vec<El> = saved
+        .iter()
+        .enumerate()
+        .map(|(index, peer)| {
+            let options = choices(Some(&peer.model));
+            reviewer(s, page, k, layer, &options, peer, index, saved.len() > 1)
+        })
         .collect();
-    let add = rows.pop().expect("the add row is always there");
-    rows.push(with_hint(
-        add,
-        k,
-        "A chat asks the first reviewer from another model family, such as GPT for a Claude chat.",
-    ));
+    rows.push(add_reviewer(s, page, k, layer, &choices(None), saved.len()));
     rows
 }
 
+#[expect(clippy::too_many_arguments, reason = "a row of the reviewer list")]
 fn reviewer(
     s: &State,
     page: &SettingsPage,
     k: &Kit,
     layer: &mut Vec<El>,
-    saved: &[ReviewModel],
+    options: &[ModelOption],
+    peer: &ReviewModel,
     index: usize,
+    numbered: bool,
 ) -> El {
-    let choice = saved.get(index);
-    let label = match choice {
-        Some(_) => format!("Reviewer {}", index + 1),
-        None => "Add reviewer".to_owned(),
-    };
     let closed = ModelSelectorState::default();
     let state = page.reviewers.get(index).unwrap_or(&closed);
-    let models = s.catalog.ready().unwrap_or_default();
-    let mut options = vec![ModelOption::new(
-        NO_REVIEWER,
-        if choice.is_some() {
-            "Remove"
-        } else {
-            "Not set"
-        },
-    )];
-    options.extend(model_options(
-        models.iter().filter(|m| {
-            let elsewhere =
-                saved.iter().any(|r| r.model == m.id) && choice.is_none_or(|c| c.model != m.id);
-            !m.reasoning_levels.is_empty() && !elsewhere
-        }),
-        true,
-    ));
-    let placeholder = missing_model(s, choice.map(|peer| peer.model.as_str()));
-    let levels = choice.map_or(&[][..], |peer| levels_of(models, &peer.model));
-    let current_thinking = choice
-        .map(|peer| peer.thinking.as_str())
-        .filter(|level| levels.iter().any(|supported| supported == level));
-
+    let levels = levels_of(s.catalog.ready().unwrap_or_default(), &peer.model);
+    let thinking = Some(peer.thinking.as_str()).filter(|level| levels.iter().any(|l| l == level));
+    let name = s.catalog.label(&peer.model);
     let picker = ModelSelector::new(
         format!("review-{index}"),
         state,
-        &options,
-        move |s: &mut State| {
-            let page = s.settings_page_mut()?;
-            if page.reviewers.len() <= index {
-                page.reviewers
-                    .resize_with(index + 1, ModelSelectorState::default);
-            }
-            Some(&mut page.reviewers[index])
-        },
+        options,
+        reviewer_state(index),
     )
-    .label(label.clone())
-    .current_model(Some(choice.map_or(NO_REVIEWER, |peer| peer.model.as_str())))
-    .mark_model(choice.map(|peer| peer.model.as_str()))
-    .placeholder(placeholder)
-    .reasoning(levels, current_thinking)
-    .placement(Placement::BottomEnd)
-    .trigger_width(CONTROL)
+    .label(format!("Reviewer {}: {name}", index + 1))
+    .current_model(Some(&peer.model))
+    .mark_model(Some(&peer.model))
+    .placeholder(missing_model(s, Some(&peer.model)))
+    .reasoning(levels, thinking)
+    .placement(Placement::BottomStart)
     .on_choose_model(move |s: &mut State, id, _| {
-        if id == NO_REVIEWER {
+        let Some(picked) = review_model(s, id) else {
+            return;
+        };
+        s.change_settings(|v| {
+            if let Some(reviewer) = v.second_opinion_reviewers.get_mut(index) {
+                *reviewer = picked;
+            }
+        });
+    })
+    .on_choose_reasoning(move |s: &mut State, level| set_thinking(s, index, level))
+    .build(k, layer);
+    let remove = IconButton::new(&icons::CLOSE)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .label(format!("Remove {name}"))
+        .help("Remove")
+        .on_press(move |s: &mut State| {
             s.change_settings(|v| {
                 if index < v.second_opinion_reviewers.len() {
                     v.second_opinion_reviewers.remove(index);
                 }
             });
-            return;
-        }
-        let levels = levels_of(s.catalog.ready().unwrap_or_default(), id);
-        let Some(thinking) = levels
-            .iter()
-            .find(|level| level.as_str() == "medium")
-            .or_else(|| levels.first())
-        else {
-            return;
-        };
-        let picked = ReviewModel {
-            model: id.to_owned(),
-            thinking: thinking.clone(),
-        };
-        s.change_settings(|v| match v.second_opinion_reviewers.get_mut(index) {
-            Some(reviewer) => *reviewer = picked,
-            None => v.second_opinion_reviewers.push(picked),
-        });
-    })
-    .on_choose_reasoning(move |s: &mut State, level| {
-        s.change_settings(|v| {
-            if let Some(reviewer) = v.second_opinion_reviewers.get_mut(index) {
-                reviewer.thinking = level.to_owned();
-            }
-        });
-    })
-    .build(k, layer);
-    wide(k, &label, picker)
+        })
+        .build(k);
+    row()
+        .w_full()
+        .px(PAD)
+        .py(8.0)
+        .min_h(44.0)
+        .center_y()
+        .gap(ORDER_GAP)
+        .children(numbered.then(|| {
+            text(format!("{}", index + 1))
+                .font(k.ty.text_small)
+                .color(k.c.text_muted)
+                .w(ORDER_W)
+        }))
+        .child(picker)
+        .child(el().grow(1.0))
+        .child(remove)
+        .key(format!("reviewer-{}", peer.model))
 }
 
-fn agent_tools(page: &SettingsPage, k: &Kit) -> Vec<El> {
+fn add_reviewer(
+    s: &State,
+    page: &SettingsPage,
+    k: &Kit,
+    layer: &mut Vec<El>,
+    options: &[ModelOption],
+    index: usize,
+) -> El {
+    let closed = ModelSelectorState::default();
+    let state = page.reviewers.get(index).unwrap_or(&closed);
+    let picker = ModelSelector::new(
+        format!("review-{index}"),
+        state,
+        options,
+        reviewer_state(index),
+    )
+    .label("Add reviewer")
+    .placeholder("Add reviewer")
+    .empty_message(match &s.catalog {
+        Catalog::Ready(_) => "No other models with reasoning levels.".to_owned(),
+        Catalog::Failed(why) => format!("Couldn't load models: {why}"),
+        Catalog::Unloaded | Catalog::Loading { .. } => "Loading models…".to_owned(),
+    })
+    .action(&icons::PLUS)
+    .placement(Placement::BottomStart)
+    .on_choose_model(|s: &mut State, id, _| {
+        if let Some(picked) = review_model(s, id) {
+            s.change_settings(|v| v.second_opinion_reviewers.push(picked));
+        }
+    })
+    // After a pick, the new reviewer's row takes this picker's state and shows its effort.
+    .on_choose_reasoning(move |s: &mut State, level| set_thinking(s, index, level))
+    .build(k, layer);
+    // Lines the button's icon up with the reviewers' model marks, past their numbers if any.
+    let numbered = index > 1;
+    let indent = if numbered { ORDER_W + ORDER_GAP } else { 0.0 };
+    row()
+        .w_full()
+        .pl(PAD - 2.0 + indent)
+        .pr(PAD)
+        .py(8.0)
+        .min_h(44.0)
+        .center_y()
+        .child(picker)
+}
+
+/// The picker state for the reviewer row at `index`; the add button's comes after the reviewers'.
+fn reviewer_state(index: usize) -> impl Fn(&mut State) -> Option<&mut ModelSelectorState> {
+    move |s: &mut State| {
+        let page = s.settings_page_mut()?;
+        if page.reviewers.len() <= index {
+            page.reviewers
+                .resize_with(index + 1, ModelSelectorState::default);
+        }
+        Some(&mut page.reviewers[index])
+    }
+}
+
+fn set_thinking(s: &mut State, index: usize, level: &str) {
+    s.change_settings(|v| {
+        if let Some(reviewer) = v.second_opinion_reviewers.get_mut(index) {
+            reviewer.thinking = level.to_owned();
+        }
+    });
+}
+
+/// `model` as a reviewer, at medium reasoning when it has that level.
+fn review_model(s: &State, model: &str) -> Option<ReviewModel> {
+    let levels = levels_of(s.catalog.ready().unwrap_or_default(), model);
+    let thinking = levels
+        .iter()
+        .find(|level| level.as_str() == "medium")
+        .or_else(|| levels.first())?;
+    Some(ReviewModel {
+        model: model.to_owned(),
+        thinking: thinking.clone(),
+    })
+}
+
+/// Each tool's group shows its model pickers while it's on. The setup tour leaves `pickers` out,
+/// since it has no model list yet.
+fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut Vec<El>)>) -> El {
     let on = |get: fn(&crate::data::Settings) -> bool| page.settings.as_ref().is_some_and(get);
-    let mut rows = vec![
-        compact(
-            k,
-            "Tool routing",
-            Some("Points the agent to the right tool for each job."),
-            Switch::new(on(|v| v.tool_routing))
-                .hide_label()
-                .label("Tool routing")
-                .on_toggle(|s: &mut State| s.change_settings(|v| v.tool_routing = !v.tool_routing))
-                .build(k),
+    let routing = compact(
+        k,
+        "Tool routing",
+        Some("Points the agent to the right tool for each job."),
+        Switch::new(on(|v| v.tool_routing))
+            .hide_label()
+            .label("Tool routing")
+            .on_toggle(|s: &mut State| s.change_settings(|v| v.tool_routing = !v.tool_routing))
+            .build(k),
+    );
+
+    let second_opinion = on(|v| v.second_opinion);
+    let saved = page
+        .settings
+        .as_ref()
+        .map_or(0, |v| v.second_opinion_reviewers.len());
+    let about = "Lets the agent ask another model to review its plans and changes.";
+    let hint = match (second_opinion, saved) {
+        (false, _) | (true, 1) => about.to_owned(),
+        // pi loads the tool only once it has a reviewer.
+        (true, 0) if pickers.is_some() => format!("{about} Add a reviewer to start."),
+        (true, 0) => format!("{about} Add a reviewer in Settings to start."),
+        (true, _) => format!(
+            "{about} Chats try reviewers in order, from another model family first, such as GPT for a Claude chat."
         ),
-        compact(
-            k,
-            "Second opinion",
-            Some("Choose reviewers in Model settings."),
-            Switch::new(on(|v| v.second_opinion))
-                .hide_label()
-                .label("Second opinion")
-                .on_toggle(|s: &mut State| {
-                    s.change_settings(|v| v.second_opinion = !v.second_opinion)
-                })
-                .build(k),
-        ),
-    ];
-    rows.extend(gui_tool(page, k, GuiTool::Browser));
+    };
+    let mut review = vec![compact(
+        k,
+        "Second opinion",
+        Some(&hint),
+        Switch::new(second_opinion)
+            .hide_label()
+            .label("Second opinion")
+            .on_toggle(|s: &mut State| s.change_settings(|v| v.second_opinion = !v.second_opinion))
+            .build(k),
+    )];
+    if second_opinion && let Some((s, layer)) = &mut pickers {
+        review.extend(reviewers(s, page, k, layer));
+    }
+
+    let mut gui = gui_tool(page, k, GuiTool::Browser);
     if COMPUTER_USE {
-        rows.extend(gui_tool(page, k, GuiTool::Computer));
+        gui.extend(gui_tool(page, k, GuiTool::Computer));
+    }
+    if on(|v| v.browser_use || v.computer_use)
+        && let Some((s, layer)) = &mut pickers
+    {
+        gui.push(gui_model(s, page, k, layer));
     }
     if let Some(why) = &page.tools.failed {
-        rows.push(error_line(k, format!("Couldn't check the tools: {why}")));
+        gui.push(error_line(k, format!("Couldn't check the tools: {why}")));
     }
-    rows
+
+    col()
+        .w_full()
+        .gap(12.0)
+        .child(group(k, vec![routing]))
+        .child(group(k, review))
+        .child(group(k, gui))
 }
 
 fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
@@ -1963,16 +2257,6 @@ fn state_row(k: &Kit, title: String, hint: Option<Hint>, actions: El) -> El {
     )
 }
 
-struct GroupCard<'a> {
-    key: String,
-    leading: Option<El>,
-    title: &'a str,
-    title_help: Option<&'a str>,
-    detail: String,
-    rows: Vec<El>,
-    scroll_key: Option<String>,
-}
-
 fn group_by<'a, T>(
     items: impl IntoIterator<Item = &'a T>,
     key: impl Fn(&'a T) -> &'a str,
@@ -2000,44 +2284,24 @@ fn divided(k: &Kit, rows: Vec<El>) -> El {
     list
 }
 
-fn grouped_card(k: &Kit, card: GroupCard<'_>) -> El {
-    let mut header = row()
+/// A card's label above a list of rows, with how many of them are on.
+fn list_label(k: &Kit, title: &str, detail: Option<String>) -> El {
+    row()
         .w_full()
         .px(PAD)
         .py(8.0)
         .center_y()
         .gap(8.0)
-        .children(card.leading)
-        // Smaller and muted, so the header reads as a label above the rows, not as one of them.
+        // Smaller and muted, so the label reads as one above the rows, not as one of them.
         .child(
-            text(card.title.to_owned())
+            text(title.to_owned())
                 .font(k.ty.text_small_medium)
                 .color(k.c.text_muted)
                 .truncate()
                 .grow(1.0)
                 .min_w(0.0),
         )
-        .child(
-            text(card.detail)
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
-        );
-    if let Some(help) = card.title_help {
-        header = header.help(help);
-    }
-    let mut list = divided(k, card.rows);
-    if let Some(scroll_key) = card.scroll_key {
-        list = widgets::visible_scroll_bar(k, scroll_key, GROUP_LIST_MAX_HEIGHT, list);
-    }
-    col()
-        .key(card.key)
-        .w_full()
-        .radius(k.radius.lg)
-        .fill(k.c.layer_01)
-        .border(1.0, k.c.border_muted)
-        .child(header)
-        .child(el().w_full().h(1.0).fill(k.c.border_muted))
-        .child(list)
+        .children(detail.map(|d| text(d).font(k.ty.text_small).color(k.c.text_muted)))
 }
 
 fn group(k: &Kit, rows: Vec<El>) -> El {
