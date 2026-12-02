@@ -197,7 +197,7 @@
     svg.appendChild(el("text", { x: cpuX0, y: 15, class: "panel-title" }, "Idle CPU"));
     svg.appendChild(el("text", { x: cpuX0 + 62, y: 15, class: "panel-unit" }, "% of one core"));
 
-    // Gridlines & ticks — RAM
+    // Gridlines & ticks - RAM
     for (const t of [0, 300, 600, 900, 1200]) {
       const x = ramX0 + (t / ramMax) * ramW;
       svg.appendChild(el("line", {
@@ -207,7 +207,7 @@
       svg.appendChild(el("text", { x, y: chartBottom + 18, class: "tick" }, t === 1200 ? "1,200" : String(t)));
     }
 
-    // Gridlines & ticks — CPU
+    // Gridlines & ticks - CPU
     for (const t of [0, 5, 10, 15]) {
       const x = cpuX0 + (t / cpuMax) * cpuW;
       svg.appendChild(el("line", {

@@ -23,12 +23,12 @@ Full window by project, floating quick window on <kbd>⌃</kbd><kbd>⌥</kbd><kb
 
 ## Why Piron
 
-Most desktop coding agent apps ship a full browser runtime and pack in features nobody uses. Piron is a tiny, fast native alternative to Codex Desktop, Claude Desktop, T3 Code, Paseo, and other Electron ADEs — built to stay out of your way and run smoothly on any machine.
+Most desktop coding agent apps ship a full browser runtime and pack in features nobody uses. Piron is a tiny, fast native alternative to Codex Desktop, Claude Desktop, T3 Code, Paseo, and other Electron ADEs - built to stay out of your way and run smoothly on any machine.
 
 - **Ready right after install.** No terminal prep required. On first launch, a guided setup installs [pi](https://pi.dev) (with Node.js if needed), connects your model provider (Anthropic, OpenAI, Google, and more), and lets you toggle built-in tools.
-- **Native Rust on Apple Metal.** Built on [Rune](https://github.com/anomalyco/rune) — GPU-accelerated directly on Apple Metal on macOS, native on Linux and Windows, with no Electron and no web view. Under 30 MB background engine, ~0% idle CPU, and idle agent processes stop automatically after 5 minutes.
+- **Native Rust on Apple Metal.** Built on [Rune](https://github.com/anomalyco/rune) - GPU-accelerated directly on Apple Metal on macOS, native on Linux and Windows, with no Electron and no web view. Under 30 MB background engine, ~0% idle CPU, and idle agent processes stop automatically after 5 minutes.
 - **Focused, not bloated.** Three clean ways to steer agents: a full window grouped by project, a floating quick window on <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>, and a phone web app with push notifications. Auto-titles chats and keeps only the five newest per project in view.
-- **Lean, cost-efficient harness under the hood.** Drives [pi](https://pi.dev) through its RPC mode with no extra agent framework in between — one of the leanest, most token- and cost-efficient coding harnesses available, with zero vendor lock-in.
+- **Lean, cost-efficient harness under the hood.** Drives [pi](https://pi.dev) through its RPC mode with no extra agent framework in between - one of the leanest, most token- and cost-efficient coding harnesses available, with zero vendor lock-in.
 - **Local sessions, zero duplication.** Reads pi's own session files directly and keeps only a tiny index beside them, so you never have a second copy of your chats, and anything you start in terminal pi shows up too.
 - **Your phone, privately.** Connects through a small relay with passkey sign-in and end-to-end AES-256-GCM encryption. Your computer dials out, so no VPN or open ports are needed, and you can [host the relay yourself](crates/relay/README.md).
 
@@ -45,7 +45,7 @@ Most desktop coding agent apps ship a full browser runtime and pack in features 
 
 ## Get started
 
-Install Piron and open it — the guided tour walks you through installing pi, signing in to a model provider, and enabling optional agent tools.
+Install Piron and open it - the guided tour walks you through installing pi, signing in to a model provider, and enabling optional agent tools.
 
 Download from the [website](https://iyazerski.github.io/piron/), or install directly:
 
