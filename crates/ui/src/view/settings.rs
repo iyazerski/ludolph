@@ -1271,16 +1271,16 @@ fn background_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>
     .mark_model(current.or(default_id))
     .placeholder(missing_model(s, current))
     .placement(Placement::BottomEnd)
-    .trigger_width(CONTROL)
     .on_choose_model(|s: &mut State, id, _| {
         let model = (id != DEFAULT_MODEL).then(|| id.to_owned());
         s.change_settings(|v| v.sidecar_model = model);
     })
     .build(k, layer);
-    with_hint(
-        wide(k, "Background model", picker),
+    compact(
         k,
-        "Names chats and cleans up dictation.",
+        "Background model",
+        Some("Names chats and cleans up dictation."),
+        picker,
     )
 }
 
@@ -1344,7 +1344,6 @@ fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El
     .placeholder(missing_model(s, current))
     .reasoning(levels, chosen_thinking)
     .placement(Placement::BottomEnd)
-    .trigger_width(CONTROL)
     .on_choose_model(|s: &mut State, id, _| {
         let model = (id != DEFAULT_MODEL).then(|| id.to_owned());
         let effective = model
@@ -1369,14 +1368,15 @@ fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El
         s.change_settings(|v| v.gui_thinking = Some(level));
     })
     .build(k, layer);
-    with_hint(
-        wide(k, "Model", picker),
+    compact(
         k,
-        if COMPUTER_USE {
+        "Model",
+        Some(if COMPUTER_USE {
             "Runs browser and computer tasks for the agent."
         } else {
             "Runs browser tasks for the agent."
-        },
+        }),
+        picker,
     )
 }
 

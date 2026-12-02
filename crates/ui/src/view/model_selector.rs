@@ -98,7 +98,6 @@ pub struct ModelSelector<'a> {
     reasoning_levels: &'a [String],
     current_reasoning: Option<&'a str>,
     placement: Placement,
-    trigger_width: Option<f32>,
     action: Option<&'static Icon>,
     popover_width: f32,
     disabled: bool,
@@ -126,7 +125,6 @@ impl<'a> ModelSelector<'a> {
             reasoning_levels: &[],
             current_reasoning: None,
             placement: Placement::TopStart,
-            trigger_width: None,
             action: None,
             popover_width: POPOVER_WIDTH,
             disabled: false,
@@ -169,11 +167,6 @@ impl<'a> ModelSelector<'a> {
 
     pub fn placement(mut self, placement: Placement) -> Self {
         self.placement = placement;
-        self
-    }
-
-    pub fn trigger_width(mut self, width: f32) -> Self {
-        self.trigger_width = Some(width);
         self
     }
 
@@ -239,12 +232,7 @@ impl<'a> ModelSelector<'a> {
             }
         };
 
-        let mut trigger_content = row().gap(6.0).center_y().min_w(0.0);
-        if self.trigger_width.is_some() {
-            trigger_content = trigger_content.grow(1.0);
-        } else {
-            trigger_content = trigger_content.shrink();
-        }
+        let mut trigger_content = row().gap(6.0).center_y().min_w(0.0).shrink();
         if let Some(mark_id) = self.mark_model {
             trigger_content = trigger_content.child(
                 icon(icons::mark(mark_id), 13.0)
@@ -299,11 +287,7 @@ impl<'a> ModelSelector<'a> {
                     .color(k.c.icon_muted)
                     .group_color(k.c.text_base),
             );
-        if let Some(w) = self.trigger_width {
-            trigger = trigger.w(w);
-        } else {
-            trigger = trigger.max_w(260.0).shrink();
-        }
+        trigger = trigger.max_w(260.0).shrink();
         if self.disabled {
             trigger = trigger.layer_opacity(0.5);
         } else if let Some(glyph) = self.action {
