@@ -1,810 +1,280 @@
 <!doctype html>
-<!-- Source of site/assets/hero-{light,dark}.png (README) and site/assets/app-{light,dark}.png (landing page).
-  Render from the repo root with:
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
-    --force-device-scale-factor=2 --window-size=1280,840 --screenshot=site/assets/hero-light.png \
-    "file://$PWD/scripts/readme-hero.html?theme=light"
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
-    --force-device-scale-factor=2 --window-size=1280,840 --screenshot=site/assets/hero-dark.png \
-    "file://$PWD/scripts/readme-hero.html?theme=dark"
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
-    --force-device-scale-factor=2 --window-size=1280,680 --screenshot=site/assets/app-light.png \
-    "file://$PWD/scripts/readme-hero.html?theme=light&view=site"
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
-    --force-device-scale-factor=2 --window-size=1280,680 --screenshot=site/assets/app-dark.png \
-    "file://$PWD/scripts/readme-hero.html?theme=dark&view=site"
--->
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
+<title>Piron Showcase</title>
 <style>
   :root {
-    --canvas: #f5f5f3;
-    --canvas-border: #e4e4df;
-    --title: #111318;
-    --sub: #545b68;
-    --kicker: #6b7280;
-
-    /* Real Piron desktop palette (neutral charcoal dark) */
-    --win-bg: #191919;
-    --win-sidebar: #212121;
-    --win-border: #2b2b2b;
-    --win-divider: #262626;
-    --win-card: #1f1f1f;
-    --win-active: #303030;
-    --win-pill: #2a2a2a;
-    --win-text: #e6e6e6;
-    --win-sub: #a3a3a3;
-    --win-faint: #737373;
-    --win-rail: rgba(255, 255, 255, 0.13);
-    --win-shadow: 0 3px 8px rgba(0, 0, 0, 0.14), 0 22px 48px rgba(0, 0, 0, 0.22);
-    --tool-ok: #5bc47b;
-    --bar-teal: #4ec9b0;
-    --coral: #e56b6f;
-    --user-bg: #24262b;
-
-    /* Real Piron phone PWA palette (light mode, from crates/relay/assets/app.css) */
-    --bezel: #16181d;
-    --phone-bg: #f3f3f5;
-    --phone-elev: #ffffff;
-    --phone-hairline: #e2e2e6;
-    --phone-text: #27272c;
-    --phone-sec: #62626a;
-    --phone-tert: #97979f;
-    --phone-bubble: #ffffff;
-    --phone-rail: rgba(0, 0, 0, 0.16);
-    --phone-control: rgba(39, 39, 44, 0.075);
-    --phone-solid: #27272c;
-    --phone-on-solid: #fafafa;
-    --phone-ok: #15803d;
-    --phone-shadow: 0 4px 10px rgba(0, 0, 0, 0.08), 0 22px 48px rgba(0, 0, 0, 0.14);
+    --page-bg: #0d1117;
+    --title: #f0f6fc;
+    --sub: #8b949e;
+    --label: #7d8590;
+    --win-border: rgba(255, 255, 255, 0.12);
+    --win-shadow: 0 28px 72px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --phone-shell: #181a20;
+    --phone-ring: rgba(255, 255, 255, 0.16);
+    --phone-shadow: 0 28px 68px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.10);
+    --status-bg: #060606;
+    --status-fg: #e8e8ea;
+    --home-bar: rgba(255, 255, 255, 0.34);
+  }
+  html[data-theme="light"] {
+    --page-bg: #ffffff;
+    --title: #1f2328;
+    --sub: #59636e;
+    --label: #656d76;
+    --win-border: rgba(15, 23, 42, 0.14);
+    --win-shadow: 0 24px 60px rgba(15, 23, 42, 0.18), 0 4px 16px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.10);
+    --phone-shell: #1c1e24;
+    --phone-ring: rgba(15, 23, 42, 0.18);
+    --phone-shadow: 0 24px 56px rgba(15, 23, 42, 0.22), 0 4px 14px rgba(15, 23, 42, 0.10), 0 0 0 1px rgba(15, 23, 42, 0.14);
+    --status-bg: #f3f3f5;
+    --status-fg: #18181b;
+    --home-bar: rgba(24, 24, 27, 0.26);
+  }
+  html[data-frame="app"] {
+    --page-bg: #0d1117;
+  }
+  html[data-frame="app"][data-theme="light"] {
+    --page-bg: #ffffff;
   }
 
-  [data-theme="dark"] {
-    --canvas: #12151b;
-    --canvas-border: #232833;
-    --title: #f3f4f6;
-    --sub: #959dac;
-    --kicker: #7e8696;
-    --win-shadow: 0 6px 14px rgba(0, 0, 0, 0.36), 0 24px 56px rgba(0, 0, 0, 0.55);
-
-    /* Real Piron phone PWA palette (dark mode, from crates/relay/assets/app.css) */
-    --bezel: #0b0d11;
-    --phone-bg: #060606;
-    --phone-elev: #111113;
-    --phone-hairline: #1e1e22;
-    --phone-text: #e8e8ea;
-    --phone-sec: #a9a9ae;
-    --phone-tert: #6b6b72;
-    --phone-bubble: #19191c;
-    --phone-rail: rgba(255, 255, 255, 0.12);
-    --phone-control: rgba(232, 232, 234, 0.075);
-    --phone-solid: #e8e8ea;
-    --phone-on-solid: #0e0e0e;
-    --phone-ok: #34d399;
-    --phone-shadow: 0 6px 14px rgba(0, 0, 0, 0.42), 0 26px 56px rgba(0, 0, 0, 0.58);
-  }
-
-  * { box-sizing: border-box; margin: 0; }
-  html, body { width: 1280px; height: 840px; overflow: hidden; }
-  body {
-    background: var(--canvas);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-    color: var(--title);
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1280px;
+    background: var(--page-bg);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
-    position: relative;
-    border: 1px solid var(--canvas-border);
+    overflow: hidden;
   }
 
-  /* Landing page crop: seamless page background, no duplicate headline */
-  [data-view="site"] {
-    --canvas: #ffffff;
-    --canvas-border: transparent;
+  .canvas {
+    width: 1280px;
+    height: 800px;
+    padding: 40px 64px 44px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
   }
-  [data-view="site"][data-theme="dark"] {
-    --canvas: #0f1115;
-    --canvas-border: transparent;
-  }
-  [data-view="site"] html,
-  [data-view="site"] body {
+  html[data-frame="app"] .canvas {
     height: 680px;
-    border: 0;
+    padding: 36px 64px 40px;
+    justify-content: center;
   }
-  [data-view="site"] .header { display: none; }
-  [data-view="site"] .k-desk { top: 20px; }
-  [data-view="site"] .k-phone { top: 6px; }
-  [data-view="site"] .desktop { top: 46px; }
-  [data-view="site"] .phone { top: 32px; }
 
-  /* Header */
   .header {
-    position: absolute; left: 56px; top: 44px; right: 56px;
+    text-align: center;
+    margin-bottom: 24px;
   }
-  h1 {
-    font-size: 40px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1;
+  html[data-frame="app"] .header {
+    display: none;
+  }
+  .header h1 {
+    font-size: 32px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
     color: var(--title);
+    line-height: 1.15;
+    margin-bottom: 8px;
   }
-  .sub {
-    margin-top: 10px; max-width: 820px;
-    font-size: 16.5px; line-height: 1.48; color: var(--sub);
-  }
-
-  /* Kickers */
-  .kicker {
-    position: absolute;
-    display: inline-flex; align-items: center; gap: 6px;
-    font-size: 11px; font-weight: 600; letter-spacing: 0.07em;
-    text-transform: uppercase; color: var(--kicker);
-  }
-  .kicker svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; }
-  .k-desk { left: 56px; top: 180px; }
-  .k-phone { right: 56px; top: 166px; }
-
-  /* ---------- REAL PIRON DESKTOP WINDOW ---------- */
-  .desktop {
-    position: absolute; left: 56px; top: 206px; width: 792px; height: 582px;
-    background: var(--win-bg); border: 1px solid var(--win-border);
-    border-radius: 12px; box-shadow: var(--win-shadow);
-    overflow: hidden; display: flex;
-    color: var(--win-text);
+  .header p {
+    font-size: 16px;
+    line-height: 1.48;
+    color: var(--sub);
+    max-width: 760px;
+    margin: 0 auto;
   }
 
-  /* Sidebar */
-  .sidebar {
-    width: 198px; background: var(--win-sidebar); border-right: 1px solid var(--win-border);
-    display: flex; flex-direction: column; flex-shrink: 0;
-  }
-  .side-top {
-    height: 38px; padding: 0 12px;
-    display: flex; align-items: center; justify-content: space-between;
-  }
-  .dots { display: flex; gap: 6.5px; }
-  .dot { width: 10.5px; height: 10.5px; border-radius: 50%; }
-  .side-toggle {
-    color: var(--win-faint); display: flex; align-items: center;
+  .stage {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 36px;
   }
 
-  .side-body {
-    flex: 1; padding: 2px 8px 8px;
-    display: flex; flex-direction: column; overflow: hidden;
+  .device {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
   }
-  .side-action {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 5.5px 8px; border-radius: 6px;
-    font-size: 12px; color: #d4d4d4;
+  .device-label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--label);
+    padding-left: 2px;
   }
-  .side-action-l { display: flex; align-items: center; gap: 7px; }
-  .side-action-l svg { width: 13px; height: 13px; color: var(--win-faint); }
-  .side-kbd { font-size: 10.5px; color: var(--win-faint); }
-
-  .side-label {
-    margin: 11px 8px 4px;
-    font-size: 10.5px; font-weight: 500; color: var(--win-faint);
+  .device.phone-col .device-label {
+    justify-content: flex-end;
+    padding-right: 4px;
   }
-  .proj-head {
-    display: flex; align-items: center; gap: 6px;
-    margin: 6px 8px 3px;
-    font-size: 11.5px; font-weight: 500; color: var(--win-sub);
-  }
-  .proj-head svg { width: 12px; height: 12px; color: var(--win-faint); }
-
-  .chat-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    padding: 5.5px 8px; border-radius: 6px;
-    font-size: 11.5px; color: #bdbdbd;
-  }
-  .chat-row.active {
-    background: var(--win-active); color: #f2f2f2; font-weight: 500;
-  }
-  .chat-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .chat-meta {
-    display: inline-flex; align-items: center; gap: 5px;
-    font-size: 10.5px; color: var(--win-faint); flex-shrink: 0;
-  }
-  .r-dot { width: 5.5px; height: 5.5px; border-radius: 50%; }
-  .show-more {
-    padding: 4px 8px; font-size: 11px; color: var(--win-faint);
+  .device-label svg {
+    width: 13px;
+    height: 13px;
+    opacity: 0.85;
   }
 
-  .side-foot {
-    padding: 6px 8px 8px;
-    border-top: 1px solid var(--win-divider);
+  /* Real desktop window capture */
+  .desktop-frame {
+    width: 846px;
+    height: 564px;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: var(--win-shadow);
+    background: #141416;
+  }
+  .desktop-frame img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
 
-  /* Main area */
-  .main-col {
-    flex: 1; display: flex; flex-direction: column; min-width: 0;
-    background: var(--win-bg);
+  /* Real phone PWA capture inside a minimal device bezel */
+  .phone-bezel {
+    width: 266px;
+    height: 564px;
+    padding: 8px;
+    border-radius: 42px;
+    background: var(--phone-shell);
+    box-shadow: var(--phone-shadow);
+    position: relative;
   }
-  .toolbar {
-    height: 44px; padding: 0 14px;
-    border-bottom: 1px solid var(--win-divider);
-    display: flex; align-items: center; justify-content: space-between;
+  .phone-screen {
+    width: 100%;
+    height: 100%;
+    border-radius: 34px;
+    overflow: hidden;
+    background: var(--status-bg);
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  .status-bar {
+    height: 28px;
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--status-fg);
+    background: var(--status-bg);
+    position: relative;
     flex-shrink: 0;
   }
-  .tb-titles { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-  .tb-title { font-size: 12.5px; font-weight: 600; color: var(--win-text); line-height: 1.25; }
-  .tb-proj { font-size: 10.5px; color: var(--win-faint); line-height: 1.2; }
-  .tb-icons {
-    display: flex; align-items: center; gap: 10px; color: var(--win-sub);
+  .island {
+    position: absolute;
+    left: 50%;
+    top: 7px;
+    transform: translateX(-50%);
+    width: 66px;
+    height: 16px;
+    border-radius: 999px;
+    background: #000000;
   }
-  .tb-info-on {
-    width: 24px; height: 24px; border-radius: 50%;
-    border: 1px solid #3c3c3c; background: #262626;
-    display: flex; align-items: center; justify-content: center;
-    color: var(--win-text);
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10px;
+    font-weight: 600;
   }
-
-  .workspace {
-    flex: 1; display: flex; min-height: 0;
+  .phone-screen::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 26px;
+    height: 12px;
+    background: linear-gradient(to bottom, var(--status-bg) 45%, transparent);
+    z-index: 2;
+    pointer-events: none;
   }
-
-  /* Transcript + Composer */
-  .chat-col {
-    flex: 1; display: flex; flex-direction: column; min-width: 0;
-    padding: 14px 16px 10px 18px;
+  .phone-screen img {
+    display: block;
+    width: 250px;
+    height: 513px;
+    object-fit: contain;
+    object-position: bottom center;
+    background: var(--status-bg);
+    flex-shrink: 0;
   }
-  .transcript {
-    flex: 1; display: flex; flex-direction: column; gap: 11px;
-    overflow: hidden;
-  }
-
-  .u-bubble {
-    align-self: flex-end; max-width: 88%;
-    padding: 8px 12px; border-radius: 10px;
-    background: var(--user-bg); border: 1px solid #32353d;
-    font-size: 12px; line-height: 1.46; color: #eaeaea;
-  }
-
-  /* Real Piron tool call tree */
-  .thought-row {
-    display: flex; align-items: center; gap: 7px;
-    font-size: 11.5px; color: var(--win-sub);
-  }
-  .thought-row svg { width: 13px; height: 13px; color: var(--win-faint); flex-shrink: 0; }
-  .thought-title { color: var(--win-faint); }
-
-  .cm-group { display: flex; flex-direction: column; }
-  .cm-head {
-    display: flex; align-items: center; gap: 6px;
-    font-size: 11.5px; color: var(--win-sub); height: 22px;
-  }
-  .cm-head svg { width: 13px; height: 13px; color: var(--win-faint); }
-
-  .rail { padding-top: 2px; }
-  .t-item {
-    position: relative;
-    display: flex; align-items: center; gap: 6px;
-    height: 24px; padding-left: 22px;
-    font-size: 11.5px;
-    white-space: nowrap; overflow: hidden;
-  }
-  .t-item::before {
-    content: ""; position: absolute; left: 6px; top: 0; bottom: 0;
-    border-left: 1px solid var(--win-rail);
-  }
-  .t-item:last-child::before { bottom: auto; height: 10px; }
-  .t-item::after {
-    content: ""; position: absolute; left: 6px; top: 7px; width: 11px; height: 6px;
-    border-left: 1px solid var(--win-rail);
-    border-bottom: 1px solid var(--win-rail);
-    border-bottom-left-radius: 5px;
-  }
-  .t-icon { width: 13px; height: 13px; color: var(--tool-ok); flex-shrink: 0; display: flex; align-items: center; }
-  .t-verb { color: var(--win-sub); flex-shrink: 0; }
-  .f-tile {
-    display: inline-flex; align-items: center; justify-content: center;
-    padding: 1px 4px; border-radius: 3px;
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    font-size: 9px; font-weight: 700; flex-shrink: 0;
-  }
-  .ft-rs { background: rgba(235, 134, 75, 0.18); color: #f0a16b; }
-  .ft-md { background: rgba(96, 165, 250, 0.18); color: #7db4fa; }
-  .t-arg {
-    color: var(--win-text);
-    overflow: hidden; text-overflow: ellipsis;
-  }
-  .t-arg.mono {
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    font-size: 11px; color: #d6d6d6;
-  }
-
-  .a-prose {
-    font-size: 12px; line-height: 1.54; color: #dcdcdc;
-  }
-  .a-prose code {
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    font-size: 11px; padding: 1px 4.5px; border-radius: 4px;
-    background: #252525; color: #9dc6ff;
-  }
-
-  .working-line {
-    display: flex; align-items: center; gap: 7px;
-    margin-top: auto; padding-bottom: 8px;
-    font-size: 11.5px; color: var(--win-sub);
-  }
-  .working-dots { color: var(--win-faint); letter-spacing: 1px; font-weight: 700; }
-  .working-sec { color: var(--win-faint); }
-
-  /* Composer */
-  .composer {
-    background: var(--win-card); border: 1px solid #303030;
-    border-radius: 10px; padding: 9px 11px 8px;
-    display: flex; flex-direction: column; gap: 10px;
-  }
-  .comp-ph { font-size: 12px; color: var(--win-faint); }
-  .comp-row {
-    display: flex; align-items: center; justify-content: space-between;
-  }
-  .model-pill {
-    display: inline-flex; align-items: center; gap: 5px;
-    padding: 4px 9px; border-radius: 999px;
-    background: var(--win-pill); font-size: 11px; color: var(--win-text);
-  }
-  .model-pill b { font-weight: 600; }
-  .model-pill span { color: var(--win-sub); }
-  .comp-right { display: flex; align-items: center; gap: 9px; color: var(--win-faint); }
-  .comp-btn {
-    width: 22px; height: 22px; border-radius: 6px;
-    background: #ececec; color: #191919;
-    display: flex; align-items: center; justify-content: center;
-  }
-
-  .comp-foot {
-    margin-top: 6px; padding: 0 2px;
-    display: flex; align-items: center; justify-content: space-between;
-    font-size: 10.5px; color: var(--win-faint);
-  }
-  .branch { display: inline-flex; align-items: center; gap: 4px; }
-  .ctx-pct { display: inline-flex; align-items: center; gap: 5px; }
-
-  /* Right Details card (matching real Piron screenshot) */
-  .details-col {
-    width: 174px; padding: 10px 10px 10px 0; flex-shrink: 0;
-  }
-  .details-card {
-    background: var(--win-card); border: 1px solid var(--win-border);
-    border-radius: 10px; padding: 11px 12px;
-    display: flex; flex-direction: column; gap: 12px;
-  }
-  .d-sec { display: flex; flex-direction: column; gap: 3px; }
-  .d-head { font-size: 10.5px; font-weight: 600; color: var(--win-sub); }
-  .d-val { font-size: 10.5px; color: var(--win-faint); line-height: 1.4; }
-  .d-val-hi { font-size: 10.5px; color: var(--win-text); display: flex; justify-content: space-between; }
-  .d-add { color: var(--tool-ok); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
-  .d-del { color: var(--coral); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
-  .bar-track {
-    height: 3.5px; border-radius: 999px; background: #2f2f2f;
-    margin: 3px 0 2px; overflow: hidden;
-  }
-  .bar-fill { height: 100%; width: 41%; border-radius: 999px; background: var(--bar-teal); }
-
-  /* ---------- REAL PIRON PHONE WEB APP ---------- */
-  .phone {
-    position: absolute; right: 56px; top: 192px; width: 312px; height: 604px;
-    background: var(--bezel); border-radius: 40px; padding: 9px;
-    box-shadow: var(--phone-shadow);
-  }
-  .p-screen {
-    width: 100%; height: 100%; background: var(--phone-bg); border-radius: 31px;
-    overflow: hidden; position: relative; display: flex; flex-direction: column;
-    color: var(--phone-text);
-  }
-  .p-cam {
-    position: absolute; left: 50%; top: 10px; transform: translateX(-50%);
-    width: 11px; height: 11px; border-radius: 50%; background: #0c0e13;
-  }
-  .p-status {
-    height: 30px; padding: 0 20px;
-    display: flex; align-items: center; justify-content: space-between;
-    font-size: 11px; font-weight: 600; color: var(--phone-text);
-  }
-  .p-nav {
-    padding: 6px 14px 9px;
-    border-bottom: 1px solid var(--phone-hairline);
-    display: flex; align-items: center; gap: 8px;
-  }
-  .p-back {
-    width: 26px; height: 26px; border-radius: 50%;
-    background: var(--phone-control);
-    display: flex; align-items: center; justify-content: center;
-    color: var(--phone-text); flex-shrink: 0;
-  }
-  .p-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .p-sub { font-size: 10.5px; color: var(--phone-sec); }
-
-  .p-body {
-    flex: 1; padding: 14px 14px 10px;
-    display: flex; flex-direction: column; gap: 14px;
-    overflow: hidden;
-  }
-  .p-u {
-    align-self: flex-end; max-width: 86%;
-    padding: 9px 13px; border-radius: 18px;
-    background: var(--phone-bubble);
-    box-shadow: 0 0 0 1px var(--phone-hairline);
-    font-size: 12px; line-height: 1.42; color: var(--phone-text);
-  }
-
-  .p-asst { display: flex; flex-direction: column; gap: 8px; }
-  .p-worked {
-    display: flex; align-items: center; gap: 5px;
-    font-size: 11px; color: var(--phone-sec);
-  }
-  .p-rail { display: flex; flex-direction: column; }
-  .p-titem {
-    position: relative;
-    display: flex; align-items: center; gap: 6px;
-    height: 23px; padding-left: 20px;
-    font-size: 11px; color: var(--phone-sec);
-    white-space: nowrap; overflow: hidden;
-  }
-  .p-titem::before {
-    content: ""; position: absolute; left: 6px; top: 0; bottom: 0;
-    border-left: 1px solid var(--phone-rail);
-  }
-  .p-titem:last-child::before { bottom: auto; height: 9px; }
-  .p-titem::after {
-    content: ""; position: absolute; left: 6px; top: 7px; width: 10px; height: 5px;
-    border-left: 1px solid var(--phone-rail);
-    border-bottom: 1px solid var(--phone-rail);
-    border-bottom-left-radius: 5px;
-  }
-  .p-tname { color: var(--phone-text); overflow: hidden; text-overflow: ellipsis; }
-  .p-prose {
-    font-size: 12px; line-height: 1.48; color: var(--phone-text);
-  }
-  .p-prose code {
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    font-size: 11px; padding: 1px 4px; border-radius: 4px;
-    background: var(--phone-control);
-  }
-  .p-live {
-    display: flex; align-items: center; gap: 7px;
-    font-size: 11.5px; color: var(--phone-sec);
-  }
-  .p-spin {
-    display: inline-grid; grid-template-columns: repeat(2, 3.5px); gap: 1.5px;
-  }
-  .p-spin i { width: 3.5px; height: 3.5px; border-radius: 50%; background: #8b7cf6; display: block; }
-  .p-spin i:nth-child(4) { opacity: 0.35; }
-
-  .p-dock {
-    padding: 8px 12px 14px;
-    display: flex; align-items: center; gap: 8px;
-  }
-  .p-input {
-    flex: 1; padding: 9px 14px; border-radius: 20px;
-    background: var(--phone-elev); border: 1px solid var(--phone-hairline);
-    font-size: 12px; color: var(--phone-tert);
-  }
-  .p-send {
-    width: 32px; height: 32px; border-radius: 50%;
-    background: var(--phone-solid); color: var(--phone-on-solid);
-    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  .home-indicator {
+    position: absolute;
+    bottom: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 88px;
+    height: 3.5px;
+    border-radius: 999px;
+    background: var(--home-bar);
   }
 </style>
 </head>
 <body>
+<div class="canvas">
   <div class="header">
     <h1>A calm home for your coding agents.</h1>
-    <p class="sub">A tiny, fast ADE for macOS, Linux, and Windows. Full window by project, floating quick window on ⌃⌥Space, and an end-to-end encrypted phone app.</p>
+    <p>A tiny, fast ADE for macOS, Linux, and Windows. Full window by project, floating quick window on ⌃⌥Space, and an end-to-end encrypted phone app.</p>
   </div>
 
-  <div class="kicker k-desk">
-    <svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M2 19.5h20" stroke-linecap="round"/></svg>
-    <span>Mac · Linux · Windows</span>
-  </div>
-
-  <div class="kicker k-phone">
-    <span>Phone web app</span>
-    <svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18h2" stroke-linecap="round"/></svg>
-  </div>
-
-  <div class="desktop">
-    <aside class="sidebar">
-      <div class="side-top">
-        <div class="dots">
-          <span class="dot" style="background:#ff5f57"></span>
-          <span class="dot" style="background:#febc2e"></span>
-          <span class="dot" style="background:#28c840"></span>
-        </div>
-        <span class="side-toggle">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
-        </span>
+  <div class="stage">
+    <div class="device desktop-col">
+      <div class="device-label">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="2.5" width="12" height="8.5" rx="1.5"/>
+          <path d="M1 13h14"/>
+        </svg>
+        <span>Mac · Linux · Windows</span>
       </div>
-
-      <div class="side-body">
-        <div class="side-action">
-          <span class="side-action-l">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
-            New chat
-          </span>
-          <span class="side-kbd">⌘N</span>
-        </div>
-        <div class="side-action">
-          <span class="side-action-l">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4" stroke-linecap="round"/></svg>
-            Search
-          </span>
-          <span class="side-kbd">⌘F</span>
-        </div>
-
-        <div class="side-label">Projects</div>
-
-        <div class="proj-head">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-          api-server
-        </div>
-        <div class="chat-row active">
-          <span class="chat-name">Fix auth token refresh</span>
-          <span class="chat-meta" style="color:#d4d4d4;letter-spacing:1px">···</span>
-        </div>
-        <div class="chat-row">
-          <span class="chat-name">Add rate-limit tests</span>
-          <span class="chat-meta">1h</span>
-        </div>
-        <div class="chat-row">
-          <span class="chat-name">MCP settings controls</span>
-          <span class="chat-meta">3h</span>
-        </div>
-        <div class="chat-row">
-          <span class="chat-name">Update dependencies</span>
-          <span class="chat-meta">1d <span class="r-dot" style="background:var(--coral)"></span></span>
-        </div>
-        <div class="show-more">Show more</div>
-
-        <div class="proj-head" style="margin-top:8px">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-          web-app
-        </div>
-        <div class="chat-row">
-          <span class="chat-name">Dark mode contrast</span>
-          <span class="chat-meta">2h</span>
-        </div>
-        <div class="chat-row">
-          <span class="chat-name">Upgrade Vite to 7</span>
-          <span class="chat-meta">4h</span>
-        </div>
-        <div class="chat-row">
-          <span class="chat-name">Fix mobile nav scroll</span>
-          <span class="chat-meta">2d</span>
-        </div>
-        <div class="show-more">Show more</div>
-      </div>
-
-      <div class="side-foot">
-        <div class="side-action">
-          <span class="side-action-l">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-            Settings
-          </span>
-          <span class="side-kbd">⌘,</span>
-        </div>
-      </div>
-    </aside>
-
-    <div class="main-col">
-      <div class="toolbar">
-        <div class="tb-titles">
-          <span class="tb-title">Fix auth token refresh</span>
-          <span class="tb-proj">api-server</span>
-        </div>
-        <div class="tb-icons">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
-          <span class="tb-info-on">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01" stroke-linecap="round"/></svg>
-          </span>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M13 11h6v6h-6z"/></svg>
-        </div>
-      </div>
-
-      <div class="workspace">
-        <div class="chat-col">
-          <div class="transcript">
-            <div class="u-bubble">
-              Refresh tokens expire during long background runs. Coalesce concurrent refreshes and add a regression test.
-            </div>
-
-            <div class="thought-row">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.5 1.5c0 1.5-2 1.8-2 3M12 17h.01" stroke-linecap="round"/></svg>
-              <span>Thought</span>
-              <span class="thought-title">Coalescing concurrent refreshes</span>
-            </div>
-
-            <div class="cm-group">
-              <div class="cm-head">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg>
-                <span>Codemode</span>
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </div>
-              <div class="rail">
-                <div class="t-item">
-                  <span class="t-icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>
-                  <span class="t-verb">Read</span>
-                  <span class="f-tile ft-rs">rs</span>
-                  <span class="t-arg">refresh.rs</span>
-                </div>
-                <div class="t-item">
-                  <span class="t-icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></span>
-                  <span class="t-verb">Edit</span>
-                  <span class="f-tile ft-rs">rs</span>
-                  <span class="t-arg">refresh.rs</span>
-                </div>
-                <div class="t-item">
-                  <span class="t-icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9l3 3-3 3M13 15h3"/></svg></span>
-                  <span class="t-verb">Run</span>
-                  <span class="t-arg mono">cargo test auth::refresh</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="a-prose">
-              Updated <code>refresh_token()</code> to coalesce concurrent refreshes behind a single-flight lock and retry once on 401. All 6 auth refresh tests pass.
-            </div>
-
-            <div class="cm-group">
-              <div class="cm-head">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg>
-                <span>Codemode</span>
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </div>
-              <div class="rail">
-                <div class="t-item">
-                  <span class="t-icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9l3 3-3 3M13 15h3"/></svg></span>
-                  <span class="t-verb">Run</span>
-                  <span class="t-arg mono">git push -u origin fix/token-refresh</span>
-                </div>
-                <div class="t-item">
-                  <span class="t-icon"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9l3 3-3 3M13 15h3"/></svg></span>
-                  <span class="t-verb">Run</span>
-                  <span class="t-arg mono">gh pr create --draft</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="working-line">
-              <span class="working-dots">···</span>
-              <span>Working</span>
-              <span class="working-sec">28s</span>
-            </div>
-          </div>
-
-          <div class="composer">
-            <div class="comp-ph">Message</div>
-            <div class="comp-row">
-              <span class="model-pill">
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="color:#a3a3a3"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2z"/></svg>
-                <b>Claude Opus 4.6</b>
-                <span>High</span>
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:#737373"><path d="M6 9l6 6 6-6"/></svg>
-              </span>
-              <div class="comp-right">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
-                <span class="comp-btn">
-                  <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="2" width="8" height="8" rx="1.5"/></svg>
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div class="comp-foot">
-            <span class="branch">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M6 8.5v7M18 8.5c0 4-12 3-12 7"/></svg>
-              fix/token-refresh
-            </span>
-            <span class="ctx-pct">
-              <svg width="12" height="12" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="#333" stroke-width="2"/><circle cx="8" cy="8" r="5.5" fill="none" stroke="#5bc47b" stroke-width="2" stroke-dasharray="14 35" transform="rotate(-90 8 8)"/></svg>
-              41%
-            </span>
-          </div>
-        </div>
-
-        <aside class="details-col">
-          <div class="details-card">
-            <div class="d-sec">
-              <span class="d-head">api-server</span>
-              <span class="d-val">2 files · <span class="d-add">+24</span> <span class="d-del">-9</span></span>
-            </div>
-            <div class="d-sec">
-              <span class="d-head">Pull requests</span>
-              <span class="d-val">#128 · Draft</span>
-            </div>
-            <div class="d-sec">
-              <span class="d-head">Usage limits</span>
-              <div class="d-val-hi"><span>Week</span><span style="color:var(--win-sub)">41%</span></div>
-              <div class="bar-track"><div class="bar-fill"></div></div>
-              <span class="d-val">Resets in 3d</span>
-            </div>
-            <div class="d-sec">
-              <span class="d-head">Current session</span>
-              <span class="d-val">0 compactions · 82k/200k context · $0.48</span>
-            </div>
-          </div>
-        </aside>
+      <div class="desktop-frame">
+        <img src="captures/desktop.png" alt="Piron desktop app">
       </div>
     </div>
-  </div>
 
-  <div class="phone">
-    <div class="p-screen">
-      <div class="p-cam"></div>
-      <div class="p-status">
-        <span>9:41</span>
-        <span>5G</span>
+    <div class="device phone-col">
+      <div class="device-label">
+        <span>Phone Web App</span>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="1.5" width="8" height="13" rx="1.8"/>
+          <path d="M7.2 12h1.6"/>
+        </svg>
       </div>
-      <div class="p-nav">
-        <span class="p-back">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </span>
-        <div style="min-width:0">
-          <div class="p-title">Fix auth token refresh</div>
-          <div class="p-sub">MacBook Pro · api-server</div>
-        </div>
-      </div>
-
-      <div class="p-body">
-        <div class="p-u">
-          Coalesce concurrent refreshes and add a regression test.
-        </div>
-
-        <div class="p-asst">
-          <div class="p-worked">
-            <span>Worked 14s</span>
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div class="phone-bezel">
+        <div class="phone-screen">
+          <div class="status-bar">
+            <span>9:41</span>
+            <span class="island"></span>
+            <span class="status-icons">
+              <span>5G</span>
+              <svg width="18" height="9" viewBox="0 0 22 11" fill="none">
+                <rect x="0.7" y="0.7" width="17.6" height="9.6" rx="2.4" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.2"/>
+                <rect x="2.2" y="2.2" width="13.5" height="6.6" rx="1.2" fill="currentColor"/>
+                <path d="M20 3.7v3.6" stroke="currentColor" stroke-opacity="0.5" stroke-width="1.4" stroke-linecap="round"/>
+              </svg>
+            </span>
           </div>
-          <div class="p-rail">
-            <div class="p-titem">
-              <span style="color:var(--phone-ok)">✓</span>
-              <span>Edit</span>
-              <span class="p-tname">refresh.rs</span>
-            </div>
-            <div class="p-titem">
-              <span style="color:var(--phone-ok)">✓</span>
-              <span>Run</span>
-              <span class="p-tname">cargo test auth::refresh</span>
-            </div>
-          </div>
-          <div class="p-prose">
-            Updated <code>refresh_token()</code> with a single-flight lock and a retry on 401. All 6 refresh tests pass.
-          </div>
-        </div>
-
-        <div class="p-u">
-          Looks good. Push it and open a draft PR.
-        </div>
-
-        <div class="p-asst">
-          <div class="p-rail">
-            <div class="p-titem">
-              <span style="color:var(--phone-ok)">✓</span>
-              <span>Run</span>
-              <span class="p-tname">gh pr create --draft</span>
-            </div>
-          </div>
-          <div class="p-prose">
-            Opened draft PR #128 on <code>fix/token-refresh</code>.
-          </div>
-          <div class="p-live">
-            <span class="p-spin"><i></i><i></i><i></i><i></i></span>
-            <span>Watching CI checks…</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="p-dock">
-        <div class="p-input">Message</div>
-        <div class="p-send">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 19V5M5 12l7-7 7 7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <img id="phone-img" src="captures/phone-dark.png" alt="Piron phone web app">
+          <div class="home-indicator"></div>
         </div>
       </div>
     </div>
   </div>
+</div>
 
-  <script>
-    const params = new URLSearchParams(location.search);
-    if (params.get('theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
-    if (params.get('view') === 'site') document.documentElement.setAttribute('data-view', 'site');
-  </script>
+<script>
+  const q = new URLSearchParams(location.search);
+  const theme = q.get("theme") || "dark";
+  const frame = q.get("frame") || "hero";
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.frame = frame;
+  document.getElementById("phone-img").src =
+    theme === "light" ? "captures/phone-light.png" : "captures/phone-dark.png";
+</script>
 </body>
 </html>
