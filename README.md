@@ -7,7 +7,7 @@
 **A calm home for your coding agents.**
 
 A tiny, fast ADE for macOS, Linux, and Windows.<br>
-Full window by project, floating quick window on <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>, and an end-to-end encrypted phone app.
+Organized by project, quick to summon anywhere, and synced privately to your phone.
 
 [![Latest release](https://img.shields.io/github/v/release/iyazerski/piron?color=2563eb)](https://github.com/iyazerski/piron/releases/latest)
 [![Mac · Linux · Windows](https://img.shields.io/badge/Mac%20·%20Linux%20·%20Windows-black)](#get-started)

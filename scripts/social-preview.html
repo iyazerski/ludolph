@@ -1,218 +1,194 @@
 <!doctype html>
-<!-- Source of site/assets/social-preview.png. Render from the repo root with:
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
-    --force-device-scale-factor=2 --window-size=1280,640 --screenshot=site/assets/social-preview.png \
-    "file://$PWD/scripts/social-preview.html"
--->
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
+<title>Piron Social Preview</title>
 <style>
-  * { box-sizing: border-box; margin: 0; }
-  html, body { width: 1280px; height: 640px; overflow: hidden; }
-  body {
-    background: #13161c;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-    color: #f3f4f6;
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1280px;
+    height: 640px;
+    background: #0d1117;
+    color: #f0f6fc;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
-    position: relative;
-  }
-
-  /* Left brand column */
-  .copy {
-    position: absolute; left: 68px; top: 0; bottom: 56px; width: 430px;
-    display: flex; flex-direction: column; justify-content: center;
-  }
-  .brand {
-    display: flex; align-items: center; gap: 18px;
-  }
-  .brand-tile {
-    width: 66px; height: 66px; border-radius: 16px;
-    background: #000000; border: 1px solid #2f3542;
-    display: flex; align-items: center; justify-content: center;
     overflow: hidden;
   }
-  .brand-tile img {
-    width: 74px; height: 74px; display: block;
+
+  .card {
+    width: 1280px;
+    height: 640px;
+    position: relative;
+    background:
+      radial-gradient(640px 420px at 82% 28%, rgba(59, 130, 246, 0.14), transparent 70%),
+      radial-gradient(520px 380px at 14% 84%, rgba(139, 124, 246, 0.08), transparent 72%),
+      #0d1117;
+    padding: 58px 64px 48px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .copy {
+    width: 440px;
+    margin-top: 84px;
+    position: relative;
+    z-index: 3;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    margin-bottom: 26px;
+  }
+  .brand img {
+    width: 64px;
+    height: 64px;
+    border-radius: 15px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.10);
   }
   .brand-name {
-    font-size: 46px; font-weight: 700; letter-spacing: -0.03em; color: #f5f6f8;
+    font-size: 50px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    color: #f0f6fc;
   }
 
   h1 {
-    margin-top: 34px; font-size: 40px; line-height: 1.15;
-    font-weight: 700; letter-spacing: -0.028em; color: #f3f4f6;
+    font-size: 38px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.16;
+    color: #f0f6fc;
+    margin-bottom: 16px;
   }
+
   .platforms {
-    margin-top: 18px; font-size: 18px; font-weight: 500; color: #9aa2b1;
+    font-size: 18px;
+    line-height: 1.45;
+    color: #8b949e;
+    font-weight: 450;
   }
+
   .foot {
-    position: absolute; left: 68px; bottom: 52px;
-    font-size: 15px; color: #788091;
-    display: flex; flex-direction: column; gap: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13.5px;
+    color: #7d8590;
+    position: relative;
+    z-index: 3;
   }
   .foot-url {
-    font: 14.5px ui-monospace, "SF Mono", Menlo, monospace; color: #676f80;
-  }
-
-  /* Real Piron desktop window (neutral charcoal) */
-  .desktop {
-    position: absolute; left: 536px; top: 66px; width: 564px; height: 502px;
-    background: #191919; border: 1px solid #2d2d2d; border-radius: 12px;
-    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
-    overflow: hidden; display: flex; z-index: 1;
-  }
-  .sidebar {
-    width: 170px; background: #212121; border-right: 1px solid #2b2b2b;
-    padding: 12px 9px; display: flex; flex-direction: column;
-  }
-  .dots { display: flex; gap: 6px; padding: 2px 4px 12px; }
-  .dot { width: 9.5px; height: 9.5px; border-radius: 50%; }
-  .s-label {
-    margin: 8px 6px 4px; font-size: 10px; font-weight: 500; color: #737373;
-  }
-  .s-proj {
-    margin: 5px 6px 3px; font-size: 11px; font-weight: 500; color: #a3a3a3;
-  }
-  .s-chat {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 5.5px 7px; border-radius: 6px;
-    font-size: 11px; color: #b8b8b8;
-  }
-  .s-chat.active { background: #303030; color: #f2f2f2; font-weight: 500; }
-  .s-age { font-size: 10px; color: #737373; }
-
-  .main {
-    flex: 1; display: flex; flex-direction: column; min-width: 0;
-  }
-  .tb {
-    height: 40px; padding: 0 14px; border-bottom: 1px solid #262626;
-    display: flex; flex-direction: column; justify-content: center;
-  }
-  .tb-t { font-size: 12px; font-weight: 600; color: #e6e6e6; }
-  .tb-s { font-size: 10px; color: #737373; }
-
-  .msgs {
-    flex: 1; padding: 14px 136px 12px 15px; display: flex; flex-direction: column; gap: 11px;
-  }
-  .u-msg {
-    padding: 8px 11px; border-radius: 9px;
-    background: #24262b; border: 1px solid #32353d;
-    font-size: 11.5px; line-height: 1.44; color: #eaeaea;
-  }
-  .cm-head { font-size: 11px; color: #a3a3a3; margin-bottom: 2px; }
-  .t-item {
-    position: relative; display: flex; align-items: center; gap: 6px;
-    height: 22px; padding-left: 19px; font-size: 11px; color: #a3a3a3;
-  }
-  .t-item::before {
-    content: ""; position: absolute; left: 5px; top: 0; bottom: 0;
-    border-left: 1px solid rgba(255, 255, 255, 0.13);
-  }
-  .t-item:last-child::before { bottom: auto; height: 9px; }
-  .t-item::after {
-    content: ""; position: absolute; left: 5px; top: 6px; width: 9px; height: 5px;
-    border-left: 1px solid rgba(255, 255, 255, 0.13);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.13);
-    border-bottom-left-radius: 4px;
-  }
-  .t-ok { color: #5bc47b; font-size: 10px; }
-  .t-arg { color: #e5e5e5; }
-  .a-msg {
-    font-size: 11.5px; line-height: 1.48; color: #d6d6d6;
-  }
-  .a-msg code {
     font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    font-size: 10.5px; padding: 1px 4px; border-radius: 3px;
-    background: #252525; color: #9dc6ff;
-  }
-  .comp {
-    margin: 0 136px 12px 15px; padding: 8px 10px; border-radius: 9px;
-    background: #1f1f1f; border: 1px solid #303030;
-    display: flex; align-items: center; justify-content: space-between;
-    font-size: 11px; color: #737373;
-  }
-  .c-pill {
-    padding: 3px 8px; border-radius: 999px; background: #2a2a2a;
-    color: #e6e6e6; font-size: 10px; font-weight: 600;
+    color: #8b949e;
+    font-size: 13px;
   }
 
-  /* Real Piron dark phone web app */
-  .phone {
-    position: absolute; right: 52px; top: 58px; width: 256px; height: 524px;
-    background: #0a0c10; border: 1px solid #2a2e38; border-radius: 36px; padding: 8px;
-    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.65); z-index: 2;
+  /* Real desktop window on the right */
+  .desktop-frame {
+    position: absolute;
+    left: 530px;
+    top: 66px;
+    width: 690px;
+    height: 460px;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 30px 76px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.12);
+    background: #141416;
+    z-index: 1;
   }
-  .p-screen {
-    width: 100%; height: 100%; background: #060606; border-radius: 28px;
-    overflow: hidden; display: flex; flex-direction: column; position: relative;
+  .desktop-frame img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
-  .p-cam {
-    position: absolute; left: 50%; top: 9px; transform: translateX(-50%);
-    width: 9px; height: 9px; border-radius: 50%; background: #14171f;
+
+  /* Real phone PWA overlapping cleanly on the lower-right */
+  .phone-bezel {
+    position: absolute;
+    right: 42px;
+    bottom: 34px;
+    width: 236px;
+    height: 494px;
+    padding: 7px;
+    border-radius: 38px;
+    background: #181a20;
+    box-shadow: 0 32px 72px rgba(0, 0, 0, 0.80), 0 0 0 1px rgba(255, 255, 255, 0.16);
+    z-index: 2;
   }
-  .p-status {
-    height: 26px; padding: 0 16px;
-    display: flex; align-items: center; justify-content: space-between;
-    font-size: 10px; font-weight: 600; color: #e8e8ea;
+  .phone-screen {
+    width: 100%;
+    height: 100%;
+    border-radius: 31px;
+    overflow: hidden;
+    background: #060606;
+    display: flex;
+    flex-direction: column;
+    position: relative;
   }
-  .p-nav {
-    padding: 6px 12px 8px; border-bottom: 1px solid #1e1e22;
-    display: flex; align-items: center; gap: 7px;
+  .status-bar {
+    height: 24px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10px;
+    font-weight: 600;
+    color: #e8e8ea;
+    background: #060606;
+    position: relative;
+    flex-shrink: 0;
   }
-  .p-title { font-size: 11.5px; font-weight: 600; color: #e8e8ea; }
-  .p-sub { font-size: 9.5px; color: #8c8c94; }
-  .p-body {
-    flex: 1; padding: 12px 11px; display: flex; flex-direction: column; gap: 11px;
+  .island {
+    position: absolute;
+    left: 50%;
+    top: 6px;
+    transform: translateX(-50%);
+    width: 58px;
+    height: 14px;
+    border-radius: 999px;
+    background: #000000;
   }
-  .p-u {
-    align-self: flex-end; max-width: 88%;
-    padding: 7.5px 11px; border-radius: 16px;
-    background: #19191c; border: 1px solid #232328;
-    color: #e8e8ea; font-size: 10.5px; line-height: 1.4;
+  .phone-screen::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 22px;
+    height: 11px;
+    background: linear-gradient(to bottom, #060606 45%, transparent);
+    z-index: 2;
+    pointer-events: none;
   }
-  .p-prose {
-    font-size: 10.5px; line-height: 1.44; color: #dcdce0;
+  .phone-screen img {
+    display: block;
+    width: 222px;
+    height: 456px;
+    object-fit: contain;
+    object-position: bottom center;
+    background: #060606;
   }
-  .p-titem {
-    position: relative; display: flex; align-items: center; gap: 5px;
-    height: 20px; padding-left: 16px; font-size: 10px; color: #a0a0a8;
-  }
-  .p-titem::before {
-    content: ""; position: absolute; left: 4px; top: 0; bottom: 0;
-    border-left: 1px solid rgba(255, 255, 255, 0.12);
-  }
-  .p-titem:last-child::before { bottom: auto; height: 8px; }
-  .p-titem::after {
-    content: ""; position: absolute; left: 4px; top: 5px; width: 8px; height: 5px;
-    border-left: 1px solid rgba(255, 255, 255, 0.12);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-    border-bottom-left-radius: 4px;
-  }
-  .p-live {
-    display: flex; align-items: center; gap: 6px;
-    font-size: 10px; color: #a9a9ae;
-  }
-  .p-spin { display: inline-grid; grid-template-columns: repeat(2, 3px); gap: 1.5px; }
-  .p-spin i { width: 3px; height: 3px; border-radius: 50%; background: #8b7cf6; display: block; }
-  .p-foot {
-    padding: 8px 10px 12px; display: flex; align-items: center; gap: 6px;
-  }
-  .p-field {
-    flex: 1; padding: 7px 11px; border-radius: 18px;
-    background: #111113; border: 1px solid #1e1e22;
-    font-size: 10.5px; color: #6b6b72;
-  }
-  .p-send {
-    width: 26px; height: 26px; border-radius: 50%; background: #e8e8ea;
-    display: flex; align-items: center; justify-content: center; color: #0e0e0e;
+  .home-indicator {
+    position: absolute;
+    bottom: 5px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 78px;
+    height: 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.34);
   }
 </style>
 </head>
 <body>
+<div class="card">
   <div class="copy">
     <div class="brand">
-      <div class="brand-tile"><img src="../site/icon.svg" alt=""></div>
+      <img src="../site/icon.svg" alt="Piron">
       <span class="brand-name">Piron</span>
     </div>
     <h1>A calm home for your coding agents.</h1>
@@ -224,74 +200,21 @@
     <span class="foot-url">github.com/iyazerski/piron</span>
   </div>
 
-  <div class="desktop">
-    <div class="sidebar">
-      <div class="dots">
-        <span class="dot" style="background:#ff5f57"></span>
-        <span class="dot" style="background:#febc2e"></span>
-        <span class="dot" style="background:#28c840"></span>
-      </div>
-      <div class="s-label">Projects</div>
-      <div class="s-proj">api-server</div>
-      <div class="s-chat active"><span>Fix token refresh</span><span style="color:#d4d4d4">···</span></div>
-      <div class="s-chat"><span>Rate-limit tests</span><span class="s-age">1h</span></div>
-      <div class="s-chat"><span>MCP settings</span><span class="s-age">3h</span></div>
-      <div class="s-proj" style="margin-top:10px">web-app</div>
-      <div class="s-chat"><span>Dark contrast</span><span class="s-age">2h</span></div>
-      <div class="s-chat"><span>Upgrade Vite 7</span><span class="s-age">4h</span></div>
-    </div>
-    <div class="main">
-      <div class="tb">
-        <span class="tb-t">Fix auth token refresh</span>
-        <span class="tb-s">api-server</span>
-      </div>
-      <div class="msgs">
-        <div class="u-msg">Coalesce concurrent refreshes and add a regression test.</div>
-        <div>
-          <div class="cm-head">Codemode ⌄</div>
-          <div class="t-item"><span class="t-ok">✓</span><span>Edit</span><span class="t-arg">refresh.rs</span></div>
-          <div class="t-item"><span class="t-ok">✓</span><span>Run</span><span class="t-arg">cargo test auth</span></div>
-        </div>
-        <div class="a-msg">Updated <code>refresh_token()</code> with a single-flight lock and 401 retry. All 6 tests pass.</div>
-      </div>
-      <div class="comp">
-        <span>Message</span>
-        <span class="c-pill">Opus 4.6</span>
-      </div>
-    </div>
+  <div class="desktop-frame">
+    <img src="captures/desktop.png" alt="Piron desktop app">
   </div>
 
-  <div class="phone">
-    <div class="p-screen">
-      <div class="p-cam"></div>
-      <div class="p-status"><span>9:41</span><span>5G</span></div>
-      <div class="p-nav">
-        <div>
-          <div class="p-title">Fix auth token refresh</div>
-          <div class="p-sub">MacBook Pro · api-server</div>
-        </div>
+  <div class="phone-bezel">
+    <div class="phone-screen">
+      <div class="status-bar">
+        <span>9:41</span>
+        <span class="island"></span>
+        <span>5G</span>
       </div>
-      <div class="p-body">
-        <div class="p-u">Coalesce concurrent refreshes and add a test.</div>
-        <div>
-          <div class="p-titem"><span style="color:#34d399">✓</span><span>Edit</span><span style="color:#e8e8ea">refresh.rs</span></div>
-          <div class="p-titem"><span style="color:#34d399">✓</span><span>Run</span><span style="color:#e8e8ea">cargo test auth</span></div>
-        </div>
-        <div class="p-prose">Updated refresh_token() with a single-flight lock and 401 retry. All 6 tests pass.</div>
-        <div class="p-u">Push it and open a draft PR.</div>
-        <div class="p-prose">Opened draft PR #128 on fix/token-refresh.</div>
-        <div class="p-live">
-          <span class="p-spin"><i></i><i></i><i></i><i></i></span>
-          <span>Watching CI checks…</span>
-        </div>
-      </div>
-      <div class="p-foot">
-        <div class="p-field">Message</div>
-        <div class="p-send">
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 19V5M5 12l7-7 7 7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </div>
-      </div>
+      <img src="captures/phone-dark.png" alt="Piron phone web app">
+      <div class="home-indicator"></div>
     </div>
   </div>
+</div>
 </body>
 </html>
