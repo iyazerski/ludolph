@@ -1,175 +1,314 @@
-use rune::{El, ScrollSpec, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune::{Align, Color, El, Icon, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
+use super::icons;
 use super::settings;
 use super::theme::Theme;
 use super::widgets::busy;
 use crate::app::{PiState, State, Tour, TourStep};
 use crate::setup::Status;
 
-const MAX_WIDTH: f32 = 640.0;
+const STAGE_WIDTH: f32 = 540.0;
+const TOP_BAR_HEIGHT: f32 = 46.0;
+const FOOTER_HEIGHT: f32 = 64.0;
+const FOOTER_SIDE: f32 = 150.0;
 
 pub fn view(s: &State, theme: &'static Theme, layer: &mut Vec<El>) -> El {
     let k = &theme.base;
-    let body = match (&s.setup.status, &s.setup.tour) {
+    match (&s.setup.status, &s.setup.tour) {
         #[cfg(windows)]
         (
             Some(
                 status @ (Status::NeedsWsl(_) | Status::NeedsEngine(_) | Status::InstallingEngine),
             ),
             _,
-        ) => status_content(status, false, k),
-        (_, Some(tour)) => tour_content(s, tour, theme, layer),
-        (Some(status), None) => status_content(status, true, k),
+        ) => standalone(status, false, k),
+        (_, Some(tour)) => tour_view(s, tour, theme, layer),
+        (Some(status), None) => standalone(status, true, k),
         (None, None) => unreachable!("setup view isn't shown without status or tour"),
+    }
+}
+
+fn tour_view(s: &State, tour: &Tour, theme: &'static Theme, layer: &mut Vec<El>) -> El {
+    let k = &theme.base;
+    let pi_ready = s.pi_ready();
+    let stage = match tour.step {
+        TourStep::Pi => pi_stage(s, k),
+        TourStep::Accounts => accounts_stage(s, tour, theme, layer),
+        TourStep::AgentTools => agent_tools_stage(s, tour, theme),
     };
+
+    let top_bar = row()
+        .w_full()
+        .h(TOP_BAR_HEIGHT)
+        .px(16.0)
+        .center_y()
+        .window_drag()
+        .child(el().grow(1.0))
+        .child(
+            Button::new("Skip")
+                .variant(ButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .on_press(State::skip_setup)
+                .build(k),
+        );
+
+    let back = match tour.step {
+        TourStep::Pi => el(),
+        TourStep::Accounts | TourStep::AgentTools => Button::new("Back")
+            .variant(ButtonVariant::Ghost)
+            .on_press(State::tour_back)
+            .build(k),
+    };
+
+    let next = match tour.step {
+        TourStep::Pi if pi_ready => Some(
+            Button::new("Continue")
+                .variant(ButtonVariant::Contrast)
+                .on_press(State::tour_next)
+                .build(k),
+        ),
+        TourStep::Pi => None,
+        TourStep::Accounts => Some(
+            Button::new("Continue")
+                .variant(ButtonVariant::Contrast)
+                .on_press(State::tour_next)
+                .build(k),
+        ),
+        TourStep::AgentTools => Some(
+            Button::new("Start chatting")
+                .variant(ButtonVariant::Contrast)
+                .on_press(State::finish_setup)
+                .build(k),
+        ),
+    };
+
+    let footer = col()
+        .w_full()
+        .child(el().w_full().h(1.0).fill(k.c.border_muted))
+        .child(
+            row()
+                .w_full()
+                .h(FOOTER_HEIGHT)
+                .px(24.0)
+                .center_y()
+                .child(row().w(FOOTER_SIDE).center_y().child(back))
+                .child(
+                    row()
+                        .grow(1.0)
+                        .justify_center()
+                        .center_y()
+                        .child(step_dots(tour.step, pi_ready, k)),
+                )
+                .child(row().w(FOOTER_SIDE).justify_end().center_y().children(next)),
+        );
+
     col()
         .w_full()
         .h_full()
         .fill(k.c.bg_base)
-        .child(el().w_full().h(32.0).window_drag())
+        .child(top_bar)
+        .child(centered_stage(format!("tour-{:?}", tour.step), stage))
+        .child(footer)
+}
+
+fn standalone(status: &Status, can_skip: bool, k: &Kit) -> El {
+    let top_action = if can_skip && matches!(status, Status::NeedsPi(_) | Status::Failed { .. }) {
+        Button::new("Skip")
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .on_press(State::skip_setup)
+            .build(k)
+    } else {
+        Button::new("Settings")
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .on_press(State::open_settings)
+            .build(k)
+    };
+    let top_bar = row()
+        .w_full()
+        .h(TOP_BAR_HEIGHT)
+        .px(16.0)
+        .center_y()
+        .window_drag()
+        .child(el().grow(1.0))
+        .child(top_action);
+
+    col()
+        .w_full()
+        .h_full()
+        .fill(k.c.bg_base)
+        .child(top_bar)
+        .child(centered_stage(
+            "setup-standalone".to_owned(),
+            status_stage(status, false, k),
+        ))
+        .child(el().w_full().h(TOP_BAR_HEIGHT))
+}
+
+fn centered_stage(key: String, content: El) -> El {
+    col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .justify_center()
+        .items_center()
+        .px(32.0)
+        .py(16.0)
         .child(
             col()
-                .key("setup-scroll")
+                .key(key)
                 .w_full()
-                .grow(1.0)
+                .max_w(STAGE_WIDTH)
+                .shrink()
                 .min_h(0.0)
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
-                .child(
-                    col()
-                        .w_full()
-                        .items_center()
-                        .px(32.0)
-                        .pt(24.0)
-                        .pb(40.0)
-                        .child(col().w_full().max_w(MAX_WIDTH).gap(20.0).child(body)),
-                ),
+                .child(content),
         )
 }
 
-fn tour_content(s: &State, tour: &Tour, theme: &'static Theme, layer: &mut Vec<El>) -> El {
-    let k = &theme.base;
-    let pi_ready = s.pi_ready();
-    let steps = row()
-        .gap(8.0)
+fn step_dots(current: TourStep, pi_ready: bool, k: &Kit) -> El {
+    row()
+        .gap(2.0)
         .center_y()
         .children(TourStep::ALL.into_iter().map(|step| {
-            let active = tour.step == step;
-            let enabled = step == TourStep::Pi || pi_ready;
-            Button::new(step.label())
-                .variant(if active {
-                    ButtonVariant::Neutral
-                } else {
-                    ButtonVariant::Outline
-                })
-                .disabled(!enabled)
-                .on_press(move |s: &mut State| s.tour_step(step))
-                .build(k)
-        }));
-
-    let content = match tour.step {
-        TourStep::Pi => pi_step(s, k),
-        TourStep::Accounts => accounts_step(s, tour, theme, layer),
-        TourStep::AgentTools => agent_tools_step(s, tour, theme),
-    };
-
-    let mut right = row().gap(10.0).center_y();
-    match tour.step {
-        TourStep::Pi => {
-            if pi_ready {
-                right = right.child(
-                    Button::new("Continue")
-                        .variant(ButtonVariant::Neutral)
-                        .on_press(State::tour_next)
-                        .build(k),
-                );
+            let active = step == current;
+            let reachable = step == TourStep::Pi || pi_ready;
+            let (width, color) = if active {
+                (22.0, k.c.text_base)
+            } else if reachable {
+                (6.0, k.c.text_muted)
+            } else {
+                (6.0, k.c.border_muted)
+            };
+            let dot = el().w(width).h(6.0).radius(3.0).fill(color);
+            let mut hit = row()
+                .key(format!("step-dot-{step:?}"))
+                .role("button")
+                .label(step.label())
+                .px(4.0)
+                .py(8.0)
+                .center_y()
+                .child(dot);
+            if reachable && !active {
+                hit = hit
+                    .cursor(rune::Cursor::Pointer)
+                    .on_press(move |s: &mut State| s.tour_step(step));
             }
-        }
-        TourStep::Accounts => {
-            right = right
-                .child(
-                    Button::new("Back")
-                        .variant(ButtonVariant::Outline)
-                        .on_press(State::tour_back)
-                        .build(k),
-                )
-                .child(
-                    Button::new("Continue")
-                        .variant(ButtonVariant::Neutral)
-                        .on_press(State::tour_next)
-                        .build(k),
-                );
-        }
-        TourStep::AgentTools => {
-            right = right
-                .child(
-                    Button::new("Back")
-                        .variant(ButtonVariant::Outline)
-                        .on_press(State::tour_back)
-                        .build(k),
-                )
-                .child(
-                    Button::new("Start chatting")
-                        .variant(ButtonVariant::Neutral)
-                        .on_press(State::finish_setup)
-                        .build(k),
-                );
-        }
-    }
-
-    let footer = row()
-        .w_full()
-        .pt(8.0)
-        .center_y()
-        .gap(10.0)
-        .child(
-            row()
-                .gap(10.0)
-                .child(
-                    Button::new("Settings")
-                        .variant(ButtonVariant::Outline)
-                        .on_press(State::open_settings)
-                        .build(k),
-                )
-                .child(
-                    Button::new("Skip setup")
-                        .variant(ButtonVariant::Outline)
-                        .on_press(State::skip_setup)
-                        .build(k),
-                ),
-        )
-        .child(el().grow(1.0))
-        .child(right);
-
-    col()
-        .key(format!("tour-{:?}", tour.step))
-        .w_full()
-        .gap(20.0)
-        .child(steps)
-        .child(content)
-        .child(footer)
+            hit
+        }))
 }
 
-fn pi_step(s: &State, k: &Kit) -> El {
+fn hero(glyph: &'static Icon, tint: Option<Color>, title: &str, subtitle: &str, k: &Kit) -> El {
+    let title_font = TextStyle {
+        size: 22.0,
+        line_height: 28.0,
+        ..k.ty.body_medium
+    };
+    let subtitle_font = TextStyle {
+        size: 13.5,
+        line_height: 20.0,
+        ..k.ty.ui
+    };
+    let badge = row()
+        .w(44.0)
+        .h(44.0)
+        .radius(12.0)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted)
+        .justify_center()
+        .center_y()
+        .child(icon(glyph, 20.0).color(tint.unwrap_or(k.c.text_base)));
+
+    col()
+        .w_full()
+        .items_center()
+        .gap(10.0)
+        .pb(8.0)
+        .child(badge)
+        .child(
+            text(title.to_owned())
+                .font(title_font)
+                .color(k.c.text_base)
+                .align(Align::Center)
+                .wrap(),
+        )
+        .child(
+            text(subtitle.to_owned())
+                .w_full()
+                .max_w(440.0)
+                .font(subtitle_font)
+                .color(k.c.text_muted)
+                .align(Align::Center)
+                .wrap(),
+        )
+}
+
+fn card(k: &Kit, child: El) -> El {
+    col()
+        .w_full()
+        .radius(k.radius.lg)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted)
+        .child(child)
+}
+
+fn pi_stage(s: &State, k: &Kit) -> El {
     if s.pi_ready() && !matches!(s.setup.status, Some(Status::InstallingPi)) {
-        let detail = match &s.setup.pi {
-            PiState::Installed(info) => {
-                format!("pi {} is installed at {}.", info.version, info.location)
-            }
-            _ => "pi is installed and ready.".to_owned(),
+        let (title, detail) = match &s.setup.pi {
+            PiState::Installed(info) => (format!("pi {}", info.version), info.location.clone()),
+            _ => ("pi".to_owned(), "Ready on this machine.".to_owned()),
         };
+        let check = row()
+            .w(28.0)
+            .h(28.0)
+            .radius(14.0)
+            .fill(k.c.success.fg.alpha(0.14))
+            .justify_center()
+            .center_y()
+            .child(icon(&icons::CHECK, 14.0).color(k.c.success.fg));
+        let status_card = card(
+            k,
+            row()
+                .w_full()
+                .px(16.0)
+                .py(14.0)
+                .center_y()
+                .gap(12.0)
+                .child(check)
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(text(title).font(k.ty.ui_medium).color(k.c.text_base))
+                        .child(
+                            text(detail)
+                                .font(k.ty.text_small)
+                                .color(k.c.text_muted)
+                                .truncate(),
+                        ),
+                )
+                .child(
+                    text("Installed")
+                        .font(k.ty.text_small_medium)
+                        .color(k.c.success.fg),
+                ),
+        );
         return col()
             .w_full()
-            .gap(12.0)
-            .child(
-                text("pi is ready")
-                    .font(k.ty.body_medium)
-                    .color(k.c.text_base)
-                    .wrap(),
-            )
-            .child(text(detail).font(k.ty.ui).color(k.c.text_muted).wrap());
+            .gap(16.0)
+            .child(hero(
+                &icons::TERMINAL,
+                Some(k.c.success.fg),
+                "pi is ready",
+                "Ludolph uses pi to run coding agents and keep your sessions in sync.",
+                k,
+            ))
+            .child(status_card);
     }
 
     match &s.setup.status {
@@ -178,12 +317,12 @@ fn pi_step(s: &State, k: &Kit) -> El {
             | Status::InstallingPi
             | Status::NeedsPi(_)
             | Status::Failed { .. }),
-        ) => status_body(status, true, k),
-        _ => status_body(&Status::NeedsPi(None), true, k),
+        ) => status_stage(status, true, k),
+        _ => status_stage(&Status::NeedsPi(None), true, k),
     }
 }
 
-fn accounts_step(s: &State, tour: &Tour, theme: &'static Theme, layer: &mut Vec<El>) -> El {
+fn accounts_stage(s: &State, tour: &Tour, theme: &'static Theme, layer: &mut Vec<El>) -> El {
     let k = &theme.base;
     let body = if !s.engine_up {
         starting_engine(k)
@@ -192,23 +331,18 @@ fn accounts_step(s: &State, tour: &Tour, theme: &'static Theme, layer: &mut Vec<
     };
     col()
         .w_full()
-        .gap(14.0)
-        .child(
-            text("Sign in to a provider")
-                .font(k.ty.body_medium)
-                .color(k.c.text_base)
-                .wrap(),
-        )
-        .child(
-            text("Connect a model provider account or API key so pi can answer your chats. You can manage providers anytime in Settings > Accounts.")
-                .font(k.ty.ui)
-                .color(k.c.text_muted)
-                .wrap(),
-        )
+        .gap(16.0)
+        .child(hero(
+            &icons::ACCOUNT,
+            None,
+            "Sign in to a provider",
+            "Connect an account or API key so pi can answer your chats. You can change providers anytime in Settings.",
+            k,
+        ))
         .child(body)
 }
 
-fn agent_tools_step(s: &State, tour: &Tour, theme: &'static Theme) -> El {
+fn agent_tools_stage(s: &State, tour: &Tour, theme: &'static Theme) -> El {
     let k = &theme.base;
     let body = if !s.engine_up {
         starting_engine(k)
@@ -217,226 +351,366 @@ fn agent_tools_step(s: &State, tour: &Tour, theme: &'static Theme) -> El {
     };
     col()
         .w_full()
-        .gap(14.0)
-        .child(
-            text("Enable agent tools")
-                .font(k.ty.body_medium)
-                .color(k.c.text_base)
-                .wrap(),
-        )
-        .child(
-            text("Choose the extra tools Ludolph loads into your chats. You can change these anytime in Settings > Agent tools.")
-                .font(k.ty.ui)
-                .color(k.c.text_muted)
-                .wrap(),
-        )
+        .gap(16.0)
+        .child(hero(
+            &icons::EXTENSIONS,
+            None,
+            "Enable agent tools",
+            "Choose which extra tools Ludolph loads into your chats. You can change these anytime in Settings.",
+            k,
+        ))
         .child(body)
 }
 
 fn starting_engine(k: &Kit) -> El {
-    row()
-        .w_full()
-        .py(24.0)
-        .gap(12.0)
-        .center_y()
-        .child(busy(18.0, k))
-        .child(
-            text("Starting Ludolph's engine…")
-                .font(k.ty.ui)
-                .color(k.c.text_muted),
-        )
+    card(
+        k,
+        row()
+            .w_full()
+            .px(16.0)
+            .py(18.0)
+            .justify_center()
+            .center_y()
+            .gap(10.0)
+            .child(busy(16.0, k))
+            .child(
+                text("Starting Ludolph's engine…")
+                    .font(k.ty.ui)
+                    .color(k.c.text_muted),
+            ),
+    )
 }
 
-fn status_content(status: &Status, can_dismiss_pi: bool, k: &Kit) -> El {
-    let mut footer = row().gap(10.0).child(
-        Button::new("Settings")
-            .variant(ButtonVariant::Outline)
-            .on_press(State::open_settings)
-            .build(k),
-    );
-    if can_dismiss_pi && matches!(status, Status::NeedsPi(_) | Status::Failed { .. }) {
-        footer = footer.child(
-            Button::new("Skip for now")
-                .variant(ButtonVariant::Outline)
-                .on_press(State::skip_setup)
-                .build(k),
-        );
-    }
-    col()
-        .w_full()
-        .gap(18.0)
-        .child(status_body(status, false, k))
-        .child(footer)
-}
-
-fn status_body(status: &Status, in_tour: bool, k: &Kit) -> El {
-    let (title, description, danger) = match status {
-        Status::Checking => (
-            if cfg!(windows) {
-                "Checking WSL"
-            } else {
-                "Checking for pi"
-            },
-            if cfg!(windows) {
-                "Looking for Ludolph's engine and pi in your default Linux distribution.".to_owned()
-            } else {
-                "Looking for pi on your machine.".to_owned()
-            },
-            false,
-        ),
-        #[cfg(windows)]
-        Status::NeedsWsl(detail) => (
-            "Set up Linux for pi",
-            format!(
-                "Ludolph runs pi and its tools in WSL. Install WSL, restart Windows if asked, then open your Linux distribution to finish creating its user. Come back here and check again.\n\n{detail}"
-            ),
-            false,
-        ),
-        #[cfg(windows)]
-        Status::NeedsEngine(distribution) => (
-            "Set up Ludolph's engine",
-            format!(
-                "Install the bundled engine in {distribution}? Ludolph will also keep it in sync when you update the Windows app. This stops any running Ludolph chats in that distribution. Your projects, pi settings and chat history stay where they are."
-            ),
-            false,
-        ),
-        Status::NeedsPi(Some(distribution)) => (
-            "Install pi in WSL",
-            format!(
-                "Ludolph's engine is installed in {distribution}. Install pi there now (with Node.js 22 if needed), or install it yourself from pi.dev and check again. You can also install pi anytime from Settings > About."
-            ),
-            false,
-        ),
-        Status::NeedsPi(None) => (
-            "Install pi",
-            "Ludolph runs pi coding agents. Install pi now (with Node.js 22 if needed), or install it yourself from pi.dev and check again. You can also install pi anytime from Settings > About."
-                .to_owned(),
-            false,
-        ),
-        #[cfg(windows)]
-        Status::InstallingEngine => (
-            "Setting up the engine",
-            "Installing the engine bundled with this version of Ludolph. Waiting for any old engine to stop first."
-                .to_owned(),
-            false,
-        ),
-        Status::InstallingPi => (
-            "Installing pi",
-            "Downloading Node.js 22 if needed and running pi's official installer from pi.dev. This may take a minute."
-                .to_owned(),
-            false,
-        ),
-        Status::Failed { message, .. } => ("Setup couldn't finish", message.clone(), true),
-        Status::Ready => unreachable!("ready status isn't rendered as a setup blocker"),
-    };
-
-    let button = |label: &str, variant: ButtonVariant, action: fn(&mut State)| {
+fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
+    let quiet = |label: &str, action: fn(&mut State)| {
         Button::new(label)
-            .variant(variant)
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
             .on_press(action)
             .build(k)
     };
-    let mut actions = row().gap(10.0).center_y();
+
     match status {
+        Status::Checking => col()
+            .w_full()
+            .gap(16.0)
+            .child(hero(
+                &icons::TERMINAL,
+                None,
+                if cfg!(windows) {
+                    "Checking WSL"
+                } else {
+                    "Checking for pi"
+                },
+                if cfg!(windows) {
+                    "Looking for Ludolph's engine and pi in your default Linux distribution."
+                } else {
+                    "Looking for pi on your machine."
+                },
+                k,
+            ))
+            .child(card(
+                k,
+                row()
+                    .w_full()
+                    .px(16.0)
+                    .py(18.0)
+                    .justify_center()
+                    .center_y()
+                    .gap(10.0)
+                    .child(busy(16.0, k))
+                    .child(text("Checking…").font(k.ty.ui).color(k.c.text_muted)),
+            )),
         #[cfg(windows)]
-        Status::NeedsWsl(_) => {
-            actions = actions
-                .child(button(
-                    "Install WSL",
-                    ButtonVariant::Neutral,
-                    State::install_wsl,
+        Status::NeedsWsl(detail) => {
+            let subtitle = if detail.is_empty() {
+                "Ludolph runs pi and its tools in WSL. Install WSL, restart Windows if asked, and create your Linux user."
+                    .to_owned()
+            } else {
+                format!(
+                    "Ludolph runs pi and its tools in WSL. Install WSL, restart Windows if asked, and create your Linux user.
+
+{detail}"
+                )
+            };
+            col()
+                .w_full()
+                .gap(16.0)
+                .child(hero(
+                    &icons::TERMINAL,
+                    None,
+                    "Set up Linux for pi",
+                    &subtitle,
+                    k,
                 ))
-                .child(button(
-                    "Check again",
-                    ButtonVariant::Outline,
-                    State::check_setup,
-                ));
-        }
-        #[cfg(windows)]
-        Status::NeedsEngine(_) => {
-            actions = actions.child(button(
-                "Install engine",
-                ButtonVariant::Neutral,
-                State::setup_engine,
-            ));
-        }
-        Status::NeedsPi(_) => {
-            actions = actions
-                .child(button(
-                    "Install pi",
-                    ButtonVariant::Neutral,
-                    State::install_pi,
+                .child(card(
+                    k,
+                    row()
+                        .w_full()
+                        .px(16.0)
+                        .py(14.0)
+                        .center_y()
+                        .gap(12.0)
+                        .child(
+                            col()
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .gap(2.0)
+                                .child(
+                                    text("Windows Subsystem for Linux")
+                                        .font(k.ty.ui_medium)
+                                        .color(k.c.text_base),
+                                )
+                                .child(
+                                    text("Opens Windows' WSL installer as administrator.")
+                                        .font(k.ty.text_small)
+                                        .color(k.c.text_muted)
+                                        .wrap(),
+                                ),
+                        )
+                        .child(
+                            Button::new("Install WSL")
+                                .variant(ButtonVariant::Contrast)
+                                .on_press(State::install_wsl)
+                                .build(k),
+                        ),
                 ))
                 .child(
+                    row()
+                        .w_full()
+                        .justify_center()
+                        .child(quiet("Check again", State::check_setup)),
+                )
+        }
+        #[cfg(windows)]
+        Status::NeedsEngine(distribution) => col()
+            .w_full()
+            .gap(16.0)
+            .child(hero(
+                &icons::TERMINAL,
+                None,
+                "Set up Ludolph's engine",
+                &format!(
+                    "Install the bundled engine in {distribution}? Ludolph will also keep it in sync when you update the Windows app. This stops any running Ludolph chats in that distribution. Your projects, pi settings and chat history stay where they are."
+                ),
+                k,
+            ))
+            .child(card(
+                k,
+                row()
+                    .w_full()
+                    .px(16.0)
+                    .py(14.0)
+                    .center_y()
+                    .gap(12.0)
+                    .child(
+                        col()
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .gap(2.0)
+                            .child(
+                                text(format!("Ludolph engine ({distribution})"))
+                                    .font(k.ty.ui_medium)
+                                    .color(k.c.text_base),
+                            )
+                            .child(
+                                text("Installs to ~/.local/bin inside your default WSL distribution.")
+                                    .font(k.ty.text_small)
+                                    .color(k.c.text_muted)
+                                    .wrap(),
+                            ),
+                    )
+                    .child(
+                        Button::new("Install engine")
+                            .variant(ButtonVariant::Contrast)
+                            .on_press(State::setup_engine)
+                            .build(k),
+                    ),
+            )),
+        #[cfg(windows)]
+        Status::InstallingEngine => col()
+            .w_full()
+            .gap(16.0)
+            .child(hero(
+                &icons::TERMINAL,
+                None,
+                "Setting up the engine",
+                "Installing the engine bundled with this version of Ludolph.",
+                k,
+            ))
+            .child(card(
+                k,
+                row()
+                    .w_full()
+                    .px(16.0)
+                    .py(18.0)
+                    .justify_center()
+                    .center_y()
+                    .gap(10.0)
+                    .child(busy(16.0, k))
+                    .child(
+                        text("Waiting for any old engine to stop first…")
+                            .font(k.ty.ui)
+                            .color(k.c.text_muted),
+                    ),
+            )),
+        Status::NeedsPi(distribution) => {
+            let (title, subtitle) = match distribution {
+                Some(distro) => (
+                    "Install pi in WSL",
+                    format!(
+                        "Ludolph's engine is ready in {distro}. Install pi there so Ludolph can run coding agents."
+                    ),
+                ),
+                None => (
+                    "Install pi",
+                    "Ludolph runs pi coding agents. Install pi now, or install it yourself from pi.dev."
+                        .to_owned(),
+                ),
+            };
+            let links = row()
+                .w_full()
+                .justify_center()
+                .center_y()
+                .gap(4.0)
+                .child(quiet("Check again", State::check_setup))
+                .child(
                     Button::new("pi install instructions")
-                        .variant(ButtonVariant::Outline)
+                        .variant(ButtonVariant::GhostMuted)
+                        .control_size(ControlSize::Small)
                         .on_press_tx(|s: &mut State, tx| s.open_link("https://pi.dev", tx))
                         .build(k),
                 );
             #[cfg(windows)]
-            {
-                actions = actions.child(button(
-                    "Open WSL terminal",
-                    ButtonVariant::Outline,
-                    State::open_wsl_terminal,
-                ));
-            }
-            actions = actions.child(button(
-                "Check again",
-                ButtonVariant::Outline,
-                State::check_setup,
-            ));
+            let links = links.child(quiet("Open WSL terminal", State::open_wsl_terminal));
+            col()
+                .w_full()
+                .gap(16.0)
+                .child(hero(&icons::TERMINAL, None, title, &subtitle, k))
+                .child(card(
+                    k,
+                    row()
+                        .w_full()
+                        .px(16.0)
+                        .py(14.0)
+                        .center_y()
+                        .gap(12.0)
+                        .child(
+                            col()
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .gap(2.0)
+                                .child(
+                                    text("pi coding agent")
+                                        .font(k.ty.ui_medium)
+                                        .color(k.c.text_base),
+                                )
+                                .child(
+                                    text(
+                                        "Downloads Node.js 22 if needed and runs pi's official installer.",
+                                    )
+                                    .font(k.ty.text_small)
+                                    .color(k.c.text_muted)
+                                    .wrap(),
+                                ),
+                        )
+                        .child(
+                            Button::new("Install pi")
+                                .variant(ButtonVariant::Contrast)
+                                .on_press(State::install_pi)
+                                .build(k),
+                        ),
+                ))
+                .child(links)
         }
-        Status::Failed { log, .. } => {
+        Status::InstallingPi => col()
+            .w_full()
+            .gap(16.0)
+            .child(hero(
+                &icons::TERMINAL,
+                None,
+                "Installing pi",
+                "Downloading Node.js 22 if needed and running pi's official installer from pi.dev.",
+                k,
+            ))
+            .child(card(
+                k,
+                row()
+                    .w_full()
+                    .px(16.0)
+                    .py(18.0)
+                    .justify_center()
+                    .center_y()
+                    .gap(10.0)
+                    .child(busy(16.0, k))
+                    .child(
+                        text("This may take a minute…")
+                            .font(k.ty.ui)
+                            .color(k.c.text_muted),
+                    ),
+            )),
+        Status::Failed { message, log } => {
+            let primary = if in_tour || log.is_some() {
+                Button::new("Install pi")
+                    .variant(ButtonVariant::Contrast)
+                    .on_press(State::install_pi)
+                    .build(k)
+            } else {
+                Button::new("Try again")
+                    .variant(ButtonVariant::Contrast)
+                    .on_press(State::check_setup)
+                    .build(k)
+            };
+            let mut links = row().w_full().justify_center().center_y().gap(4.0);
             if in_tour || log.is_some() {
-                actions = actions.child(button(
-                    "Install pi",
-                    ButtonVariant::Neutral,
-                    State::install_pi,
-                ));
+                links = links.child(quiet("Try again", State::check_setup));
             }
-            actions = actions.child(button(
-                "Try again",
-                if in_tour || log.is_some() {
-                    ButtonVariant::Outline
-                } else {
-                    ButtonVariant::Neutral
-                },
-                State::check_setup,
-            ));
             if let Some(log) = log.clone() {
-                actions = actions.child(
+                links = links.child(
                     Button::new("Copy log")
-                        .variant(ButtonVariant::Outline)
+                        .variant(ButtonVariant::GhostMuted)
+                        .control_size(ControlSize::Small)
                         .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(log.clone()))
                         .build(k),
                 );
             }
+            links = links.child(
+                Button::new("pi install instructions")
+                    .variant(ButtonVariant::GhostMuted)
+                    .control_size(ControlSize::Small)
+                    .on_press_tx(|s: &mut State, tx| s.open_link("https://pi.dev", tx))
+                    .build(k),
+            );
+            col()
+                .w_full()
+                .gap(16.0)
+                .child(hero(
+                    &icons::ALERT,
+                    Some(k.c.danger.fg),
+                    "Setup couldn't finish",
+                    "You can retry below or install pi manually from pi.dev.",
+                    k,
+                ))
+                .child(card(
+                    k,
+                    row()
+                        .w_full()
+                        .px(16.0)
+                        .py(14.0)
+                        .center_y()
+                        .gap(12.0)
+                        .child(
+                            text(message.clone())
+                                .font(k.ty.ui)
+                                .color(k.c.danger.fg)
+                                .wrap()
+                                .grow(1.0)
+                                .min_w(0.0),
+                        )
+                        .child(primary),
+                ))
+                .child(links)
         }
-        #[cfg(windows)]
-        Status::InstallingEngine => actions = actions.child(busy(18.0, k)),
-        Status::Checking | Status::InstallingPi => actions = actions.child(busy(18.0, k)),
-        Status::Ready => {}
+        Status::Ready => unreachable!("ready status isn't rendered as a setup blocker"),
     }
-
-    col()
-        .w_full()
-        .gap(16.0)
-        .child(
-            text(title)
-                .font(k.ty.body_medium)
-                .color(k.c.text_base)
-                .wrap(),
-        )
-        .child(
-            text(description)
-                .font(k.ty.ui)
-                .color(if danger {
-                    k.c.danger.fg
-                } else {
-                    k.c.text_muted
-                })
-                .wrap(),
-        )
-        .child(actions)
 }

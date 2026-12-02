@@ -121,7 +121,7 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
         "Install pi",
         "pi install instructions",
         "Check again",
-        "Skip setup",
+        "Skip",
     ] {
         assert!(
             elements.iter().any(|e| e.label.as_deref() == Some(label)),
