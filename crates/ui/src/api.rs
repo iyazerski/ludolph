@@ -158,13 +158,14 @@ impl Api {
 
     pub fn run<R: Send + 'static, F: Future<Output = R> + Send + 'static>(
         &self,
-        work: impl FnOnce(Client) -> F,
+        work: impl FnOnce(Client) -> F + Send + 'static,
         done: impl FnOnce(&mut State, R, &mut Tx) + Send + 'static,
     ) {
-        let app = self.app.clone();
-        let work = work(self.client.clone());
+        let (app, client) = (self.app.clone(), self.client.clone());
+        // `work` runs inside the runtime: the UI thread isn't in it, and futures like
+        // `tokio::time::sleep` panic if built outside it.
         self.rt.spawn(async move {
-            let result = work.await;
+            let result = work(client).await;
             app.update(move |s, tx| done(s, result, tx));
         });
     }
