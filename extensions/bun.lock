@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "ludolph-extensions",
+      "name": "piron-extensions",
       "dependencies": {
         "shell-quote": "^1.12.0",
       },

@@ -1,6 +1,6 @@
 [package]
-name = "ludolph-relay-proto"
-description = "Messages between the Ludolph engine and the relay"
+name = "piron-relay-proto"
+description = "Messages between the Piron engine and the relay"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

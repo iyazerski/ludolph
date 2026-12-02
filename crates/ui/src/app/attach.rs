@@ -226,7 +226,7 @@ impl State {
                     .map_err(|e| format!("unexpected chat_image answer: {e}"))?;
                 let bytes = BASE64.decode(&image.data).map_err(|e| e.to_string())?;
                 let ext = image.mime_type.rsplit('/').next().unwrap_or("png");
-                let path = std::env::temp_dir().join(format!("ludolph-{message}-{index}.{ext}"));
+                let path = std::env::temp_dir().join(format!("piron-{message}-{index}.{ext}"));
                 tokio::fs::write(&path, bytes)
                     .await
                     .map_err(|e| format!("writing {}: {e}", path.display()))?;

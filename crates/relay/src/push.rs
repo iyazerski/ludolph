@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
-use ludolph_relay_proto::Sealed;
+use piron_relay_proto::Sealed;
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 use serde::{Deserialize, Serialize};
@@ -13,12 +13,12 @@ use tokio::sync::Mutex;
 use web_push_native::Auth;
 use web_push_native::p256::PublicKey;
 
-use ludolph_json_file as json_file;
+use piron_json_file as json_file;
 
 use crate::store::blocking;
 
 const TTL_SECS: u64 = 24 * 3600;
-const CONTACT: &str = "https://github.com/iyazerski/ludolph";
+const CONTACT: &str = "https://github.com/iyazerski/piron";
 const VAPID_LIFETIME_SECS: u64 = 12 * 3600;
 const PUSH_TIMEOUT: Duration = Duration::from_secs(15);
 const AUTH_SECRET_LEN: usize = 16;

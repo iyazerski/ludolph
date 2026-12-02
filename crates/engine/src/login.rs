@@ -3,18 +3,18 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
-const LABEL: &str = "dev.iyazerski.ludolph";
+const LABEL: &str = "dev.iyazerski.piron";
 
 pub fn path(home: &Path) -> PathBuf {
     home.join(format!("Library/LaunchAgents/{LABEL}.plist"))
 }
 
-/// Leave the installed login item alone when running outside Ludolph.app.
+/// Leave the installed login item alone when running outside Piron.app.
 pub fn apply(home: &Path, app: Option<&Path>, on: bool) -> Result<()> {
     let path = path(home);
     let Some(app) = app else {
         if on {
-            bail!("only Ludolph.app can open at login, and this engine doesn't run from it");
+            bail!("only Piron.app can open at login, and this engine doesn't run from it");
         }
         return Ok(());
     };
@@ -28,7 +28,7 @@ pub fn apply(home: &Path, app: Option<&Path>, on: bool) -> Result<()> {
     }
     let item = LoginItem {
         label: LABEL,
-        // Through LaunchServices, so opening Ludolph.app later reaches this copy.
+        // Through LaunchServices, so opening Piron.app later reaches this copy.
         program_arguments: vec![
             "/usr/bin/open".into(),
             "-g".into(),

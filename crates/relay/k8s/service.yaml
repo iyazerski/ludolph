@@ -1,14 +1,14 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: ludolph-relay
+  name: piron-relay
   labels:
-    app.kubernetes.io/part-of: ludolph
-    app: ludolph-relay
+    app.kubernetes.io/part-of: piron
+    app: piron-relay
 spec:
   type: ClusterIP
   selector:
-    app: ludolph-relay
+    app: piron-relay
   ports:
     - name: http
       port: 8080

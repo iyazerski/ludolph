@@ -11,7 +11,7 @@ pub struct Manifest {
 pub fn verify(key: &[u8], body: &[u8], signature: &[u8], version: &str) -> Result<Manifest> {
     signature::UnparsedPublicKey::new(&signature::RSA_PKCS1_2048_8192_SHA256, key)
         .verify(body, signature)
-        .map_err(|_| anyhow::anyhow!("the update isn't signed by Ludolph's release key"))?;
+        .map_err(|_| anyhow::anyhow!("the update isn't signed by Piron's release key"))?;
     let manifest: Manifest = serde_json::from_slice(body).context("reading the signed update")?;
     ensure!(
         manifest.version == version,

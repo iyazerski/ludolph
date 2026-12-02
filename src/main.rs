@@ -16,11 +16,11 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 
 #[cfg(target_os = "macos")]
-const USAGE: &str = "usage: ludolph [--hidden]\n       ludolph engine\n       ludolph uninstall";
+const USAGE: &str = "usage: piron [--hidden]\n       piron engine\n       piron uninstall";
 #[cfg(target_os = "linux")]
-const USAGE: &str = "usage: ludolph [--hidden]\n       ludolph engine\n       ludolph connect";
+const USAGE: &str = "usage: piron [--hidden]\n       piron engine\n       piron connect";
 #[cfg(windows)]
-const USAGE: &str = "usage: ludolph [--hidden]";
+const USAGE: &str = "usage: piron [--hidden]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -32,13 +32,13 @@ fn main() -> ExitCode {
         ["--version"] => {
             println!(
                 "{}",
-                option_env!("LUDOLPH_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
+                option_env!("PIRON_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
             );
             Ok(())
         }
         #[cfg(unix)]
         // The state folder comes first, so the login shell can't move it away from
-        // where `ludolph connect` looks.
+        // where `piron connect` looks.
         ["engine"] => state_dir().and_then(|dir| {
             // SAFETY: the engine's runtime, and so its threads, start after.
             unsafe { shell::adopt_login_env() };
@@ -56,7 +56,7 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("ludolph: {e:#}");
+            eprintln!("piron: {e:#}");
             ExitCode::FAILURE
         }
     }
@@ -66,18 +66,18 @@ fn main() -> ExitCode {
 fn app(hidden: bool) -> Result<()> {
     let state_dir = state_dir()?;
     // Outside the bundle, or with a development folder, you run the engine yourself.
-    // Elsewhere the app reaches the engine through `ludolph connect`, which starts it.
+    // Elsewhere the app reaches the engine through `piron connect`, which starts it.
     #[cfg(target_os = "macos")]
     let start_engine: Option<std::sync::Arc<dyn Fn() + Send + Sync>> = {
-        let exe = std::env::current_exe().context("finding the ludolph binary")?;
-        if engine::bundle_of(&exe).is_some() && std::env::var_os("LUDOLPH_DIR").is_none() {
+        let exe = std::env::current_exe().context("finding the piron binary")?;
+        if engine::bundle_of(&exe).is_some() && std::env::var_os("PIRON_DIR").is_none() {
             let (home, state_dir) = (home()?, state_dir.clone());
             let start = std::sync::Arc::new(move || {
                 let (home, state_dir) = (home.clone(), state_dir.clone());
                 // launchd may take seconds to let an old engine go; the windows don't wait.
                 std::thread::spawn(move || {
                     if let Err(e) = agent::start(&home, &state_dir) {
-                        eprintln!("ludolph: {e:#}");
+                        eprintln!("piron: {e:#}");
                     }
                 });
             });
@@ -89,7 +89,7 @@ fn app(hidden: bool) -> Result<()> {
     };
     #[cfg(not(target_os = "macos"))]
     let start_engine = None;
-    ludolph_ui::run(ludolph_ui::Opts {
+    piron_ui::run(piron_ui::Opts {
         state_dir,
         hidden,
         start_engine,
@@ -99,7 +99,7 @@ fn app(hidden: bool) -> Result<()> {
 #[cfg(target_os = "macos")]
 fn uninstall() -> Result<()> {
     let stopped = agent::stop()?;
-    let item = ludolph_engine::login::path(&home()?);
+    let item = piron_engine::login::path(&home()?);
     let removed = match std::fs::remove_file(&item) {
         Ok(()) => true,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
@@ -113,9 +113,9 @@ fn uninstall() -> Result<()> {
             "The engine wasn't running."
         },
         if removed {
-            "Ludolph won't open at login."
+            "Piron won't open at login."
         } else {
-            "Ludolph wasn't set to open at login."
+            "Piron wasn't set to open at login."
         }
     );
     Ok(())
@@ -129,20 +129,20 @@ fn home() -> Result<PathBuf> {
 }
 
 fn state_dir() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("LUDOLPH_DIR") {
+    if let Some(dir) = std::env::var_os("PIRON_DIR") {
         return Ok(PathBuf::from(dir));
     }
     #[cfg(target_os = "macos")]
-    let dir = home()?.join("Library/Application Support/Ludolph");
+    let dir = home()?.join("Library/Application Support/Piron");
     #[cfg(target_os = "linux")]
     let dir = match std::env::var_os("XDG_STATE_HOME").map(PathBuf::from) {
         Some(state) if state.is_absolute() => state,
         _ => home()?.join(".local/state"),
     }
-    .join("ludolph");
+    .join("piron");
     // The app's own state: the engine and its state are in WSL.
     #[cfg(windows)]
     let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA").context("LOCALAPPDATA isn't set")?)
-        .join("Ludolph");
+        .join("Piron");
     Ok(dir)
 }

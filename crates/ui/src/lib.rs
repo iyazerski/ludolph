@@ -62,7 +62,7 @@ fn saved_frame(prefs: &Prefs, displays: &[rune::Display]) -> Option<Frame> {
     shown.then_some(frame)
 }
 
-pub const VERSION: &str = match option_env!("LUDOLPH_VERSION") {
+pub const VERSION: &str = match option_env!("PIRON_VERSION") {
     Some(version) => version,
     None => env!("CARGO_PKG_VERSION"),
 };
@@ -95,7 +95,7 @@ pub fn run(opts: Opts) -> Result<()> {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         // Separate state folders must keep separate instances, including development builds.
-        if !rune::single_instance(&format!("dev.iyazerski.ludolph.{suffix}")) {
+        if !rune::single_instance(&format!("dev.iyazerski.piron.{suffix}")) {
             return Ok(());
         }
     }
@@ -105,17 +105,16 @@ pub fn run(opts: Opts) -> Result<()> {
         let path = opts.state_dir.join("app.lock");
         let lock = File::create(&path).with_context(|| format!("opening {}", path.display()))?;
         if lock.try_lock().is_err() {
-            bail!("Ludolph is already running");
+            bail!("Piron is already running");
         }
         lock
     };
     #[cfg(windows)]
     rune::set_app_icon_resource(1);
     #[cfg(target_os = "windows")]
-    if let Err(error) = rune_notify::register(&rune_notify::Identity::new(
-        "dev.iyazerski.ludolph",
-        "Ludolph",
-    )) {
+    if let Err(error) =
+        rune_notify::register(&rune_notify::Identity::new("dev.iyazerski.piron", "Piron"))
+    {
         eprintln!("registering notifications: {error}");
     }
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -132,7 +131,7 @@ pub fn run(opts: Opts) -> Result<()> {
         .then(|| VERSION.to_owned());
     let onboarding_changed = prefs.note_onboarding_default(existed);
     if (prefs.last_version != previous_version || onboarding_changed)
-        && let Err(e) = ludolph_json_file::save(&prefs_path, &prefs)
+        && let Err(e) = piron_json_file::save(&prefs_path, &prefs)
     {
         eprintln!("{e:#}");
     }
@@ -151,7 +150,7 @@ pub fn run(opts: Opts) -> Result<()> {
         on_key: Some(on_key),
         setup: Some(|s, waker| s.images = Some(rune::ImageCache::new(waker))),
         ..AppSpec::new(
-            "Ludolph",
+            "Piron",
             size,
             || unreachable!("init() below builds the state"),
             view,
@@ -168,7 +167,7 @@ pub fn run(opts: Opts) -> Result<()> {
         .color_scheme(ColorScheme::Dark)
         .unfocused_fps(30.0);
     let (quick_handle, main_handle) = (quick.handle(), main.handle());
-    // Ludolph has only a dark look; setting it app-wide also themes native surfaces, menus,
+    // Piron has only a dark look; setting it app-wide also themes native surfaces, menus,
     // dialogs, and Windows/Linux chrome under a light system.
     main_handle.set_color_scheme(ColorScheme::Dark);
     let _job_notices = shared.job_notices(&main_handle);
@@ -297,7 +296,7 @@ pub fn run(opts: Opts) -> Result<()> {
         ]
     });
     let prefs_path = opts.state_dir.join("ui.json");
-    if let Err(e) = ludolph_json_file::save(&prefs_path, &*last_prefs.borrow()) {
+    if let Err(e) = piron_json_file::save(&prefs_path, &*last_prefs.borrow()) {
         eprintln!("{e:#}");
     }
     drop(rt);

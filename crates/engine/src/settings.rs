@@ -80,10 +80,10 @@ impl Settings {
 
     pub fn load(state_dir: &Path) -> Result<Self> {
         let path = Self::path(state_dir);
-        let Some(mut stored) = ludolph_json_file::load::<Map<String, Value>>(&path)? else {
+        let Some(mut stored) = piron_json_file::load::<Map<String, Value>>(&path)? else {
             return Ok(Self::default());
         };
-        // Ludolph 0.2.22 and earlier kept one Claude and one GPT reviewer.
+        // Piron 0.2.22 and earlier kept one Claude and one GPT reviewer.
         let legacy: Vec<Value> = ["secondOpinionClaude", "secondOpinionGpt"]
             .into_iter()
             .filter_map(|key| stored.remove(key))
@@ -96,7 +96,7 @@ impl Settings {
     }
 
     pub fn save(&self, state_dir: &Path) -> Result<()> {
-        ludolph_json_file::save(&Self::path(state_dir), self)
+        piron_json_file::save(&Self::path(state_dir), self)
     }
 }
 

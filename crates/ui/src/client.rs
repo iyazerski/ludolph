@@ -12,16 +12,15 @@ const RETRY_MIN: Duration = Duration::from_millis(250);
 const RETRY_MAX: Duration = Duration::from_secs(4);
 
 #[cfg(not(windows))]
-pub const DOWN: &str = "Ludolph's engine isn't running";
+pub const DOWN: &str = "Piron's engine isn't running";
 #[cfg(windows)]
-pub const DOWN: &str =
-    "Ludolph's engine in WSL isn't running. Open the main window to check setup.";
+pub const DOWN: &str = "Piron's engine in WSL isn't running. Open the main window to check setup.";
 
 /// How the app reaches the engine: its socket, which launchd keeps served.
 #[cfg(target_os = "macos")]
 pub struct Link(PathBuf);
 
-/// How the app reaches the engine: `ludolph connect`, which starts the engine if it isn't
+/// How the app reaches the engine: `piron connect`, which starts the engine if it isn't
 /// running.
 #[cfg(not(target_os = "macos"))]
 pub struct Link {
@@ -54,7 +53,7 @@ impl Link {
                 "--exec",
                 "sh",
                 "-c",
-                r#"test "$("$HOME/.local/bin/ludolph" --version 2>/dev/null)" = "$1" && exec "$HOME/.local/bin/ludolph" connect"#,
+                r#"test "$("$HOME/.local/bin/piron" --version 2>/dev/null)" = "$1" && exec "$HOME/.local/bin/piron" connect"#,
                 "sh",
                 crate::VERSION,
             ],
@@ -68,7 +67,7 @@ impl Link {
         return Self(PathBuf::from("/nonexistent/engine.sock"));
         #[cfg(not(target_os = "macos"))]
         Self {
-            program: PathBuf::from("/nonexistent/ludolph"),
+            program: PathBuf::from("/nonexistent/piron"),
             args: &[],
         }
     }

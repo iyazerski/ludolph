@@ -33,7 +33,7 @@ pub enum Kind {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Answer {
-    ludolph_setup: Reply,
+    piron_setup: Reply,
 }
 
 #[derive(Deserialize)]
@@ -57,7 +57,7 @@ pub(crate) fn start(program: &Path, extensions: &Path) -> Result<(Pi, mpsc::Rece
 }
 
 pub(crate) fn command(request: &Value) -> Value {
-    json!({"type": "prompt", "message": format!("/ludolph-setup {request}")})
+    json!({"type": "prompt", "message": format!("/piron-setup {request}")})
 }
 
 /// pi-setup.js's answer, if `event` is it. Other extensions may notify too.
@@ -74,7 +74,7 @@ pub(crate) fn answer(event: &Event) -> Option<Result<Value>> {
         return None;
     }
     let answer = serde_json::from_str::<Answer>(message).ok()?;
-    let reply = answer.ludolph_setup;
+    let reply = answer.piron_setup;
     Some(match reply.error {
         Some(error) => Err(anyhow!("{error}")),
         None => Ok(reply.ok),

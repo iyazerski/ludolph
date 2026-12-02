@@ -55,7 +55,7 @@ pub struct Config {
     pub idle: Duration,
     pub grace: Duration,
     pub home: PathBuf,
-    /// `None` outside Ludolph.app; development engines must not change its login item.
+    /// `None` outside Piron.app; development engines must not change its login item.
     pub app: Option<PathBuf>,
     pub extensions: PathBuf,
     pub secrets: SecretStore,
@@ -731,7 +731,7 @@ impl Engine {
         };
         // pi ignores `steer` when no run is going, so the answer says which
         // happened, even if a run started or ended meanwhile.
-        let expanded = if ludolph_prompt::skill_words(text)
+        let expanded = if piron_prompt::skill_words(text)
             .iter()
             .any(|(_, skill)| *skill)
         {
@@ -1656,7 +1656,7 @@ impl Engine {
     fn refuse_elsewhere(&self, id: &str) -> Result<()> {
         let state = self.state();
         if state.chats.get(id).is_some_and(|chat| chat.elsewhere) {
-            bail!("this chat is open in another pi; take it over to change it from Ludolph");
+            bail!("this chat is open in another pi; take it over to change it from Piron");
         }
         Ok(())
     }
@@ -1726,7 +1726,7 @@ impl Engine {
         let (extensions, mut env) =
             agent_tools::pi_options(&self.0.config.extensions, &self.settings());
         env.push((
-            "LUDOLPH_ENGINE_SOCKET".to_owned(),
+            "PIRON_ENGINE_SOCKET".to_owned(),
             self.0
                 .config
                 .state_dir

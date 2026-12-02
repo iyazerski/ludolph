@@ -1,4 +1,4 @@
-//! launchd, and on Linux whatever ran `ludolph connect`, gives a bare environment; import the
+//! launchd, and on Linux whatever ran `piron connect`, gives a bare environment; import the
 //! login shell's tool paths, API keys and proxy settings.
 
 use std::ffi::CStr;
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
-const MARK: &str = "_LUDOLPH_ENV_";
+const MARK: &str = "_PIRON_ENV_";
 const SKIP: [&str; 4] = ["PWD", "OLDPWD", "SHLVL", "_"];
 
 /// Add the login shell's environment to the engine's from now on, or keep

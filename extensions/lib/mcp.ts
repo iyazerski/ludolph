@@ -69,7 +69,7 @@ export function setMcpEnabled(agentDir: string, name: string, enabled: boolean):
 
 /**
  * Runs pi's built-in MCP OAuth sign-in for one global server, forwarding the authorization URL and
- * pasted redirect URL prompt through Ludolph's sign-in protocol so the app opens the browser.
+ * pasted redirect URL prompt through Piron's sign-in protocol so the app opens the browser.
  *
  * When `reauth` is true, stored credentials are cleared and the server is probed unauthenticated
  * first so pi captures a fresh `WWW-Authenticate` challenge and runs the browser flow instead of
@@ -132,7 +132,7 @@ export async function signInMcp(
 	createMcpExtension({
 		loadConfig: () => loaded,
 		openUrl: url => {
-			ctx.ui.notify(JSON.stringify({ ludolphSignIn: { event: { type: "auth_url", url } } }), "info");
+			ctx.ui.notify(JSON.stringify({ pironSignIn: { event: { type: "auth_url", url } } }), "info");
 		},
 	})(fakePi);
 
@@ -149,13 +149,13 @@ export async function signInMcp(
 			},
 			async input(_title: string, placeholder?: string, options?: { signal?: AbortSignal }) {
 				const ask = JSON.stringify({
-					ludolphSignIn: {
+					pironSignIn: {
 						prompt: { type: "manual_code", message: "Paste the redirect URL from your browser" },
 					},
 				});
 				const value = await ctx.ui.input(ask, placeholder, options);
 				if (value === undefined && options?.signal?.aborted) {
-					ctx.ui.notify(JSON.stringify({ ludolphSignIn: { ended: true } }), "info");
+					ctx.ui.notify(JSON.stringify({ pironSignIn: { ended: true } }), "info");
 				}
 				return value;
 			},

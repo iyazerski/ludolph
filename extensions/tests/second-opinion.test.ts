@@ -9,7 +9,7 @@ const provider: ProviderInput = { api: "openai-completions", baseUrl: "http://12
 	models: ["gui", "claude-review", "claude-other", "gpt-review", "us.anthropic.claude-review"].map(model) };
 
 test("registers as codemode-only and picks configured or overridden reviewers", async () => {
-	const previous = process.env.LUDOLPH_REVIEWERS;
+	const previous = process.env.PIRON_REVIEWERS;
 	try {
 		await withTestSession([secondOpinion], async (session) => {
 			const runner = session.extensionRunner;
@@ -26,8 +26,8 @@ test("registers as codemode-only and picks configured or overridden reviewers", 
 				reviewers: string[] | undefined,
 				{ chat = ctx, model: overrideModel, thinking }: { chat?: typeof ctx; model?: string; thinking?: "low" | "medium" | "high" } = {},
 			): Promise<string> => {
-				if (reviewers === undefined) delete process.env.LUDOLPH_REVIEWERS;
-				else process.env.LUDOLPH_REVIEWERS = JSON.stringify(reviewers.map((model) => ({ model, thinking: "high" })));
+				if (reviewers === undefined) delete process.env.PIRON_REVIEWERS;
+				else process.env.PIRON_REVIEWERS = JSON.stringify(reviewers.map((model) => ({ model, thinking: "high" })));
 				let update = "";
 				const run = review.execute("call", { request: "Review the plan", model: overrideModel, thinking }, stopped, (u) => {
 					update = u.content.map((part) => part.type === "text" ? part.text : "").join("");
@@ -49,15 +49,15 @@ test("registers as codemode-only and picks configured or overridden reviewers", 
 
 			await expect(review.execute("call", { request: "Review the plan", model: "missing/model" }, undefined, undefined, claude))
 				.rejects.toThrow("Reviewer model missing/model is unavailable");
-			process.env.LUDOLPH_REVIEWERS = JSON.stringify([{ model: "test/claude-review", thinking: "high" }]);
+			process.env.PIRON_REVIEWERS = JSON.stringify([{ model: "test/claude-review", thinking: "high" }]);
 			await expect(review.execute("call", { request: "Review the plan" }, undefined, undefined, claude))
 				.rejects.toThrow("None of the reviewers (test/claude-review) is available and different from claude-review");
-			delete process.env.LUDOLPH_REVIEWERS;
+			delete process.env.PIRON_REVIEWERS;
 			await expect(review.execute("call", { request: "Review the plan" }, undefined, undefined, ctx))
-				.rejects.toThrow("Choose a reviewer in Ludolph Settings");
+				.rejects.toThrow("Choose a reviewer in Piron Settings");
 		}, { test: provider });
 	} finally {
-		if (previous === undefined) delete process.env.LUDOLPH_REVIEWERS;
-		else process.env.LUDOLPH_REVIEWERS = previous;
+		if (previous === undefined) delete process.env.PIRON_REVIEWERS;
+		else process.env.PIRON_REVIEWERS = previous;
 	}
 });

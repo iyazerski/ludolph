@@ -145,7 +145,7 @@ fn toast(s: &State, k: &Kit) -> Option<El> {
     let updated = s.updated_notice.as_ref().map(|version| {
         notice_toast(
             "updated",
-            format!("Ludolph updated to {version}"),
+            format!("Piron updated to {version}"),
             "Release notes",
             State::open_updated_release_notes,
             State::dismiss_updated,
@@ -155,7 +155,7 @@ fn toast(s: &State, k: &Kit) -> Option<El> {
     let release = s.release_notice.as_ref().map(|version| {
         notice_toast(
             "release",
-            format!("Ludolph {version} is out"),
+            format!("Piron {version} is out"),
             "Update",
             State::install_release,
             State::dismiss_release,

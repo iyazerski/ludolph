@@ -1,9 +1,9 @@
 use std::io::Write;
 use std::path::Path;
 
-use ludolph_engine::live::Live;
-use ludolph_engine::pi::Event;
-use ludolph_engine::transcript::{
+use piron_engine::live::Live;
+use piron_engine::pi::Event;
+use piron_engine::transcript::{
     Image, Message, MessageStatus, Page, Part, Role, Tail, ToolState, Transcripts, Window,
 };
 use serde_json::{Value, json};
@@ -525,8 +525,8 @@ fn a_job_result_appears_once_before_and_after_it_is_written() {
     let path = dir.path().join("s1.jsonl");
     std::fs::write(&path, format!("{HEADER}\n")).unwrap();
     let content =
-        "Ludolph background job: Check release\nStatus: Failed (exit code 1)\nJob ID: job-1";
-    let result = json!({"role": "custom", "customType": "ludolph-job-result", "display": true,
+        "Piron background job: Check release\nStatus: Failed (exit code 1)\nJob ID: job-1";
+    let result = json!({"role": "custom", "customType": "piron-job-result", "display": true,
         "content": content, "timestamp": 1777629600000_i64});
     let first = json!({"role": "assistant", "stopReason": "toolUse", "timestamp": 1777629600002_i64,
         "content": [bash("c1", "make test")]});
@@ -550,7 +550,7 @@ fn a_job_result_appears_once_before_and_after_it_is_written() {
         &path,
         &[
             json!({"type": "custom_message", "id": "job", "parentId": null,
-            "timestamp": "2026-05-01T10:00:00.001Z", "customType": "ludolph-job-result",
+            "timestamp": "2026-05-01T10:00:00.001Z", "customType": "piron-job-result",
             "display": true, "content": content}),
             message("a1", Some("job"), first),
             message("r1", Some("a1"), output),

@@ -22,7 +22,7 @@ use axum_extra::extract::cookie::CookieJar;
 use axum_extra::headers::Authorization;
 use axum_extra::headers::authorization::Bearer;
 use clap::Parser;
-use ludolph_relay_proto::{CONNECT_PATH, PAIR_PATH, Sealed};
+use piron_relay_proto::{CONNECT_PATH, PAIR_PATH, Sealed};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use url::Url;
@@ -113,7 +113,7 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
 #[derive(Parser)]
 #[command(version, about)]
 struct Opts {
-    /// The address people open, like <https://ludolph.example.com> (passkeys
+    /// The address people open, like <https://piron.example.com> (passkeys
     /// are bound to its host)
     #[arg(long, env = "PUBLIC_URL")]
     public_url: Url,
@@ -148,7 +148,7 @@ async fn main() -> Result<()> {
         store,
     };
     if !app.store.has_passkey() {
-        eprintln!("no passkey yet: link a phone from a Mac's Ludolph Settings to make one");
+        eprintln!("no passkey yet: link a phone from a Mac's Piron Settings to make one");
     }
     let mut router = Router::new();
     for &(path, mime, bytes) in ASSETS {

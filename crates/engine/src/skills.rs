@@ -36,7 +36,7 @@ pub fn from_commands(answer: &Value) -> Vec<Skill> {
 
 pub fn expand(text: &str, skills: &[Skill]) -> Result<String> {
     let mut out = String::new();
-    for (piece, mention) in ludolph_prompt::skill_words(text) {
+    for (piece, mention) in piron_prompt::skill_words(text) {
         let skill = mention
             .then(|| skills.iter().find(|skill| piece[1..] == skill.name))
             .flatten();

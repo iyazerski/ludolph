@@ -14,12 +14,12 @@ type Request =
 	| { topic: "mcpSignIn"; server: string; reauth?: boolean };
 
 /**
- * Answers Ludolph's Settings about pi's own setup. The engine runs it in a pi with no session, sends
+ * Answers Piron's Settings about pi's own setup. The engine runs it in a pi with no session, sends
  * one command, and reads the answer from a notification.
  */
 export default function (pi: ExtensionAPI) {
-	pi.registerCommand("ludolph-setup", {
-		description: "Answer Ludolph's Settings about pi's setup",
+	pi.registerCommand("piron-setup", {
+		description: "Answer Piron's Settings about pi's setup",
 		handler: async (args, ctx) => {
 			let answer;
 			try {
@@ -51,7 +51,7 @@ export default function (pi: ExtensionAPI) {
 			} catch (e) {
 				answer = { error: e instanceof Error ? e.message : String(e) };
 			}
-			ctx.ui.notify(JSON.stringify({ ludolphSetup: answer }), "info");
+			ctx.ui.notify(JSON.stringify({ pironSetup: answer }), "info");
 		},
 	});
 }

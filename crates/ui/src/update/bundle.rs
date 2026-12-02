@@ -1,4 +1,4 @@
-//! Replacing Ludolph.app with a new release, in place.
+//! Replacing Piron.app with a new release, in place.
 
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
@@ -9,18 +9,18 @@ use anyhow::{Context, Result, bail, ensure};
 
 use super::{REPO, curl};
 
-const ASSET: &str = "Ludolph.zip";
+const ASSET: &str = "Piron.zip";
 /// Keep this release-certificate hash in sync with install.sh and CI signing.
-const SIGNER: &str = r#"=identifier "dev.iyazerski.ludolph" and certificate leaf = H"7c6d7b2fa7382af0dd7f9f3e31f6e016fbe2fd46""#;
+const SIGNER: &str = r#"=identifier "dev.iyazerski.piron" and certificate leaf = H"38ce964ae937f26e1d64f7e4fa64cf417958d4ab""#;
 
 pub fn install(version: &str) -> Result<PathBuf> {
     let app = running_app()?;
     let parent = app.parent().context("the app has no folder")?;
     // Beside the app, so the swap is a rename on one volume.
-    let work = parent.join(format!(".ludolph-update-{}", std::process::id()));
+    let work = parent.join(format!(".piron-update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir(&work)
-        .with_context(|| format!("Ludolph can't write to {}", parent.display()))?;
+        .with_context(|| format!("Piron can't write to {}", parent.display()))?;
     let result = unpack_and_swap(&app, &work, version);
     let _ = std::fs::remove_dir_all(&work);
     result.map(|()| app)
@@ -45,7 +45,7 @@ fn running_app() -> Result<PathBuf> {
         .nth(3)
         .filter(|app| app.extension().is_some_and(|e| e == "app"))
         .map(Path::to_path_buf)
-        .context("Ludolph isn't running from Ludolph.app, so it can't update itself")
+        .context("Piron isn't running from Piron.app, so it can't update itself")
 }
 
 fn unpack_and_swap(app: &Path, work: &Path, version: &str) -> Result<()> {
@@ -69,14 +69,14 @@ fn unpack_and_swap(app: &Path, work: &Path, version: &str) -> Result<()> {
         .args(["-x", "-k"])
         .arg(&archive)
         .arg(work))?;
-    let new = work.join("Ludolph.app");
-    ensure!(new.is_dir(), "the download has no Ludolph.app");
+    let new = work.join("Piron.app");
+    ensure!(new.is_dir(), "the download has no Piron.app");
     // The checksum comes from the same release, so it only catches damage. The
-    // signature shows the app is Ludolph's own.
+    // signature shows the app is Piron's own.
     run(Command::new("/usr/bin/codesign")
         .args(["--verify", "--strict", "-R", SIGNER])
         .arg(&new))
-    .context("the download isn't signed by Ludolph's release certificate")?;
+    .context("the download isn't signed by Piron's release certificate")?;
     // One atomic exchange, so even a crash leaves one version in place.
     exchange(&new, app).context("putting the new version in place")
 }

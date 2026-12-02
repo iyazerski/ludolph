@@ -12,7 +12,7 @@ fn runtime(width: f32, window: Window) -> (tokio::runtime::Runtime, Runtime<Stat
         .enable_all()
         .build()
         .unwrap();
-    let path = std::env::temp_dir().join(format!("ludolph-ui-{}", uuid::Uuid::new_v4()));
+    let path = std::env::temp_dir().join(format!("piron-ui-{}", uuid::Uuid::new_v4()));
     let shared = Shared::start(
         rt.handle().clone(),
         crate::client::Link::nowhere(),
@@ -792,7 +792,7 @@ fn release_notice_is_one_line_dismissible_and_updates_on_about() {
     let elements = ui.elements();
     let release = elements
         .iter()
-        .find(|e| e.role == "status" && e.label.as_deref() == Some("Ludolph 9.9.9 is out"))
+        .find(|e| e.role == "status" && e.label.as_deref() == Some("Piron 9.9.9 is out"))
         .unwrap();
     assert!((release.rect[1] - 16.0).abs() < 1.0);
     assert!(
@@ -855,7 +855,7 @@ fn updated_notice_opens_github_release_notes_and_dismisses() {
     let elements = ui.elements();
     let notice = elements
         .iter()
-        .find(|e| e.role == "status" && e.label.as_deref() == Some("Ludolph updated to 0.2.19"))
+        .find(|e| e.role == "status" && e.label.as_deref() == Some("Piron updated to 0.2.19"))
         .unwrap();
     assert!((notice.rect[1] - 16.0).abs() < 1.0);
     assert!(
@@ -882,7 +882,7 @@ fn updated_notice_opens_github_release_notes_and_dismisses() {
     click(&mut ui, notes);
     assert_eq!(
         ui.take_url_requests(),
-        ["https://github.com/iyazerski/ludolph/releases/tag/v0.2.19"]
+        ["https://github.com/iyazerski/piron/releases/tag/v0.2.19"]
     );
     assert!(ui.state.updated_notice.is_none());
 
@@ -1918,7 +1918,7 @@ fn multiline_user_messages_preserve_line_breaks_and_list_exits() {
 
 #[test]
 fn copying_lists_preserves_markers_for_button_and_selection() {
-    let path = "/Users/me/projects/ludolph/crates/ui/src/view/chat.rs";
+    let path = "/Users/me/projects/piron/crates/ui/src/view/chat.rs";
     let source = format!("Use $review on `{path}`:\n\n1. **First** item\n2. `Second` item");
     let (_rt, mut ui) = single_message_ui(Role::Assistant, &source);
     let elements = ui.elements();
@@ -2189,7 +2189,7 @@ fn switching_windows_keeps_reading_position_when_scrolled_up() {
         };
         let before_switch = opening_y(&ui);
 
-        // Switching to another window occludes Ludolph; switching back uncovers and refocuses.
+        // Switching to another window occludes Piron; switching back uncovers and refocuses.
         ui.window_focus(false);
         ui.set_live_visible(false);
         ui.update(|s, _| s.visibility_changed(false));

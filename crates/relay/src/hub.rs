@@ -6,7 +6,7 @@ use anyhow::{Result, bail};
 use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
-use ludolph_relay_proto::{Battery, Down, PING_EVERY, PROTOCOL, Sealed, Up};
+use piron_relay_proto::{Battery, Down, PING_EVERY, PROTOCOL, Sealed, Up};
 use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Duration, Instant};
@@ -188,7 +188,7 @@ impl Hub {
                 },
             );
         }
-        eprintln!("{} connected (Ludolph {version})", machine.name);
+        eprintln!("{} connected (Piron {version})", machine.name);
         let result = async {
             // Outgoing calls must not postpone this, so it's a fixed deadline
             // that only frames from the Mac move.
@@ -301,9 +301,8 @@ async fn hello(
     match serde_json::from_str(&body)? {
         Up::Hello { protocol, version } if protocol == PROTOCOL => Ok(version),
         Up::Hello { version, .. } => {
-            let reason = format!(
-                "Ludolph {version} speaks another relay protocol; update Ludolph or the relay"
-            );
+            let reason =
+                format!("Piron {version} speaks another relay protocol; update Piron or the relay");
             let _ = sink.send(close(&reason)).await;
             bail!(reason);
         }

@@ -2,7 +2,7 @@
 //!
 //! Settings aren't tied to a project, so commands run from `/` and inspect only
 //! `~/.pi/agent/mcp.json`. OAuth sign-in runs through `pi-setup.js` instead so
-//! Ludolph's UI opens the browser and handles pasted redirect URLs.
+//! Piron's UI opens the browser and handles pasted redirect URLs.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

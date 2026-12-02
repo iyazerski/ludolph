@@ -1,6 +1,6 @@
-//! Ludolph's own pi extensions, and the command-line tools its GUI extension drives.
+//! Piron's own pi extensions, and the command-line tools its GUI extension drives.
 //!
-//! The extensions ship inside Ludolph.app and load only into the chats the engine runs, so a
+//! The extensions ship inside Piron.app and load only into the chats the engine runs, so a
 //! terminal pi doesn't load them.
 
 use std::fmt;
@@ -29,7 +29,7 @@ pub fn pi_options(dir: &Path, settings: &Settings) -> (Vec<PathBuf>, Vec<(String
         extensions.push(dir.join("second-opinion.js"));
         let reviewers = serde_json::to_string(&settings.second_opinion_reviewers)
             .expect("reviewers serialize to JSON");
-        env.push(("LUDOLPH_REVIEWERS".to_owned(), reviewers));
+        env.push(("PIRON_REVIEWERS".to_owned(), reviewers));
     }
     let gui: Vec<&str> = [
         (settings.browser_use, "browser"),
@@ -40,12 +40,12 @@ pub fn pi_options(dir: &Path, settings: &Settings) -> (Vec<PathBuf>, Vec<(String
     .collect();
     if !gui.is_empty() {
         extensions.push(dir.join("gui.js"));
-        env.push(("LUDOLPH_GUI_TOOLS".to_owned(), gui.join(",")));
+        env.push(("PIRON_GUI_TOOLS".to_owned(), gui.join(",")));
         if let Some(model) = &settings.gui_model {
-            env.push(("LUDOLPH_GUI_MODEL".to_owned(), model.clone()));
+            env.push(("PIRON_GUI_MODEL".to_owned(), model.clone()));
         }
         if let Some(thinking) = &settings.gui_thinking {
-            env.push(("LUDOLPH_GUI_THINKING".to_owned(), thinking.clone()));
+            env.push(("PIRON_GUI_THINKING".to_owned(), thinking.clone()));
         }
     }
     (extensions, env)
@@ -184,7 +184,7 @@ impl GuiTool {
         }
         let status = match self.status().await? {
             Status::Missing => bail!(
-                "{command} installed, but it isn't on PATH. Add its folder to PATH in your shell profile, then restart Ludolph."
+                "{command} installed, but it isn't on PATH. Add its folder to PATH in your shell profile, then restart Piron."
             ),
             Status::NeedsPermissions => {
                 let program = on_path(command).context("cua-driver disappeared")?;

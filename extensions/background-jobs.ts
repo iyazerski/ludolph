@@ -3,10 +3,10 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import { createConnection } from "node:net";
 import { Type } from "typebox";
 
-const RESULT_COMMAND = "ludolph-job-result";
+const RESULT_COMMAND = "piron-job-result";
 const actions = Type.Object({
 	command: Type.Optional(Type.String({ description: "Bash hook in the same project. It shares the job timeout. Check assumptions before changing files or branches." })),
-	notify_user: Type.Optional(Type.Boolean({ description: "Send a Ludolph desktop and linked-phone notification." })),
+	notify_user: Type.Optional(Type.Boolean({ description: "Send a Piron desktop and linked-phone notification." })),
 	resume_chat: Type.Optional(Type.String({ description: "What the agent should do with the result. Omit unless a new turn is needed." })),
 });
 const parameters = Type.Object({
@@ -26,8 +26,8 @@ function call(path: string, chat: string, request: unknown): Promise<unknown> {
 		socket.setEncoding("utf8").setTimeout(5000);
 		socket.on("connect", () => socket.write(JSON.stringify({ id: 1, call: "background_job", args: { chat, request } }) + "\n"));
 		socket.on("error", reject);
-		socket.on("timeout", () => socket.destroy(new Error("Ludolph did not answer in time. List jobs before retrying a start.")));
-		socket.on("close", () => reject(new Error("Ludolph disconnected. List jobs before retrying a start.")));
+		socket.on("timeout", () => socket.destroy(new Error("Piron did not answer in time. List jobs before retrying a start.")));
+		socket.on("close", () => reject(new Error("Piron disconnected. List jobs before retrying a start.")));
 		socket.on("data", (chunk: string) => {
 			reply += chunk;
 			const end = reply.indexOf("\n");
@@ -45,7 +45,7 @@ function call(path: string, chat: string, request: unknown): Promise<unknown> {
 }
 
 export default function (pi: ExtensionAPI) {
-	const socket = process.env.LUDOLPH_ENGINE_SOCKET;
+	const socket = process.env.PIRON_ENGINE_SOCKET;
 	if (!socket) return;
 	pi.registerTool({
 		name: "background_job",
@@ -66,7 +66,7 @@ export default function (pi: ExtensionAPI) {
 		description: "Deliver an engine background job result",
 		async handler(args) {
 			const content: unknown = JSON.parse(args);
-			if (typeof content !== "string" || !content.startsWith("Ludolph background job: ")) throw new Error("Not a Ludolph background job result");
+			if (typeof content !== "string" || !content.startsWith("Piron background job: ")) throw new Error("Not a Piron background job result");
 			pi.sendMessage({ customType: RESULT_COMMAND, content, display: true }, { triggerTurn: true, deliverAs: "followUp" });
 		},
 	});

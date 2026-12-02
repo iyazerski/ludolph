@@ -1,6 +1,6 @@
 [package]
-name = "ludolph-ui"
-description = "Ludolph's windows: the chat list, the chat and its composer, in Rune"
+name = "piron-ui"
+description = "Piron's windows: the chat list, the chat and its composer, in Rune"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,8 +16,8 @@ base64.workspace = true
 chrono.workspace = true
 image.workspace = true
 linkify.workspace = true
-ludolph-json-file.workspace = true
-ludolph-prompt.workspace = true
+piron-json-file.workspace = true
+piron-prompt.workspace = true
 pulldown-cmark.workspace = true
 qrcode.workspace = true
 ring.workspace = true

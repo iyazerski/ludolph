@@ -17,7 +17,7 @@ pub use bundle::{install, relaunch};
 #[cfg(windows)]
 pub use windows::{install, relaunch};
 
-const REPO: &str = "iyazerski/ludolph";
+const REPO: &str = "iyazerski/piron";
 
 pub fn available() -> Result<Option<String>> {
     #[derive(Deserialize)]
@@ -59,7 +59,7 @@ fn curl(args: &[&str]) -> Result<Vec<u8>> {
         windows_sys::Win32::System::Threading::CREATE_NO_WINDOW,
     );
     let output = command
-        .args(["-fsSL", "--max-time", "300", "-A", "Ludolph"])
+        .args(["-fsSL", "--max-time", "300", "-A", "Piron"])
         .args(args)
         .output()
         .context("running curl")?;

@@ -64,7 +64,7 @@ async fn start(state_dir: &Path, socket: &Path) -> Result<UnixStream> {
         .with_context(|| format!("opening {}", log_path.display()))?;
     // Not killed with this process: the engine outlives the app. Its own process group keeps
     // a terminal's signals for the app away from it.
-    Command::new(std::env::current_exe().context("finding the ludolph binary")?)
+    Command::new(std::env::current_exe().context("finding the piron binary")?)
         .arg("engine")
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)

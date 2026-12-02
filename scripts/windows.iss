@@ -6,35 +6,35 @@
 #endif
 
 [Setup]
-AppId=dev.iyazerski.ludolph
-AppName=Ludolph
+AppId=dev.iyazerski.piron
+AppName=Piron
 AppVersion={#AppVersion}
 VersionInfoVersion={#AppVersion}
-AppPublisher=Ludolph
-DefaultDirName={localappdata}\Programs\Ludolph
+AppPublisher=Piron
+DefaultDirName={localappdata}\Programs\Piron
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 SourceDir=..
 OutputDir=target
-OutputBaseFilename=Ludolph-Setup
-SetupIconFile=assets\Ludolph.ico
-UninstallDisplayIcon={app}\Ludolph.exe
+OutputBaseFilename=Piron-Setup
+SetupIconFile=assets\Piron.ico
+UninstallDisplayIcon={app}\Piron.exe
 CloseApplications=yes
 RestartApplications=no
 
 [Files]
-Source: "target\{#BuildProfile}\ludolph.exe"; DestDir: "{app}"; DestName: "Ludolph.exe"
+Source: "target\{#BuildProfile}\piron.exe"; DestDir: "{app}"; DestName: "Piron.exe"
 Source: "LICENSE"; DestDir: "{app}"
 Source: "THIRD_PARTY_LICENSES.md"; DestDir: "{app}"
-Source: "target\wsl\ludolph-engine-linux-*.tar.gz"; DestDir: "{app}\wsl"
+Source: "target\wsl\piron-engine-linux-*.tar.gz"; DestDir: "{app}\wsl"
 
 [Icons]
-Name: "{autoprograms}\Ludolph"; Filename: "{app}\Ludolph.exe"
+Name: "{autoprograms}\Piron"; Filename: "{app}\Piron.exe"
 
 [Run]
-Filename: "{app}\Ludolph.exe"; Description: "Open Ludolph"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\Ludolph.exe"; Flags: nowait skipifnotsilent; Check: IsUpdate
+Filename: "{app}\Piron.exe"; Description: "Open Piron"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Piron.exe"; Flags: nowait skipifnotsilent; Check: IsUpdate
 
 [Code]
 function IsUpdate: Boolean;

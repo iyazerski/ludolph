@@ -215,7 +215,7 @@ async function post(path, body = {}) {
 }
 let links = new Map();
 async function loadLinks() { links = new Map((await Seal.links()).map(l => [l.machine, l])); }
-const NOT_LINKED = "This phone can't open this Mac's chats yet. On the Mac, open Ludolph's Settings, choose Link new phone, and scan the code.";
+const NOT_LINKED = "This phone can't open this Mac's chats yet. On the Mac, open Piron's Settings, choose Link new phone, and scan the code.";
 
 // Reuse operation ids across retries so a lost reply cannot repeat a mutation.
 const ONCE = new Set(["send_message", "create_chat", "respond_to_input", "edit_queued_message", "delete_queued_message", "steer_queued_message", "resume_queue"]);
@@ -369,7 +369,7 @@ const severalMacs = () => (store.machines?.length || 0) > 1;
 const macState = m => !m.status.online ? "offline" : links.has(m.id) ? "ready" : "unlinked";
 const stateText = m => ({ ready: versions(m), offline: "Offline", unlinked: "Not linked on this phone" })[macState(m)];
 const ready = () => (store.machines || []).filter(m => macState(m) === "ready");
-const versions = m => `Ludolph ${m.status.version}`;
+const versions = m => `Piron ${m.status.version}`;
 function batteryText(m) {
   const b = m.status.battery;
   if (!b) return null;
@@ -380,13 +380,13 @@ const withBattery = (m, text) => [text, batteryText(m)].filter(Boolean).join(" Â
 
 function selectedMac() {
   const machines = store.machines || [];
-  return machines.find(m => m.id === localStorage.getItem("ludolph.mac")) || ready()[0] || machines[0] || null;
+  return machines.find(m => m.id === localStorage.getItem("piron.mac")) || ready()[0] || machines[0] || null;
 }
 
 function macNote(m) {
   if (macState(m) === "offline") {
     return h("div", { class: "offline-note" }, h("span", {}, h("b", {}, `${m.name} is offline.`),
-      " It may be asleep, or its engine isn't running: open Ludolph on it."));
+      " It may be asleep, or its engine isn't running: open Piron on it."));
   }
   if (macState(m) === "unlinked") return h("div", { class: "offline-note" }, h("span", {}, NOT_LINKED));
   if (store.failed.has(m.id)) {
@@ -432,8 +432,8 @@ function settle(notice) {
 }
 
 const seen = {
-  map: JSON.parse(localStorage.getItem("ludolph.seen") || "null"),
-  save() { localStorage.setItem("ludolph.seen", JSON.stringify(this.map)); },
+  map: JSON.parse(localStorage.getItem("piron.seen") || "null"),
+  save() { localStorage.setItem("piron.seen", JSON.stringify(this.map)); },
   prime(chats) {
     this.map ||= {};
     let changed = false;
@@ -818,13 +818,13 @@ function solidOnScroll(scroll, bar, at = 8) {
   return update;
 }
 
-const LINK_HINT = "On your Mac, open Ludolph's Settings, choose Link new phone, and scan the QR code with this phone's camera.";
+const LINK_HINT = "On your Mac, open Piron's Settings, choose Link new phone, and scan the QR code with this phone's camera.";
 
 function signInView(hasPasskey = true) {
   const btn = h("button", { class: "btn solid" }, icon("key"), "Sign in with passkey");
   const el = h("div", { class: "view" }, h("div", { class: "signin" },
     h("img", { src: "/icon-192.png", alt: "" }),
-    h("h1", {}, "Ludolph"),
+    h("h1", {}, "Piron"),
     h("p", {}, hasPasskey ? "Your pi chats, from anywhere." : LINK_HINT),
     hasPasskey && btn));
   btn.addEventListener("click", async () => {
@@ -883,7 +883,7 @@ function pairView(code, secret) {
   };
   (async () => {
     if (!secret) {
-      text.textContent = "This code is from an older Ludolph. Update Ludolph on the Mac, then link again.";
+      text.textContent = "This code is from an older Piron. Update Piron on the Mac, then link again.";
       return;
     }
     let info;
@@ -899,7 +899,7 @@ function pairView(code, secret) {
     }
     const canCreate = info.known || !info.hasPasskey;
     text.textContent = canCreate
-      ? `Use Ludolph on ${info.name} from this phone. A passkey keeps it signed in; your password manager saves it.`
+      ? `Use Piron on ${info.name} from this phone. A passkey keeps it signed in; your password manager saves it.`
       : `Sign in with the passkey you made when you first linked a phone, to add ${info.name}.`;
     if (canCreate) actions.append(button("Create a passkey", true, () => createPasskey(code), "Couldn't create the passkey"));
     if (info.hasPasskey) actions.append(button("Sign in with passkey", !canCreate, signInWithPasskey, "Couldn't sign in"));
@@ -917,7 +917,7 @@ const FILTERS = [
   { id: "recent", label: "Recent", keeps: c => Date.now() - Date.parse(c.lastMessageAt || c.createdAt) <= RECENT_MS,
     empty: "No chats active in the last 15 minutes" },
 ];
-const collapsed = new Set(JSON.parse(localStorage.getItem("ludolph.collapsed") || "[]"));
+const collapsed = new Set(JSON.parse(localStorage.getItem("piron.collapsed") || "[]"));
 const GROUP_CHATS = 5;
 const shownMore = new Map();
 
@@ -970,7 +970,7 @@ function listView() {
     const live = items.some(c => statusOf(c) === "working");
     return h("button", { class: `section${collapsed.has(key) ? " collapsed" : ""}`, onclick: () => {
       collapsed.has(key) ? collapsed.delete(key) : collapsed.add(key);
-      localStorage.setItem("ludolph.collapsed", JSON.stringify([...collapsed]));
+      localStorage.setItem("piron.collapsed", JSON.stringify([...collapsed]));
       haptic(4);
       draw();
     } }, tile(project), h("span", { class: "name" }, project?.name || "No project"),
@@ -992,7 +992,7 @@ function listView() {
   function pick(id) {
     if (id === selectedMac()?.id) return;
     haptic(5);
-    localStorage.setItem("ludolph.mac", id);
+    localStorage.setItem("piron.mac", id);
     painted = store.loaded.has(id);
     known.clear();
     draw();
@@ -2499,8 +2499,8 @@ function reconcile(parent, nodes) {
 }
 
 const prefs = {
-  get: () => { try { return JSON.parse(localStorage.getItem("ludolph.new") || "{}"); } catch { return {}; } },
-  set: value => localStorage.setItem("ludolph.new", JSON.stringify(value)),
+  get: () => { try { return JSON.parse(localStorage.getItem("piron.new") || "{}"); } catch { return {}; } },
+  set: value => localStorage.setItem("piron.new", JSON.stringify(value)),
 };
 
 function newDraft() {
@@ -2630,7 +2630,7 @@ function settingsSheet() {
       h("h2", {}, "Settings"),
       h("div", { class: "group" }, pushRow, testRow), pushNote,
       macRows.length ? h("div", { class: "group" }, macRows) : "",
-      h("div", { class: "note" }, "To add a Mac, open Ludolph's Settings on it and choose Link new phone."),
+      h("div", { class: "note" }, "To add a Mac, open Piron's Settings on it and choose Link new phone."),
       h("div", { class: "group" }, itemRow({ iconName: "logout", label: "Sign out", cls: "danger", onclick: async () => {
         await post("/auth/logout").catch(() => {});
         close();
@@ -2641,7 +2641,7 @@ function settingsSheet() {
 }
 
 function macPage(m, close) {
-  const sub = { ready: versions(m), offline: "Offline. Open Ludolph on it.", unlinked: NOT_LINKED }[macState(m)];
+  const sub = { ready: versions(m), offline: "Offline. Open Piron on it.", unlinked: NOT_LINKED }[macState(m)];
   return [
     h("h2", {}, m.name),
     h("div", { class: "note", style: { marginTop: "-8px" } }, withBattery(m, sub)),

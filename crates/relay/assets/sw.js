@@ -2,7 +2,7 @@
 
 importScripts("/seal.js");
 
-const SHELL = "ludolph-shell-v2";
+const SHELL = "piron-shell-v2";
 const FILES = ["/", "/app.css", "/app.js", "/seal.js", "/hljs.js", "/file-icons.js", "/provider-marks.js", "/icon.svg", "/icon-192.png", "/badge.png"];
 
 self.addEventListener("install", event => {
@@ -37,7 +37,7 @@ self.addEventListener("fetch", event => {
 
 // A push must show a notification even if no linked key can open it; omit the sealed details.
 async function noticeOf(payload) {
-  if (payload?.type !== "notice") return { kind: "test", title: payload?.title || "Ludolph", body: payload?.body || "" };
+  if (payload?.type !== "notice") return { kind: "test", title: payload?.title || "Piron", body: payload?.body || "" };
   const { machine, mac, sealed } = payload;
   try {
     const link = (await Seal.links()).find(l => l.machine === machine && l.phone === sealed.phone);
@@ -45,7 +45,7 @@ async function noticeOf(payload) {
     const notice = JSON.parse(await Seal.open(link.key, Seal.aad.notice(), sealed.data));
     return { ...notice, machine, body: mac ? `${mac} · ${notice.body}` : notice.body };
   } catch {
-    return { kind: "finished", machine, title: mac || "Ludolph", body: "A chat changed. Open Ludolph to see it." };
+    return { kind: "finished", machine, title: mac || "Piron", body: "A chat changed. Open Piron to see it." };
   }
 }
 

@@ -39,7 +39,7 @@ export function accounts(runtime: ModelRuntime): Account[] {
 }
 
 /**
- * Signs in as `pi auth login` does. pi's steps go to Ludolph as notifications, and its questions as
+ * Signs in as `pi auth login` does. pi's steps go to Piron as notifications, and its questions as
  * dialogs whose title says what pi asks for.
  */
 export async function signIn(
@@ -50,14 +50,14 @@ export async function signIn(
 	getDeviceId: () => string,
 ): Promise<void> {
 	const provider = PI_ONLY.has(id) ? undefined : runtime.getProvider(id);
-	if (!provider) throw new Error(`Ludolph can't sign in to ${id}`);
+	if (!provider) throw new Error(`Piron can't sign in to ${id}`);
 	const type = !apiKey && provider.auth.oauth ? "oauth" : provider.auth.apiKey?.login ? "api_key" : undefined;
 	if (!type) throw new Error(`${provider.name} can't sign in that way`);
-	const ask = (prompt: Prompt) => JSON.stringify({ ludolphSignIn: { prompt: { type: prompt.type, message: prompt.message } } });
-	// pi drops a dialog whose signal aborts without telling Ludolph, so this does.
+	const ask = (prompt: Prompt) => JSON.stringify({ pironSignIn: { prompt: { type: prompt.type, message: prompt.message } } });
+	// pi drops a dialog whose signal aborts without telling Piron, so this does.
 	const unanswered = <T>(prompt: Prompt, value: T | undefined): T => {
 		if (value !== undefined) return value;
-		if (prompt.signal?.aborted) ui.notify(JSON.stringify({ ludolphSignIn: { ended: true } }), "info");
+		if (prompt.signal?.aborted) ui.notify(JSON.stringify({ pironSignIn: { ended: true } }), "info");
 		throw new Error("Login cancelled");
 	};
 	await runtime.login(
@@ -77,7 +77,7 @@ export async function signIn(
 				return unanswered(prompt, await ui.input(ask(prompt), prompt.placeholder, { signal: prompt.signal }));
 			},
 			notify(event) {
-				ui.notify(JSON.stringify({ ludolphSignIn: { event } }), "info");
+				ui.notify(JSON.stringify({ pironSignIn: { event } }), "info");
 			},
 		},
 		{ getDeviceId },

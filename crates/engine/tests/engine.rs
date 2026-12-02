@@ -3,14 +3,14 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use futures_util::{SinkExt, StreamExt};
-use ludolph_engine::engine::{
+use piron_engine::engine::{
     AlertKind, ChatInfo, Config, Delivery, Engine, SecretStore, Status, View,
 };
-use ludolph_engine::seal::{Keys, Purpose};
-use ludolph_engine::server;
-use ludolph_engine::settings::{Notify, Settings};
-use ludolph_engine::tools::{self, Tool};
-use ludolph_engine::transcript::{Part, Role, ToolState, Window};
+use piron_engine::seal::{Keys, Purpose};
+use piron_engine::server;
+use piron_engine::settings::{Notify, Settings};
+use piron_engine::tools::{self, Tool};
+use piron_engine::transcript::{Part, Role, ToolState, Window};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, UnixStream};
@@ -40,7 +40,7 @@ async fn engine(dir: &Path, idle: Duration) -> Engine {
         idle,
         grace: Duration::from_secs(2),
         home: dir.to_owned(),
-        app: Some(dir.join("Ludolph.app")),
+        app: Some(dir.join("Piron.app")),
         extensions: dir.join("extensions"),
         secrets: SecretStore::File,
     };
@@ -120,7 +120,7 @@ async fn job(engine: &Engine, chat: &str, request: Value) -> Value {
 }
 
 async fn job_alert(
-    alerts: &mut tokio::sync::broadcast::Receiver<ludolph_engine::engine::Alert>,
+    alerts: &mut tokio::sync::broadcast::Receiver<piron_engine::engine::Alert>,
 ) -> (String, String) {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -172,7 +172,7 @@ async fn background_job_runs_its_hook_then_resumes_after_the_chat_is_idle() {
         .respond(
             &id,
             &question.id,
-            ludolph_engine::engine::Reply::Value("red".into()),
+            piron_engine::engine::Reply::Value("red".into()),
         )
         .await
         .unwrap();
@@ -183,7 +183,7 @@ async fn background_job_runs_its_hook_then_resumes_after_the_chat_is_idle() {
             .filter(|message| message.role == Role::System)
             .flat_map(|message| &message.parts)
             .find_map(|part| match part {
-                Part::Text { text } if text.starts_with("Ludolph background job: Check build") => {
+                Part::Text { text } if text.starts_with("Piron background job: Check build") => {
                     Some(text.as_str())
                 }
                 _ => None,
@@ -469,7 +469,7 @@ async fn another_pis_writes_reach_the_chat_and_turn_sending_off() {
         .unwrap();
     append(&path, &user("d", Some("c"), "latest", 4));
     until(&engine, |c| last_prompt(&c[0]) == Some("latest")).await;
-    let mut feed = ludolph_engine::feed::Feed::new(engine.clone(), "s1".into(), true);
+    let mut feed = piron_engine::feed::Feed::new(engine.clone(), "s1".into(), true);
     let frame = feed.frame().await.unwrap();
     assert!(frame["ids"].as_array().unwrap().contains(&json!("d")));
     changes.borrow_and_update();
@@ -494,7 +494,7 @@ async fn another_pis_writes_reach_the_chat_and_turn_sending_off() {
 }
 
 async fn tool(engine: &Engine, tool: &str, args: Value) -> anyhow::Result<Value> {
-    ludolph_engine::tools::call(engine, tool.parse().unwrap(), args).await
+    piron_engine::tools::call(engine, tool.parse().unwrap(), args).await
 }
 
 async fn last_reply(engine: &Engine, id: &str) -> String {
@@ -591,7 +591,7 @@ async fn queued_prompts_can_be_edited_deleted_and_sent_in_order() {
         .await
         .is_err()
     );
-    let image = ludolph_engine::transcript::Image {
+    let image = piron_engine::transcript::Image {
         mime_type: "image/png".into(),
         data: "aGk=".into(),
     };
@@ -646,7 +646,7 @@ async fn queued_prompts_can_be_edited_deleted_and_sent_in_order() {
     );
     engine.send(&id, "remove this", Vec::new()).await.unwrap();
     engine.send(&id, "last", Vec::new()).await.unwrap();
-    let mut feed = ludolph_engine::feed::Feed::new(engine.clone(), id.clone(), true);
+    let mut feed = piron_engine::feed::Feed::new(engine.clone(), id.clone(), true);
     let frame = feed.frame().await.unwrap();
     let queued = frame["queued"].as_array().unwrap();
     assert_eq!(queued.len(), 3);
@@ -906,7 +906,7 @@ async fn chats_list_by_project_until_deleted() {
     .unwrap();
     assert!(!folder.join("b.jsonl").exists() && !copy.join("b.jsonl").exists());
     let index =
-        ludolph_engine::index::Index::load(&engine.config().state_dir.join("index.json")).unwrap();
+        piron_engine::index::Index::load(&engine.config().state_dir.join("index.json")).unwrap();
     let moved = index.find("b").unwrap().0.to_owned();
     assert!(moved.exists());
     let moved_groups = groups(&engine, json!({})).await;
@@ -983,7 +983,7 @@ async fn moving_a_chat_preserves_its_session_and_resumes_in_the_destination() {
     assert!(!source.exists());
 
     let index =
-        ludolph_engine::index::Index::load(&engine.config().state_dir.join("index.json")).unwrap();
+        piron_engine::index::Index::load(&engine.config().state_dir.join("index.json")).unwrap();
     let (moved, _) = index.find(&id).unwrap();
     let moved = moved.to_owned();
     let contents = std::fs::read_to_string(&moved).unwrap();
@@ -1165,7 +1165,7 @@ async fn each_run_keeps_what_it_changed_without_touching_the_repo() {
         "{patch}"
     );
 
-    let mut feed = ludolph_engine::feed::Feed::new(engine.clone(), id.clone(), true);
+    let mut feed = piron_engine::feed::Feed::new(engine.clone(), id.clone(), true);
     let first = feed.frame().await.unwrap();
     assert_eq!(first["turnChanges"][0]["after"], run["after"]);
     engine.send(&id, "ask", Vec::new()).await.unwrap();
@@ -1337,13 +1337,13 @@ async fn chats_are_titled_as_soon_as_they_start() {
         (Some("fake/quick"), Notify::Always)
     );
 
-    let item = ludolph_engine::login::path(&engine.config().home);
+    let item = piron_engine::login::path(&engine.config().home);
     assert!(!item.exists());
     let on = json!({"sidecarModel": "fake/quick", "notify": "always", "openAtLogin": true, "expandTools": true});
     tool(&engine, "set_settings", on).await.unwrap();
     let written = std::fs::read_to_string(&item).unwrap();
     assert!(
-        written.contains("Ludolph.app") && written.contains("--hidden"),
+        written.contains("Piron.app") && written.contains("--hidden"),
         "{written}"
     );
     tool(&engine, "set_settings", picked).await.unwrap();
@@ -2321,7 +2321,7 @@ async fn the_relay_link_answers_the_phones_calls_and_tells_it_what_happened() {
 
     assert_eq!(
         tool(&engine, "get_phone_link", json!({})).await.unwrap(),
-        json!({"link": null, "phones": [], "pairing": null, "relay": "https://ludolph.iyazerski.dev"})
+        json!({"link": null, "phones": [], "pairing": null, "relay": "https://piron.iyazerski.dev"})
     );
     let plain = json!({"relay": "http://relay.example.com"});
     let plain = tool(&engine, "link_phone", plain).await.unwrap_err();
@@ -2727,7 +2727,7 @@ async fn a_sign_in_relays_pis_steps_and_the_users_answer() {
         let engine = engine.clone();
         async move {
             let mut changes = engine
-                .sign_in(ludolph_engine::sign_in::Target::Accounts)
+                .sign_in(piron_engine::sign_in::Target::Accounts)
                 .subscribe();
             let wait = async {
                 loop {
@@ -2872,7 +2872,7 @@ async fn mcp_servers_toggle_sign_in_reauth_and_sign_out() {
         let engine = engine.clone();
         async move {
             let mut changes = engine
-                .sign_in(ludolph_engine::sign_in::Target::Mcp)
+                .sign_in(piron_engine::sign_in::Target::Mcp)
                 .subscribe();
             let wait = async {
                 loop {

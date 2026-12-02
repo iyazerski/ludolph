@@ -23,7 +23,7 @@ const MAX_RUNNING: usize = 8;
 const MAX_RETAINED: usize = 32;
 const MAX_LOG_BYTES: usize = 32 * 1024;
 const MAX_TIMEOUT: u64 = 24 * 60 * 60;
-pub(super) const CUSTOM_TYPE: &str = "ludolph-job-result";
+pub(super) const CUSTOM_TYPE: &str = "piron-job-result";
 
 #[derive(Debug)]
 pub(super) struct Jobs(Mutex<Registry>);
@@ -371,7 +371,7 @@ impl Engine {
                     };
                     let resume = actions.resume_chat.map(|next| {
                         format!(
-                            "Ludolph background job: {}\nStatus: {status}\nJob ID: {}\nUse background_job status to read its output.\n\nContinuation requested when this job started: {next}",
+                            "Piron background job: {}\nStatus: {status}\nJob ID: {}\nUse background_job status to read its output.\n\nContinuation requested when this job started: {next}",
                             task.title, task.id
                         )
                     });

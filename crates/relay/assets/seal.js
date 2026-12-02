@@ -23,25 +23,25 @@ const Seal = (() => {
 
   /** The associated data of each kind of message, as `Purpose` in seal.rs. */
   const aad = {
-    call: () => te.encode("ludolph/call"),
-    watch: () => te.encode("ludolph/watch"),
+    call: () => te.encode("piron/call"),
+    watch: () => te.encode("piron/watch"),
     /** The answer to the call sealed with `nonce`. */
-    reply: nonce => join(te.encode("ludolph/reply"), nonce),
+    reply: nonce => join(te.encode("piron/reply"), nonce),
     /** Frame `n`, from 0, of the watch sealed with `nonce`. */
     frame: (nonce, n) => {
       const count = new Uint8Array(8);
       new DataView(count.buffer).setBigUint64(0, BigInt(n));
-      return join(te.encode("ludolph/frame"), nonce, count);
+      return join(te.encode("piron/frame"), nonce, count);
     },
-    notice: () => te.encode("ludolph/notice"),
+    notice: () => te.encode("piron/notice"),
   };
 
   async function derive(secret) {
     const bytes = b64.decode(secret);
     if (bytes.length !== 32) throw new Error("This link's code is damaged. Scan it again.");
     const hmac = await crypto.subtle.importKey("raw", bytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    const phone = b64.encode(await crypto.subtle.sign("HMAC", hmac, te.encode("ludolph/phone")));
-    const raw = await crypto.subtle.sign("HMAC", hmac, te.encode("ludolph/key"));
+    const phone = b64.encode(await crypto.subtle.sign("HMAC", hmac, te.encode("piron/phone")));
+    const raw = await crypto.subtle.sign("HMAC", hmac, te.encode("piron/key"));
     const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
     return { phone, key };
   }
@@ -58,7 +58,7 @@ const Seal = (() => {
 
   async function open(key, ad, data) {
     const bytes = b64.decode(data);
-    if (bytes[0] !== VERSION) throw new Error("The Mac runs another Ludolph version. Update it.");
+    if (bytes[0] !== VERSION) throw new Error("The Mac runs another Piron version. Update it.");
     let plain;
     try {
       plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(1, 13), additionalData: ad }, key, bytes.subarray(13));
@@ -71,7 +71,7 @@ const Seal = (() => {
   let db = null;
   function store(mode) {
     db ||= new Promise((resolve, reject) => {
-      const req = indexedDB.open("ludolph", 1);
+      const req = indexedDB.open("piron", 1);
       req.onupgradeneeded = () => req.result.createObjectStore("links", { keyPath: "machine" });
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);

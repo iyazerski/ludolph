@@ -1,8 +1,8 @@
-//! Subscription quota that Ludolph's quota extension reports for the chat's provider.
+//! Subscription quota that Piron's quota extension reports for the chat's provider.
 
 use serde::{Deserialize, Serialize};
 
-pub const STATUS_KEY: &str = "ludolph-quota";
+pub const STATUS_KEY: &str = "piron-quota";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

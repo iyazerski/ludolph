@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use ludolph_engine::engine::{Config, Engine, SecretStore};
-use ludolph_engine::server;
+use piron_engine::engine::{Config, Engine, SecretStore};
+use piron_engine::server;
 use tokio::signal::unix::{SignalKind, signal};
 
 const IDLE: Duration = Duration::from_secs(5 * 60);
@@ -15,9 +15,9 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
     let agent_dir = std::env::var_os("PI_CODING_AGENT_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".pi/agent"));
-    let exe = std::env::current_exe().context("finding the ludolph binary")?;
+    let exe = std::env::current_exe().context("finding the piron binary")?;
     let app = bundle_of(&exe)
-        .filter(|_| std::env::var_os("LUDOLPH_DIR").is_none())
+        .filter(|_| std::env::var_os("PIRON_DIR").is_none())
         .map(Path::to_owned);
     let config = Config {
         pi: find_pi(&home, &agent_dir)?,
@@ -35,7 +35,7 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
     };
     std::fs::create_dir_all(&config.state_dir)
         .with_context(|| format!("creating {}", config.state_dir.display()))?;
-    // launchd runs one engine on macOS. Elsewhere each `ludolph connect` may start one.
+    // launchd runs one engine on macOS. Elsewhere each `piron connect` may start one.
     #[cfg(not(target_os = "macos"))]
     let _lock = {
         let path = config.state_dir.join("engine.lock");
@@ -67,8 +67,8 @@ pub fn bundle_of(exe: &Path) -> Option<&Path> {
         .filter(|app| app.extension().is_some_and(|e| e == "app"))
 }
 
-/// pi's extensions that Ludolph ships: in the app bundle, under the install prefix on Linux
-/// (`~/.local/bin/ludolph` has them in `~/.local/share/ludolph/pi`), or, for development
+/// pi's extensions that Piron ships: in the app bundle, under the install prefix on Linux
+/// (`~/.local/bin/piron` has them in `~/.local/share/piron/pi`), or, for development
 /// builds, in the target/pi folder the Makefile builds.
 fn extensions_dir(exe: &Path) -> Result<PathBuf> {
     if let Some(bundle) = bundle_of(exe) {
@@ -76,7 +76,7 @@ fn extensions_dir(exe: &Path) -> Result<PathBuf> {
     }
     let dir = exe.parent().context("finding the binary's folder")?;
     if dir.ends_with("bin") {
-        return Ok(dir.with_file_name("share/ludolph/pi"));
+        return Ok(dir.with_file_name("share/piron/pi"));
     }
     Ok(exe
         .ancestors()

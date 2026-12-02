@@ -23,7 +23,7 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 #[cfg(unix)]
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 #[cfg(unix)]
-const MARK: &str = "_LUDOLPH_PATH_";
+const MARK: &str = "_PIRON_PATH_";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PiInfo {
@@ -113,7 +113,7 @@ async fn install_pi_unix() -> std::result::Result<PiInfo, InstallError> {
         command.env("PATH", path);
     }
     // SAFETY: `setsid` is async-signal-safe and detaches from any controlling terminal so
-    // pi's installer runs non-interactively even when Ludolph is launched from a terminal.
+    // pi's installer runs non-interactively even when Piron is launched from a terminal.
     unsafe {
         command.pre_exec(|| {
             libc::setsid();
@@ -170,7 +170,7 @@ async fn install_pi_unix() -> std::result::Result<PiInfo, InstallError> {
     match inspect_pi().await {
         Ok(Some(info)) => Ok(info),
         Ok(None) => Err(InstallError {
-            message: "pi finished installing, but Ludolph still couldn't find it.".to_owned(),
+            message: "pi finished installing, but Piron still couldn't find it.".to_owned(),
             log: None,
         }),
         Err(e) => Err(InstallError {
@@ -364,7 +364,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn find_pi_in_dirs_picks_first_existing_file() {
-        let dir = std::env::temp_dir().join(format!("ludolph-setup-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("piron-setup-{}", uuid::Uuid::new_v4()));
         let first = dir.join("empty");
         let second = dir.join("bin");
         std::fs::create_dir_all(&first).unwrap();

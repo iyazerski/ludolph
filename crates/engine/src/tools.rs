@@ -264,7 +264,7 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
         Tool::SetSettings => Ok(serde_json::to_value(
             engine.set_settings(parse(args)?).await?,
         )?),
-        // Ludolph sets up Cua Driver on macOS only.
+        // Piron sets up Cua Driver on macOS only.
         #[cfg(target_os = "macos")]
         Tool::AgentToolStatus => {
             let (browser, computer) =

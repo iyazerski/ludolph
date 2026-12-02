@@ -1,10 +1,10 @@
 # Contributing
 
-Thanks for helping with Ludolph. Bug reports, ideas and pull requests are all welcome.
+Thanks for helping with Piron. Bug reports, ideas and pull requests are all welcome.
 
 ## Report a bug or ask for a feature
 
-[Open an issue](https://github.com/iyazerski/ludolph/issues/new/choose) and pick a template. For questions and ideas, use [Discussions](https://github.com/iyazerski/ludolph/discussions). For security problems, follow [SECURITY.md](../SECURITY.md) instead.
+[Open an issue](https://github.com/iyazerski/piron/issues/new/choose) and pick a template. For questions and ideas, use [Discussions](https://github.com/iyazerski/piron/discussions). For security problems, follow [SECURITY.md](../SECURITY.md) instead.
 
 ## Make a change
 
@@ -13,8 +13,8 @@ You need [Rust](https://rustup.rs) (macOS on Apple silicon for the full app, or 
 ```sh
 make test
 make engine    # run a development engine, with its own files in target/dev
-make app       # run the windows on it, beside your installed Ludolph
-make install   # build Ludolph.app and put it in /Applications
+make app       # run the windows on it, beside your installed Piron
+make install   # build Piron.app and put it in /Applications
 ```
 
 The development engine and app don't touch the installed ones, but the installed app keeps the ⌃⌥Space shortcut. `make install` signs with a local identity it makes on first use, so macOS keeps the microphone grant across installs.

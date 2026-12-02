@@ -10,7 +10,7 @@ use super::widgets::{busy, markdown_spans};
 use crate::app::{Catalog, ChatPage, Config, LEVELS_KEPT, Pick, Prep, SkillList, State, Voice};
 use crate::data::{Skill, levels_of};
 use crate::markup;
-use ludolph_prompt::skill_query;
+use piron_prompt::skill_query;
 
 pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     let working = page.is_working();

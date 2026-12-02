@@ -1,5 +1,5 @@
 [package]
-name = "ludolph-prompt"
+name = "piron-prompt"
 description = "Inline skill mentions shared by pi prompts and chat rendering"
 version.workspace = true
 edition.workspace = true

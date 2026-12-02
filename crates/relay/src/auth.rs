@@ -14,7 +14,7 @@ use webauthn_rs::prelude::{
 use crate::store::{SESSION_TTL, Store};
 
 /// __Host- cookies require Secure, Path=/ and no Domain to block subdomain cookie injection.
-const COOKIE: &str = "__Host-ludolph";
+const COOKIE: &str = "__Host-piron";
 const FLOW_TTL: Duration = Duration::from_secs(300);
 const MAX_FLOWS: usize = 64;
 
@@ -45,7 +45,7 @@ impl Auth {
             .host_str()
             .context("the public URL has no host")?;
         let webauthn = WebauthnBuilder::new(rp_id, public_url)?
-            .rp_name("Ludolph")
+            .rp_name("Piron")
             .build()?;
         Ok(Self {
             webauthn,
@@ -57,8 +57,8 @@ impl Auth {
         let existing = store.credential_ids();
         let (options, state) = self.webauthn.start_passkey_registration(
             store.user(),
-            "ludolph",
-            "Ludolph",
+            "piron",
+            "Piron",
             Some(existing),
         )?;
         Ok(Started {

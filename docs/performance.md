@@ -1,6 +1,6 @@
 # Performance
 
-Ludolph should stay light. Measure before and after any change to a hot path.
+Piron should stay light. Measure before and after any change to a hot path.
 
 ## Budget
 

@@ -8,7 +8,7 @@ use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 use super::{REPO, curl, signed};
 
 const KEY: &[u8] = include_bytes!("../../../../assets/update-public-key.der");
-const ASSET: &str = "Ludolph-Setup.exe";
+const ASSET: &str = "Piron-Setup.exe";
 
 pub fn install(version: &str) -> Result<PathBuf> {
     ensure!(
@@ -29,7 +29,7 @@ pub fn install(version: &str) -> Result<PathBuf> {
     let manifest = signed::verify(KEY, &body, &signature, version)?;
     let updates =
         PathBuf::from(std::env::var_os("LOCALAPPDATA").context("LOCALAPPDATA isn't set")?)
-            .join("Ludolph/updates");
+            .join("Piron/updates");
     std::fs::create_dir_all(&updates)?;
     let temporary = tempfile::NamedTempFile::new_in(&updates)?.into_temp_path();
     let destination = temporary

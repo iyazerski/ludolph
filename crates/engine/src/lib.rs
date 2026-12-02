@@ -1,4 +1,4 @@
-pub const VERSION: &str = match option_env!("LUDOLPH_VERSION") {
+pub const VERSION: &str = match option_env!("PIRON_VERSION") {
     Some(version) => version,
     None => env!("CARGO_PKG_VERSION"),
 };

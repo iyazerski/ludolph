@@ -1,18 +1,18 @@
 # Privacy policy
 
-Ludolph has no accounts, analytics, ads, or crash reporting. It doesn't collect data about you.
+Piron has no accounts, analytics, ads, or crash reporting. It doesn't collect data about you.
 
 ## What leaves your computer
 
-- **Model providers:** Ludolph drives [pi](https://pi.dev) locally. Prompts, code, and files you work on go directly from pi to the model providers you sign in to (or local models you configure).
-- **Phone relay (optional):** If you link a phone, Ludolph connects to the relay you picked in Settings: the default public relay at `ludolph.iyazerski.dev`, or your own. Chats, tool calls, and push notification contents are end-to-end encrypted before leaving your computer, so the relay can't read them. The relay keeps passkeys, sessions, machine tokens, and Web Push subscriptions so linked phones can sign in and receive notifications, and like any server it sees IP addresses, connection times, which machines a phone links to, and encrypted payload sizes. See [docs/relay.md](docs/relay.md) for details.
+- **Model providers:** Piron drives [pi](https://pi.dev) locally. Prompts, code, and files you work on go directly from pi to the model providers you sign in to (or local models you configure).
+- **Phone relay (optional):** If you link a phone, Piron connects to the relay you picked in Settings: the default public relay at `piron.iyazerski.dev`, or your own. Chats, tool calls, and push notification contents are end-to-end encrypted before leaving your computer, so the relay can't read them. The relay keeps passkeys, sessions, machine tokens, and Web Push subscriptions so linked phones can sign in and receive notifications, and like any server it sees IP addresses, connection times, which machines a phone links to, and encrypted payload sizes. See [docs/relay.md](docs/relay.md) for details.
 - **Optional agent tools:** If you turn on **Second opinion** in Settings, the content sent for review goes to the reviewer model provider you chose. **Browser use** and **Computer use** install [browse](https://opencode.ai/browse) or [Cua Driver](https://cua.ai) only after you confirm.
 - **Voice dictation (macOS):** Uses Apple's speech recognition, on-device when macOS supports your language, otherwise on Apple's servers.
-- **Update checks:** Ludolph checks GitHub Releases once an hour on desktop (and when you click **Check for updates** in Settings). GitHub sees your IP address, as it does for any download. See [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
+- **Update checks:** Piron checks GitHub Releases once an hour on desktop (and when you click **Check for updates** in Settings). GitHub sees your IP address, as it does for any download. See [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
 
 ## What stays on your computer
 
-- Your chats stay in pi's own session files; Ludolph keeps only a small index and settings in its app data folder (`~/Library/Application Support/Ludolph` on macOS, `~/.local/state/ludolph` and `~/.config/ludolph` on Linux/WSL).
+- Your chats stay in pi's own session files; Piron keeps only a small index and settings in its app data folder (`~/Library/Application Support/Piron` on macOS, `~/.local/state/piron` and `~/.config/piron` on Linux/WSL).
 - Linked phone encryption secrets stay in the macOS Keychain on macOS, or in a user-only (`0600`) file in the state folder on Linux/WSL.
 
 ## The website
@@ -21,4 +21,4 @@ The website is hosted on GitHub Pages and asks GitHub for the latest release tag
 
 ## Questions
 
-Open an [issue](https://github.com/iyazerski/ludolph/issues), or report a privacy problem privately through [GitHub's vulnerability reporting](https://github.com/iyazerski/ludolph/security/advisories/new).
+Open an [issue](https://github.com/iyazerski/piron/issues), or report a privacy problem privately through [GitHub's vulnerability reporting](https://github.com/iyazerski/piron/security/advisories/new).

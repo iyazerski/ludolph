@@ -36,13 +36,11 @@ pub enum Purpose {
 impl Purpose {
     fn aad(&self) -> Vec<u8> {
         match self {
-            Self::Call => b"ludolph/call".to_vec(),
-            Self::Watch => b"ludolph/watch".to_vec(),
-            Self::Reply(nonce) => [b"ludolph/reply".as_slice(), nonce].concat(),
-            Self::Frame(nonce, n) => {
-                [b"ludolph/frame".as_slice(), nonce, &n.to_be_bytes()].concat()
-            }
-            Self::Notice => b"ludolph/notice".to_vec(),
+            Self::Call => b"piron/call".to_vec(),
+            Self::Watch => b"piron/watch".to_vec(),
+            Self::Reply(nonce) => [b"piron/reply".as_slice(), nonce].concat(),
+            Self::Frame(nonce, n) => [b"piron/frame".as_slice(), nonce, &n.to_be_bytes()].concat(),
+            Self::Notice => b"piron/notice".to_vec(),
         }
     }
 }
@@ -80,8 +78,8 @@ impl Keys {
             .filter(|s| s.len() == SECRET_LEN)
             .context("a phone's secret should be 32 bytes in base64url")?;
         let secret = hmac::Key::new(hmac::HMAC_SHA256, &secret);
-        let phone = B64.encode(hmac::sign(&secret, b"ludolph/phone"));
-        let key = UnboundKey::new(&AES_256_GCM, hmac::sign(&secret, b"ludolph/key").as_ref())
+        let phone = B64.encode(hmac::sign(&secret, b"piron/phone"));
+        let key = UnboundKey::new(&AES_256_GCM, hmac::sign(&secret, b"piron/key").as_ref())
             .map_err(|_| anyhow!("bad key length"))?;
         Ok(Self {
             phone,
@@ -126,7 +124,7 @@ impl Keys {
         };
         ensure!(
             version == VERSION,
-            "message format {version} is unknown; update Ludolph"
+            "message format {version} is unknown; update Piron"
         );
         ensure!(sealed.len() >= HEADER, "a message too short");
         let nonce: [u8; NONCE_LEN] = sealed[1..HEADER].try_into().context("bad nonce")?;
@@ -180,9 +178,9 @@ mod tests {
 
     // Shared with the phone app's seal.js: change both together.
     const SECRET: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
-    const PHONE: &str = "qf1syN8L0ri6_W_o_Q6pYdOXB4FnBEZyH7IKLMUOCq0";
+    const PHONE: &str = "HiwoqXy-OWGQCw2wKuNtD3pB1uTDCOfkVktpwp9-PtM";
     const SEALED_AT: u64 = 1_700_000_000_000;
-    const SEALED: &str = "AQcHBwcHBwcHBwcHB-rmwF5EwJQr_SVTFIOQC9hXniqNm4CHwM_pJifdcQ9PK6fv";
+    const SEALED: &str = "AQcHBwcHBwcHBwcHB6DtTGVkvZbwDcOdemf6cQCwG9zVynYxH9ShiDo60P794jUP";
 
     #[test]
     fn the_test_vectors_hold() {

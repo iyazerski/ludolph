@@ -1,5 +1,5 @@
 //! Sign-in runs pi's own login in a pi with `pi-setup.js`, which reports pi's steps as notifications
-//! and asks pi's questions as dialogs. That pi has no terminal or browser, so Ludolph opens pages.
+//! and asks pi's questions as dialogs. That pi has no terminal or browser, so Piron opens pages.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -36,7 +36,7 @@ pub struct State {
     pub browser: Option<String>,
     pub device_code: Option<DeviceCode>,
     pub prompt: Option<Prompt>,
-    /// Something pi says to do outside Ludolph, such as a command to run.
+    /// Something pi says to do outside Piron, such as a command to run.
     pub note: Option<String>,
     pub result: Option<Outcome>,
 }
@@ -80,7 +80,7 @@ pub struct Outcome {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Step {
-    ludolph_sign_in: StepBody,
+    piron_sign_in: StepBody,
 }
 
 #[derive(Deserialize)]
@@ -333,7 +333,7 @@ impl Relay {
         let text = if method == "notify" { message } else { title };
         let Some(body) = text
             .and_then(|t| serde_json::from_str::<Step>(&t).ok())
-            .map(|s| s.ludolph_sign_in)
+            .map(|s| s.piron_sign_in)
         else {
             return;
         };

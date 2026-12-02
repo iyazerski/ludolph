@@ -1,6 +1,6 @@
-# pi behavior Ludolph relies on
+# pi behavior Piron relies on
 
-Ludolph uses pi's RPC mode (`docs/rpc.md`, `docs/rpc-extension-ui.md`), its session files (`docs/session-format.md`), and the package exports its extensions may import. These are the behaviors the code depends on that pi's docs don't promise, or that are easy to miss. Check them again when you upgrade pi. They were last checked with pi 1.5.2.
+Piron uses pi's RPC mode (`docs/rpc.md`, `docs/rpc-extension-ui.md`), its session files (`docs/session-format.md`), and the package exports its extensions may import. These are the behaviors the code depends on that pi's docs don't promise, or that are easy to miss. Check them again when you upgrade pi. They were last checked with pi 1.5.2.
 
 ## RPC
 
@@ -37,7 +37,7 @@ The Codex and Antigravity sources aren't documented, so either may change withou
 
 ## Sign-in
 
-- `ModelRuntime.login(provider, type, interaction)` reports its steps as typed events (`auth_url`, `device_code`, `info`, `progress`), and asks typed prompts (`text`, `secret`, `select`, `manual_code`). It never opens the browser itself; `pi auth login` does that, so Ludolph does too.
+- `ModelRuntime.login(provider, type, interaction)` reports its steps as typed events (`auth_url`, `device_code`, `info`, `progress`), and asks typed prompts (`text`, `secret`, `select`, `manual_code`). It never opens the browser itself; `pi auth login` does that, so Piron does too.
 - An account sign-in starts a local callback server for the browser, and also asks a `manual_code` prompt in case the page can't reach it. The prompt's signal aborts when the callback wins, and an RPC dialog then resolves with no message to the client.
 - An account sign-in's method `select` lists the browser first, and `pi auth login` takes it without asking.
 - `logout` removes only what `auth.json` stores. Environment variables and models.json stay.
@@ -55,5 +55,5 @@ The Codex and Antigravity sources aren't documented, so either may change withou
 
 ## Wishlist
 
-- An advisory lock (`flock`) on session files, so Ludolph can tell when a terminal pi has a chat open.
-- A move RPC, so moving a chat doesn't need Ludolph to rewrite the header.
+- An advisory lock (`flock`) on session files, so Piron can tell when a terminal pi has a chat open.
+- A move RPC, so moving a chat doesn't need Piron to rewrite the header.

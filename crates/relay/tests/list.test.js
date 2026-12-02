@@ -10,7 +10,7 @@ for (const slow of ["hangs", "fails"]) {
     const window = new Window({ url: "https://relay.example/#/" });
     const { document } = window;
     document.body.innerHTML = '<div id="app"></div><div id="toasts"></div>';
-    window.localStorage.setItem("ludolph.mac", "vpn");
+    window.localStorage.setItem("piron.mac", "vpn");
     const context = createContext({
       window, document, location: window.location, history: window.history,
       navigator: window.navigator, localStorage: window.localStorage,
