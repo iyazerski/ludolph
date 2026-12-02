@@ -4,6 +4,7 @@ mod client;
 mod data;
 mod dictation;
 mod labels;
+mod log;
 mod markup;
 mod paths;
 mod prefs;
@@ -109,6 +110,8 @@ pub fn run(opts: Opts) -> Result<()> {
         }
         lock
     };
+    // After the instance check, so a forwarded launch doesn't rotate the running app's log.
+    log::start(&opts.state_dir);
     #[cfg(windows)]
     rune::set_app_icon_resource(1);
     #[cfg(target_os = "windows")]
