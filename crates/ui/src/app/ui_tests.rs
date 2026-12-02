@@ -1259,7 +1259,8 @@ fn pages_swap_without_showing_through_or_sliding() {
         &[
             State::open_settings,
             |s| s.show_settings_section(Section::Appearance),
-            |s| s.show_settings_section(Section::Model),
+            |s| s.show_settings_section(Section::Providers),
+            |s| s.show_settings_section(Section::AgentTools),
             |s| s.show_settings_section(Section::Resources),
             |s| s.show_settings_section(Section::Mcp),
             |s| s.show_settings_section(Section::Phone),
@@ -1349,11 +1350,23 @@ fn test_settings() -> crate::data::Settings {
 }
 
 #[test]
-fn model_and_resource_settings_group_items_and_scroll_long_model_lists() {
+fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
         s.open_settings();
-        s.show_settings_section(Section::Model);
+        s.show_settings_section(Section::Providers);
+        let account = |provider: &str, name: &str, source: &str| crate::data::Account {
+            provider: provider.into(),
+            name: name.into(),
+            oauth: true,
+            api_key: true,
+            source: Some(source.into()),
+            label: (source == "env").then(|| "OPENAI_API_KEY".into()),
+        };
+        s.settings_page_mut().unwrap().accounts.list = Some(Ok(vec![
+            account("anthropic", "Anthropic", "stored"),
+            account("openai", "OpenAI", "env"),
+        ]));
         s.catalog = Catalog::Ready(
             serde_json::from_value(serde_json::json!({
                 "models": [
@@ -1388,12 +1401,22 @@ fn model_and_resource_settings_group_items_and_scroll_long_model_lists() {
     );
     let anthropic_card = elements
         .iter()
-        .find(|e| e.key.as_deref() == Some("chat-models-anthropic"))
-        .expect("anthropic models grouped in a card");
+        .find(|e| e.key.as_deref() == Some("provider-anthropic"))
+        .expect("anthropic account and models share a card");
     let openai_card = elements
         .iter()
-        .find(|e| e.key.as_deref() == Some("chat-models-openai"))
-        .expect("openai models grouped in a card");
+        .find(|e| e.key.as_deref() == Some("provider-openai"))
+        .expect("openai account and models share a card");
+    assert!(elements.iter().any(|e| {
+        e.path.starts_with(&anthropic_card.path) && e.text.as_deref() == Some("Sign out")
+    }));
+    assert!(
+        elements.iter().any(|e| {
+            e.path.starts_with(&openai_card.path)
+                && e.text.as_deref() == Some("From OPENAI_API_KEY")
+        }),
+        "credentials from outside pi's sign-ins say where they come from"
+    );
     let anthropic_scroll = elements
         .iter()
         .find(|e| e.key.as_deref() == Some("chat-models-scroll-anthropic"))
@@ -1431,41 +1454,6 @@ fn model_and_resource_settings_group_items_and_scroll_long_model_lists() {
         "short provider list has no scrollbar"
     );
     assert!(
-        elements.iter().all(|e| e.role != "slider"),
-        "settings uses the unified model selector rather than separate inline sliders"
-    );
-    let add_reviewer = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("review-0-trigger"))
-        .expect("adding a reviewer uses the unified model selector");
-    assert_eq!(add_reviewer.role, "combobox");
-    click(&mut ui, add_reviewer);
-    let claude_opt = ui
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("review-0-option-anthropic/claude-1"))
-        .expect("clicking unset reviewer opens the searchable model list");
-    click(&mut ui, &claude_opt);
-    assert_eq!(
-        ui.elements()
-            .iter()
-            .find(|e| e.key.as_deref() == Some("review-0-reasoning"))
-            .expect("picking a reasoning reviewer opens the effort card with its pill slider")
-            .role,
-        "slider"
-    );
-    assert!(
-        ui.elements()
-            .iter()
-            .any(|e| e.key.as_deref() == Some("review-1-trigger")),
-        "a picked reviewer leaves a row for adding another"
-    );
-    ui.update(|s, _| {
-        s.settings_page_mut().unwrap().close_open_picker();
-    });
-    settle(&mut ui);
-    let elements = ui.elements();
-    assert!(
         anthropic_scroll.rect[3] < 6.0 * 45.0,
         "provider scroll list shows five and a half rows: {:?}",
         anthropic_scroll.rect
@@ -1482,10 +1470,11 @@ fn model_and_resource_settings_group_items_and_scroll_long_model_lists() {
     // Scroll the settings page down so the anthropic list is in view, then wheel inside it.
     let page_scroll = elements
         .iter()
-        .find(|e| e.key.as_deref() == Some("settings-model-page"))
+        .find(|e| e.key.as_deref() == Some("settings-providers-page"))
         .unwrap();
-    let [px, py, pw, ph] = page_scroll.rect;
-    ui.wheel(px + pw / 2.0, py + ph / 2.0, -400.0);
+    // At the page's edge, so the wheel can't land in a model list.
+    let [px, py, _, ph] = page_scroll.rect;
+    ui.wheel(px + 8.0, py + ph / 2.0, -400.0);
     settle(&mut ui);
     let elements = ui.elements();
     let anthropic_scroll = elements
@@ -1530,6 +1519,59 @@ fn model_and_resource_settings_group_items_and_scroll_long_model_lists() {
         thumb_after > thumb_before + 5.0,
         "scrolling moves the visible scrollbar thumb down: {thumb_before} -> {thumb_after}"
     );
+
+    // A tool's model pickers show while it's on.
+    ui.update(|s, _| s.show_settings_section(Section::AgentTools));
+    settle(&mut ui);
+    assert!(
+        ui.elements()
+            .iter()
+            .all(|e| e.key.as_deref() != Some("review-0-trigger")
+                && e.key.as_deref() != Some("gui-model-trigger")),
+        "tools that are off hide their model pickers"
+    );
+    ui.update(|s, _| {
+        s.change_settings(|v| {
+            v.second_opinion = true;
+            v.browser_use = true;
+        });
+    });
+    settle(&mut ui);
+    let elements = ui.elements();
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.key.as_deref() == Some("gui-model-trigger"))
+    );
+    let add_reviewer = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("review-0-trigger"))
+        .expect("adding a reviewer uses the unified model selector");
+    assert_eq!(add_reviewer.role, "combobox");
+    click(&mut ui, add_reviewer);
+    let claude_opt = ui
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("review-0-option-anthropic/claude-1"))
+        .expect("clicking unset reviewer opens the searchable model list");
+    click(&mut ui, &claude_opt);
+    assert_eq!(
+        ui.elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some("review-0-reasoning"))
+            .expect("picking a reasoning reviewer opens the effort card with its pill slider")
+            .role,
+        "slider"
+    );
+    assert!(
+        ui.elements()
+            .iter()
+            .any(|e| e.key.as_deref() == Some("review-1-trigger")),
+        "a picked reviewer leaves a row for adding another"
+    );
+    ui.update(|s, _| {
+        s.settings_page_mut().unwrap().close_open_picker();
+    });
 
     // Skills and extensions group by source.
     ui.update(|s, _| {
