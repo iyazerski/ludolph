@@ -68,9 +68,8 @@ fn detail(output: &Output) -> String {
 
 pub async fn inspect() -> Result<Status> {
     let script = format!(
+        "set -eu\n{FIND_PI_SNIPPET}\n{}",
         r#"
-set -eu
-{FIND_PI_SNIPPET}
 printf '%s\n' "$WSL_DISTRO_NAME"
 if [ "$("$HOME/.local/bin/ludolph" --version 2>/dev/null || true)" != "$1" ]; then
     echo engine
@@ -127,9 +126,8 @@ fi
 
 pub async fn inspect_pi() -> Result<Option<PiInfo>> {
     let script = format!(
+        "set -eu\n{FIND_PI_SNIPPET}\n{}",
         r#"
-set -eu
-{FIND_PI_SNIPPET}
 printf '%s\n' "$WSL_DISTRO_NAME"
 if pi_bin=$(find_pi); then
     printf '%s\n' "$pi_bin"
