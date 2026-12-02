@@ -11,7 +11,7 @@ On an Apple silicon Mac, with no chat working:
 | Engine | under 30 MB | about 0%: event-driven, no polling timers |
 | App, windows hidden | under 60 MB | about 0%: no ticks while hidden |
 | App, main window open | under 150 MB | about 0% when nothing changes on screen |
-| pi | one process per chat that's working or was used in the last 5 minutes | — |
+| pi | one process per chat that's working or was used in the last 5 minutes | - |
 
 ## What keeps it there
 

@@ -1,10 +1,10 @@
 <!doctype html>
 <!-- Source of site/assets/resources-{light,dark}.png. Render from the repo root with:
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
-    --force-device-scale-factor=2 --window-size=1280,640 --screenshot=site/assets/resources-light.png \
+    --force-device-scale-factor=2 --window-size=1200,520 --screenshot=site/assets/resources-light.png \
     "file://$PWD/scripts/resources-chart.html?theme=light"
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
-    --force-device-scale-factor=2 --window-size=1280,640 --screenshot=site/assets/resources-dark.png \
+    --force-device-scale-factor=2 --window-size=1200,520 --screenshot=site/assets/resources-dark.png \
     "file://$PWD/scripts/resources-chart.html?theme=dark"
 -->
 <html>
@@ -12,355 +12,252 @@
 <meta charset="utf-8">
 <style>
   :root {
-    --canvas: #f5f5f3;
-    --card: #ffffff;
-    --card-border: #e5e7eb;
-    --title: #111318;
-    --sub: #545b68;
+    --bg: #ffffff;
+    --text: #14171d;
+    --sub: #575f6d;
     --muted: #6b7280;
-    --faint: #8b93a1;
-    --track: #eff1f5;
-    --bar: #cbd2dc;
-    --bar-text: #374151;
+    --grid: #e5e7eb;
+    --axis: #9ca3af;
+    --bar: #c4cbd6;
     --accent: #2563eb;
-    --accent-soft: rgba(37, 99, 235, 0.08);
-    --accent-border: rgba(37, 99, 235, 0.28);
-    --accent-text: #1d4ed8;
-    --pill-bg: #ffffff;
-    --pill-border: #e5e7eb;
+    --val: #374151;
   }
   html.dark {
-    --canvas: #13161c;
-    --card: #191d26;
-    --card-border: #262c38;
-    --title: #f3f4f6;
-    --sub: #9aa2b1;
-    --muted: #8b94a5;
-    --faint: #6c7587;
-    --track: #232834;
-    --bar: #475266;
-    --bar-text: #d1d5db;
-    --accent: #3b82f6;
-    --accent-soft: rgba(59, 130, 246, 0.13);
-    --accent-border: rgba(96, 165, 250, 0.35);
-    --accent-text: #60a5fa;
-    --pill-bg: #191d26;
-    --pill-border: #262c38;
+    --bg: #0f1115;
+    --text: #eceef2;
+    --sub: #98a0ae;
+    --muted: #7c8596;
+    --grid: #222733;
+    --axis: #475063;
+    --bar: #3d4658;
+    --accent: #60a5fa;
+    --val: #c9d0dc;
   }
 
   * { box-sizing: border-box; margin: 0; }
   html, body {
-    width: 1280px;
-    height: 640px;
+    width: 1200px;
+    height: 520px;
     overflow: hidden;
   }
   body {
-    background: var(--canvas);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
-    color: var(--title);
-    padding: 36px 44px 28px;
+    padding: 36px 48px 32px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
   }
 
-  .header {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 24px;
-  }
-  .header h1 {
-    font-size: 30px;
+  .head h1 {
+    font-size: 22px;
     font-weight: 700;
-    letter-spacing: -0.025em;
-    color: var(--title);
-    line-height: 1.15;
-  }
-  .header .sub {
-    margin-top: 6px;
-    font-size: 14.5px;
-    color: var(--sub);
-  }
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 6px 12px;
-    border-radius: 999px;
-    background: var(--accent-soft);
-    border: 1px solid var(--accent-border);
-    color: var(--accent-text);
-    font-size: 12.5px;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-  .badge-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent);
-  }
-
-  .grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 22px;
-    margin-top: 20px;
-  }
-
-  .card {
-    background: var(--card);
-    border: 1px solid var(--card-border);
-    border-radius: 14px;
-    padding: 20px 24px 18px;
-  }
-  .card-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    margin-bottom: 16px;
-  }
-  .card-title {
-    font-size: 15.5px;
-    font-weight: 650;
-    color: var(--title);
-    letter-spacing: -0.01em;
-  }
-  .card-unit {
-    font-size: 12px;
-    color: var(--muted);
-    font-weight: 500;
-  }
-
-  .rows {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .row {
-    display: grid;
-    grid-template-columns: 158px 1fr 68px;
-    align-items: center;
-    gap: 12px;
-    padding: 4px 8px;
-    margin: 0 -8px;
-    border-radius: 8px;
-  }
-  .row.hero {
-    background: var(--accent-soft);
-    outline: 1px solid var(--accent-border);
-    padding: 6px 8px;
-  }
-
-  .label {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-  .name {
-    font-size: 13.5px;
-    font-weight: 600;
-    color: var(--title);
+    letter-spacing: -0.02em;
     line-height: 1.2;
+    color: var(--text);
   }
-  .row.hero .name {
-    color: var(--accent-text);
-    font-weight: 700;
-  }
-  .stack {
-    font-size: 11px;
-    color: var(--muted);
-    margin-top: 1px;
-  }
-
-  .track {
-    height: 14px;
-    border-radius: 7px;
-    background: var(--track);
-    overflow: hidden;
-    position: relative;
-  }
-  .fill {
-    height: 100%;
-    border-radius: 7px;
-    background: var(--bar);
-  }
-  .row.hero .fill {
-    background: var(--accent);
-  }
-
-  .val {
-    text-align: right;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--bar-text);
-    white-space: nowrap;
-  }
-  .row.hero .val {
-    color: var(--accent-text);
-    font-weight: 700;
-  }
-
-  .highlights {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 14px;
-    margin-top: 16px;
-  }
-  .pill {
-    background: var(--pill-bg);
-    border: 1px solid var(--pill-border);
-    border-radius: 10px;
-    padding: 11px 15px;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .pill strong {
-    font-size: 13px;
-    font-weight: 650;
-    color: var(--title);
-  }
-  .pill span {
-    font-size: 12px;
+  .head p {
+    margin-top: 5px;
+    font-size: 14px;
     color: var(--sub);
   }
 
-  .disclaimer {
-    margin-top: 14px;
+  .chart-wrap {
+    margin-top: 18px;
+  }
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .panel-title {
+    font-size: 13px;
+    font-weight: 600;
+    fill: var(--text);
+  }
+  .panel-unit {
+    font-size: 12px;
+    font-weight: 400;
+    fill: var(--muted);
+  }
+  .y-label {
+    font-size: 13.5px;
+    font-weight: 500;
+    fill: var(--text);
+    text-anchor: end;
+  }
+  .y-label.hero {
+    font-weight: 700;
+    fill: var(--accent);
+  }
+  .y-sub {
+    font-size: 11px;
+    fill: var(--muted);
+    text-anchor: end;
+  }
+  .tick {
     font-size: 11.5px;
-    color: var(--faint);
-    text-align: center;
+    fill: var(--muted);
+    font-variant-numeric: tabular-nums;
+    text-anchor: middle;
+  }
+  .val {
+    font-size: 12.5px;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-weight: 500;
+    fill: var(--val);
+  }
+  .val.hero {
+    font-weight: 700;
+    fill: var(--accent);
+  }
+  .grid-line {
+    stroke: var(--grid);
+    stroke-width: 1;
+  }
+  .axis-line {
+    stroke: var(--axis);
+    stroke-width: 1.25;
+  }
+  .bar {
+    fill: var(--bar);
+  }
+  .bar.hero {
+    fill: var(--accent);
+  }
+
+  .foot {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .foot-main {
+    font-size: 13px;
+    color: var(--sub);
+  }
+  .foot-note {
+    font-size: 11.5px;
+    color: var(--muted);
   }
 </style>
 </head>
 <body>
-  <div>
-    <div class="header">
-      <div>
-        <h1>Built for speed, not bloat</h1>
-        <p class="sub">Typical desktop footprint while open and idle — lower is better.</p>
-      </div>
-      <div class="badge"><span class="badge-dot"></span>Rust · Apple Metal · Zero Electron</div>
-    </div>
-
-    <div class="grid">
-      <div class="card">
-        <div class="card-head">
-          <span class="card-title">Memory usage (RAM)</span>
-          <span class="card-unit">App open, idle · MB</span>
-        </div>
-        <div class="rows">
-          <div class="row hero">
-            <div class="label"><span class="name">Piron</span><span class="stack">Rust · Metal (&lt;30 MB engine)</span></div>
-            <div class="track"><div class="fill" style="width: 11.2%"></div></div>
-            <div class="val">~135 MB</div>
-          </div>
-          <div class="row">
-            <div class="label"><span class="name">MonoCode</span><span class="stack">Tauri · WebView</span></div>
-            <div class="track"><div class="fill" style="width: 29%"></div></div>
-            <div class="val">~350 MB</div>
-          </div>
-          <div class="row">
-            <div class="label"><span class="name">Zeron</span><span class="stack">Native · Engine + UI</span></div>
-            <div class="track"><div class="fill" style="width: 54%"></div></div>
-            <div class="val">~650 MB</div>
-          </div>
-          <div class="row">
-            <div class="label"><span class="name">T3 Code</span><span class="stack">Electron</span></div>
-            <div class="track"><div class="fill" style="width: 67%"></div></div>
-            <div class="val">~800 MB</div>
-          </div>
-          <div class="row">
-            <div class="label"><span class="name">Paseo</span><span class="stack">Electron · Daemon</span></div>
-            <div class="track"><div class="fill" style="width: 71%"></div></div>
-            <div class="val">~850 MB</div>
-          </div>
-          <div class="row">
-            <div class="label"><span class="name">Claude Desktop</span><span class="stack">Electron</span></div>
-            <div class="track"><div class="fill" style="width: 75%"></div></div>
-            <div class="val">~900 MB</div>
-          </div>
-          <div class="row">
-            <div class="label"><span class="name">Codex Desktop</span><span class="stack">Electron</span></div>
-            <div class="track"><div class="fill" style="width: 100%"></div></div>
-            <div class="val">~1.2 GB</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head">
-          <span class="card-title">Idle CPU usage</span>
-          <span class="card-unit">App open, no active turn · % core</span>
-        </div>
-        <div class="rows">
-          <div class="row hero">
-            <div class="label"><span class="name">Piron</span><span class="stack">Event-driven, no polling</span></div>
-            <div class="track"><div class="fill" style="width: 14px"></div></div>
-            <div class="val">~0%</div>
-          </div>
-          <div class="row">
-            <div class="label"><span class="name">MonoCode</span><span class="stack">Tauri · WebView</span></div>
-            <div class="track"><div class="fill" style="width: 12%"></div></div>
-            <div class="val">~1.5%</div>
-          </div>
-          <div class="row">
-            <div class="label"><span class="name">T3 Code</span><span class="stack">Electron</span></div>
-            <div class="track"><div class="fill" style="width: 22%"></div></div>
-            <div class="val">~3%</div>
-          </div>
-          <div class="row">
-            <div class="label"><span class="name">Paseo</span><span class="stack">Electron · Daemon</span></div>
-            <div class="track"><div class="fill" style="width: 30%"></div></div>
-            <div class="val">~4%</div>
-          </div>
-          <div class="row">
-            <div class="label"><span class="name">Claude Desktop</span><span class="stack">Electron</span></div>
-            <div class="track"><div class="fill" style="width: 58%"></div></div>
-            <div class="val">~8%</div>
-          </div>
-          <div class="row">
-            <div class="label"><span class="name">Zeron</span><span class="stack">Native · Engine + UI</span></div>
-            <div class="track"><div class="fill" style="width: 85%"></div></div>
-            <div class="val">~12%</div>
-          </div>
-          <div class="row">
-            <div class="label"><span class="name">Codex Desktop</span><span class="stack">Electron</span></div>
-            <div class="track"><div class="fill" style="width: 92%"></div></div>
-            <div class="val">~12%+</div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="highlights">
-      <div class="pill">
-        <strong>Runs on Apple Metal</strong>
-        <span>GPU-accelerated Rust UI via Rune, no Chromium or WebView.</span>
-      </div>
-      <div class="pill">
-        <strong>Under 30 MB engine</strong>
-        <span>Closing the window frees GPU memory while agents stay live.</span>
-      </div>
-      <div class="pill">
-        <strong>Idle agents auto-sleep</strong>
-        <span>Unused pi processes stop after 5 min, keeping RAM flat.</span>
-      </div>
-    </div>
+  <div class="head">
+    <h1>Idle memory and CPU usage</h1>
+    <p>Typical footprint with the desktop app open and no active agent turn (lower is better).</p>
   </div>
 
-  <p class="disclaimer">
-    Approximate typical values on Apple silicon (macOS) with the app open and idle. Actual usage varies by machine, OS, version, and number of active sessions.
-  </p>
+  <div class="chart-wrap">
+    <svg id="chart" viewBox="0 0 1104 342" xmlns="http://www.w3.org/2000/svg"></svg>
+  </div>
+
+  <div class="foot">
+    <p class="foot-main">Piron runs natively in Rust on Apple Metal (under 30 MB for its background engine) and stops idle pi processes after 5 minutes.</p>
+    <p class="foot-note">Approximate values on Apple silicon (macOS). Actual RAM and CPU usage varies by machine, OS, app version, and number of open sessions.</p>
+  </div>
 
   <script>
     const params = new URLSearchParams(location.search);
     if (params.get("theme") === "dark") document.documentElement.classList.add("dark");
+
+    const rows = [
+      { name: "Piron",          stack: "Rust · Metal",    ram: 135,  ramText: "~135 MB", cpu: 0.2,  cpuText: "~0%",    hero: true },
+      { name: "MonoCode",       stack: "Tauri · WebView", ram: 350,  ramText: "~350 MB", cpu: 1.5,  cpuText: "~1.5%" },
+      { name: "Zeron",          stack: "Native",          ram: 650,  ramText: "~650 MB", cpu: 12.0, cpuText: "~12%" },
+      { name: "T3 Code",        stack: "Electron",        ram: 800,  ramText: "~800 MB", cpu: 3.0,  cpuText: "~3%" },
+      { name: "Paseo",          stack: "Electron",        ram: 850,  ramText: "~850 MB", cpu: 4.0,  cpuText: "~4%" },
+      { name: "Claude Desktop", stack: "Electron",        ram: 900,  ramText: "~900 MB", cpu: 8.0,  cpuText: "~8%" },
+      { name: "Codex Desktop",  stack: "Electron",        ram: 1200, ramText: "~1.2 GB", cpu: 12.5, cpuText: "~12%+" },
+    ];
+
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.getElementById("chart");
+    const el = (tag, attrs = {}, text) => {
+      const n = document.createElementNS(ns, tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+      if (text !== undefined) n.textContent = text;
+      return n;
+    };
+
+    const topY = 34;
+    const rowStep = 40;
+    const barH = 22;
+    const chartBottom = topY + rows.length * rowStep + 4;
+
+    // Two plot areas sharing the left y-axis labels
+    const ramX0 = 172, ramW = 392, ramMax = 1200;
+    const cpuX0 = 678, cpuW = 354, cpuMax = 15;
+
+    // Panel headers
+    svg.appendChild(el("text", { x: ramX0, y: 15, class: "panel-title" }, "Memory (RAM)"));
+    svg.appendChild(el("text", { x: ramX0 + 102, y: 15, class: "panel-unit" }, "MB"));
+    svg.appendChild(el("text", { x: cpuX0, y: 15, class: "panel-title" }, "Idle CPU"));
+    svg.appendChild(el("text", { x: cpuX0 + 62, y: 15, class: "panel-unit" }, "% of one core"));
+
+    // Gridlines & ticks - RAM
+    for (const t of [0, 300, 600, 900, 1200]) {
+      const x = ramX0 + (t / ramMax) * ramW;
+      svg.appendChild(el("line", {
+        x1: x, y1: topY - 4, x2: x, y2: chartBottom,
+        class: t === 0 ? "axis-line" : "grid-line",
+      }));
+      svg.appendChild(el("text", { x, y: chartBottom + 18, class: "tick" }, t === 1200 ? "1,200" : String(t)));
+    }
+
+    // Gridlines & ticks - CPU
+    for (const t of [0, 5, 10, 15]) {
+      const x = cpuX0 + (t / cpuMax) * cpuW;
+      svg.appendChild(el("line", {
+        x1: x, y1: topY - 4, x2: x, y2: chartBottom,
+        class: t === 0 ? "axis-line" : "grid-line",
+      }));
+      svg.appendChild(el("text", { x, y: chartBottom + 18, class: "tick" }, t + "%"));
+    }
+
+    // Bottom axis baselines
+    svg.appendChild(el("line", { x1: ramX0, y1: chartBottom, x2: ramX0 + ramW, y2: chartBottom, class: "axis-line" }));
+    svg.appendChild(el("line", { x1: cpuX0, y1: chartBottom, x2: cpuX0 + cpuW, y2: chartBottom, class: "axis-line" }));
+
+    // Bars & labels
+    rows.forEach((r, i) => {
+      const y = topY + i * rowStep + 6;
+      const cy = y + barH / 2;
+
+      // Shared y-axis label
+      svg.appendChild(el("text", {
+        x: ramX0 - 14, y: cy - 1,
+        class: "y-label" + (r.hero ? " hero" : ""),
+      }, r.name));
+      svg.appendChild(el("text", {
+        x: ramX0 - 14, y: cy + 12,
+        class: "y-sub",
+      }, r.stack));
+
+      // RAM bar (flat left edge on axis, crisp 2px right radius)
+      const rw = Math.max(4, (r.ram / ramMax) * ramW);
+      svg.appendChild(el("path", {
+        d: `M${ramX0},${y} H${ramX0 + rw - 2} Q${ramX0 + rw},${y} ${ramX0 + rw},${y + 2} V${y + barH - 2} Q${ramX0 + rw},${y + barH} ${ramX0 + rw - 2},${y + barH} H${ramX0} Z`,
+        class: "bar" + (r.hero ? " hero" : ""),
+      }));
+      svg.appendChild(el("text", {
+        x: ramX0 + rw + 8, y: cy + 4,
+        class: "val" + (r.hero ? " hero" : ""),
+      }, r.ramText));
+
+      // CPU bar
+      const cw = Math.max(4, (r.cpu / cpuMax) * cpuW);
+      svg.appendChild(el("path", {
+        d: `M${cpuX0},${y} H${cpuX0 + cw - 2} Q${cpuX0 + cw},${y} ${cpuX0 + cw},${y + 2} V${y + barH - 2} Q${cpuX0 + cw},${y + barH} ${cpuX0 + cw - 2},${y + barH} H${cpuX0} Z`,
+        class: "bar" + (r.hero ? " hero" : ""),
+      }));
+      svg.appendChild(el("text", {
+        x: cpuX0 + cw + 8, y: cy + 4,
+        class: "val" + (r.hero ? " hero" : ""),
+      }, r.cpuText));
+    });
   </script>
 </body>
 </html>

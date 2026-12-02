@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Piron — Tiny and fast native app for coding agents</title>
-  <meta name="description" content="A tiny, fast native Rust app for coding agents on Apple Metal, Linux, and Windows. Ready right after install, powered by pi, with a floating quick window and an end-to-end encrypted phone app.">
+  <title>Piron - A calm home for your coding agents</title>
+  <meta name="description" content="A tiny, fast ADE for macOS, Linux, and Windows. Native Rust on Apple Metal, ready right after install, with a floating quick window and an end-to-end encrypted phone app.">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
 
@@ -13,13 +13,13 @@
   <link rel="canonical" href="https://iyazerski.github.io/piron/">
 
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Piron — Tiny and fast, so you can focus on agentic work">
-  <meta property="og:description" content="A lightweight, native Rust app for coding agents on Apple Metal, Linux, and Windows — ready right after install, powered by pi.">
+  <meta property="og:title" content="Piron - A calm home for your coding agents">
+  <meta property="og:description" content="A tiny, fast ADE for macOS, Linux, and Windows - ready right after install, powered by pi.">
   <meta property="og:url" content="https://iyazerski.github.io/piron/">
   <meta property="og:image" content="https://iyazerski.github.io/piron/assets/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Piron — Tiny and fast, so you can focus on agentic work">
-  <meta name="twitter:description" content="A lightweight, native Rust app for coding agents on Apple Metal, Linux, and Windows — ready right after install, powered by pi.">
+  <meta name="twitter:title" content="Piron - A calm home for your coding agents">
+  <meta name="twitter:description" content="A tiny, fast ADE for macOS, Linux, and Windows - ready right after install, powered by pi.">
   <meta name="twitter:image" content="https://iyazerski.github.io/piron/assets/social-preview.png">
 
   <style>
@@ -147,21 +147,40 @@
       text-align: center;
     }
 
+    .hero-brand {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      margin: 0 auto 14px;
+    }
+    .hero-brand img {
+      display: block;
+      width: clamp(46px, 6vw, 60px);
+      height: clamp(46px, 6vw, 60px);
+      border-radius: 13px;
+    }
     h1 {
-      margin: 0 auto 16px;
-      max-width: 17ch;
-      font-size: clamp(2.25rem, 5.4vw, 3.5rem);
-      font-weight: 700;
-      line-height: 1.08;
-      letter-spacing: -0.03em;
-      text-wrap: balance;
+      margin: 0;
+      font-size: clamp(2.6rem, 6vw, 3.8rem);
+      font-weight: 750;
+      line-height: 1.05;
+      letter-spacing: -0.035em;
+    }
+    .tagline {
+      margin: 0 auto 14px;
+      font-size: clamp(1.25rem, 2.5vw, 1.6rem);
+      font-weight: 600;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+      color: var(--text);
     }
 
     .lead {
       max-width: 56ch;
       margin: 0 auto 30px;
-      font-size: clamp(1.05rem, 1.9vw, 1.18rem);
-      line-height: 1.55;
+      font-size: clamp(1rem, 1.8vw, 1.12rem);
+      line-height: 1.58;
       color: var(--muted);
     }
 
@@ -214,7 +233,7 @@
     .secondary-btn .ver:empty { display: none; }
 
     .note {
-      max-width: 520px;
+      max-width: 620px;
       margin: 14px auto 0;
       font-size: 13.5px;
       color: var(--muted);
@@ -235,7 +254,7 @@
     }
     .chart-shot {
       margin-top: 28px;
-      border-radius: 14px;
+      border-radius: 10px;
       overflow: hidden;
       border: 1px solid var(--line);
     }
@@ -638,10 +657,14 @@
 
   <main>
     <div class="hero wrap">
-      <h1>Tiny and fast, so you can focus on agentic work.</h1>
+      <div class="hero-brand">
+        <img src="icon.svg" alt="" width="60" height="60">
+        <h1>Piron</h1>
+      </div>
+      <p class="tagline">A calm home for your coding agents.</p>
       <p class="lead">
-        A native Rust app for coding agents on Apple Metal, Linux, and Windows — ready right after install.
-        Lightweight alternative to heavy Electron ADEs, with a floating quick window on <kbd>⌃⌥Space</kbd> and an end-to-end encrypted phone app.
+        A tiny, fast ADE for macOS, Linux, and Windows.
+        Ready right after install, with a floating quick window on <kbd>⌃⌥Space</kbd> and an end-to-end encrypted phone app.
       </p>
 
       <p id="mobile-note" class="note" hidden></p>
@@ -669,9 +692,9 @@
 
     <section class="section">
       <div class="wrap">
-        <h2>Focused on what matters, without the bloat</h2>
+        <h2>Light, focused, and ready to go</h2>
         <p class="section-intro">
-          Built from scratch in Rust to stay tiny and responsive on any machine. No Electron, no web view, no unused clutter — just a fast workspace over one of the leanest coding harnesses available.
+          Built from scratch in Rust to stay tiny and responsive on any machine. No Electron, no web view, no unused clutter - just a fast workspace over one of the leanest coding harnesses available.
         </p>
 
         <div class="features-grid">
@@ -681,7 +704,7 @@
           </div>
           <div>
             <h3>Native Rust on Apple Metal</h3>
-            <p>Powered by <a href="https://github.com/anomalyco/rune">Rune</a> — GPU-accelerated directly on Apple Metal on macOS, native on Linux and Windows. Its under-30 MB background engine keeps agents and your phone connected even when the window is closed.</p>
+            <p>Powered by <a href="https://github.com/anomalyco/rune">Rune</a> - GPU-accelerated directly on Apple Metal on macOS, native on Linux and Windows. Its under-30 MB background engine keeps agents and your phone connected even when the window is closed.</p>
           </div>
           <div>
             <h3>Lean, cost-efficient harness</h3>
@@ -689,7 +712,7 @@
           </div>
           <div>
             <h3>Three clean ways to steer agents</h3>
-            <p>A full window grouped by project, a floating quick window on <kbd>⌃⌥Space</kbd>, and an end-to-end encrypted phone app with push notifications — plus optional Tool routing, Second opinion, Browser use, and Computer use in Settings.</p>
+            <p>A full window grouped by project, a floating quick window on <kbd>⌃⌥Space</kbd>, and an end-to-end encrypted phone app with push notifications - plus optional Tool routing, Second opinion, Browser use, and Computer use in Settings.</p>
           </div>
         </div>
 
@@ -717,7 +740,7 @@
         <div class="chart-shot">
           <picture>
             <source media="(prefers-color-scheme: dark)" srcset="assets/resources-dark.png">
-            <img src="assets/resources-light.png" width="1280" height="640" alt="Approximate RAM and idle CPU comparison of Piron vs MonoCode, Zeron, T3 Code, Paseo, Claude Desktop, and Codex Desktop">
+            <img src="assets/resources-light.png" width="1200" height="520" alt="Approximate RAM and idle CPU comparison of Piron vs MonoCode, Zeron, T3 Code, Paseo, Claude Desktop, and Codex Desktop">
           </picture>
         </div>
       </div>
