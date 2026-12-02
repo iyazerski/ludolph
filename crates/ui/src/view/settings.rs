@@ -1876,19 +1876,7 @@ fn pi_about(s: &State, k: &Kit) -> Vec<El> {
                     ),
                 ),
             };
-            vec![
-                state_row(k, format!("pi {}", info.version), hint, actions),
-                wide(
-                    k,
-                    "Location",
-                    text(info.location.clone())
-                        .font(k.ty.ui)
-                        .color(k.c.text_muted)
-                        .selectable(true)
-                        .truncate()
-                        .min_w(0.0),
-                ),
-            ]
+            vec![state_row(k, format!("pi {}", info.version), hint, actions)]
         }
         PiState::Missing => vec![state_row(
             k,

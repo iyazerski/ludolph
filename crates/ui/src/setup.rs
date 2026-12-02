@@ -81,14 +81,9 @@ pub async fn inspect_pi() -> Result<Option<PiInfo>> {
             return Ok(None);
         };
         let version = read_pi_version(&pi).await?;
-        let home = std::env::var_os("HOME").map(PathBuf::from);
-        let location = match home.and_then(|home| pi.strip_prefix(home).ok().map(Path::to_owned)) {
-            Some(rest) => Path::new("~").join(rest),
-            None => pi,
-        };
         Ok(Some(PiInfo {
             version,
-            location: location.display().to_string(),
+            location: pi.display().to_string(),
         }))
     }
 }

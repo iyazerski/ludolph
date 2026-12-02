@@ -225,7 +225,7 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
         s.show_settings_section(Section::About);
         s.setup.pi = PiState::Installed(PiInfo {
             version: "1.7.0".into(),
-            location: "~/.pi/agent/bin/pi".into(),
+            location: "/Users/test/.pi/agent/bin/pi".into(),
         });
         s.settings_page_mut().unwrap().update = Update::Latest;
         s.setup.pi_update = Some(Update::Available("1.8.0".into()));
@@ -235,7 +235,6 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
     let has_text = |text: &str| elements.iter().any(|e| e.text.as_deref() == Some(text));
     assert!(has_text("Piron is up to date"));
     assert!(has_text("pi 1.7.0"));
-    assert!(has_text("~/.pi/agent/bin/pi"));
     assert!(has_text("Version 1.8.0 is available."));
     assert!(
         !elements.iter().any(|e| e.label.as_deref() == Some("Quit")),
