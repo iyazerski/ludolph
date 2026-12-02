@@ -12,7 +12,6 @@ mod model_selector;
 mod project;
 mod queue;
 mod settings;
-#[cfg(windows)]
 mod setup;
 mod sidebar;
 mod theme;
@@ -33,14 +32,12 @@ pub const CORNER: f32 = 14.0;
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.zoom(s.prefs.borrow().text_size.zoom());
     cx.tab_into_view();
-    #[cfg(windows)]
-    if s.window == Window::Main
-        && !matches!(s.page, Page::Settings(_))
-        && let Some(status) = &s.wsl_setup
-        && !matches!(status, crate::wsl::Status::Ready)
-    {
-        let k = &theme::get(s.prefs.borrow().accent).base;
-        return rune_kit::root(setup::view(status, k), toast(s, k));
+    if s.shows_setup() {
+        let theme = theme::get(s.prefs.borrow().accent);
+        let mut layer = Vec::new();
+        let body = setup::view(s, theme, &mut layer);
+        layer.extend(note_toast(s, &theme.base));
+        return rune_kit::root(body, layer);
     }
     match s.window {
         Window::Quick => quick(s),
@@ -165,35 +162,46 @@ fn toast(s: &State, k: &Kit) -> Option<El> {
             k,
         )
     });
-    let note = s.toast.as_ref().map(|t| {
-        let mut toast = Toast::new("toast", t.title.clone());
-        if !t.body.is_empty() {
-            toast = toast.description(t.body.clone());
-        }
-        if t.kind == ToastKind::Failure {
-            toast = toast.icon(k, &icons::ALERT);
-        }
+    let note = toast_card(s, k);
+    if updated.is_none() && release.is_none() && note.is_none() {
+        return None;
+    }
+    Some(toast_region(updated.into_iter().chain(release).chain(note)))
+}
+
+fn note_toast(s: &State, k: &Kit) -> Option<El> {
+    toast_card(s, k).map(|note| toast_region(std::iter::once(note)))
+}
+
+fn toast_card(s: &State, k: &Kit) -> Option<El> {
+    let t = s.toast.as_ref()?;
+    let mut toast = Toast::new("toast", t.title.clone());
+    if !t.body.is_empty() {
+        toast = toast.description(t.body.clone());
+    }
+    if t.kind == ToastKind::Failure {
+        toast = toast.icon(k, &icons::ALERT);
+    }
+    Some(
         toast
             .on_close(|s: &mut State| s.toast = None)
             .build(k)
             .w_full()
             .max_w(320.0)
             .radius(18.0)
-            .transition(Transition::move_edge(Edge::Top))
-    });
-    if updated.is_none() && release.is_none() && note.is_none() {
-        return None;
-    }
-    Some(
-        col()
-            .key("toast-region")
-            .role("region")
-            .label("Notifications")
-            .pin(Some(16.0), Some(16.0), Some(16.0), None)
-            .items_center()
-            .gap(8.0)
-            .children(updated.into_iter().chain(release).chain(note)),
+            .transition(Transition::move_edge(Edge::Top)),
     )
+}
+
+fn toast_region(items: impl IntoIterator<Item = El>) -> El {
+    col()
+        .key("toast-region")
+        .role("region")
+        .label("Notifications")
+        .pin(Some(16.0), Some(16.0), Some(16.0), None)
+        .items_center()
+        .gap(8.0)
+        .children(items)
 }
 
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
@@ -224,6 +232,13 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
             s.close_settings();
             return true;
         }
+    }
+    if s.shows_setup()
+        && key.key == Key::Escape
+        && let Some(page) = s.settings_state_mut()
+        && page.close_open_picker()
+    {
+        return true;
     }
     if key.is_command(',') {
         s.open_settings();

@@ -25,17 +25,22 @@ fn runtime(width: f32, window: Window) -> (tokio::runtime::Runtime, Runtime<Stat
         crate::view::view,
     ));
     let api = Api::start(&shared, app.handle(), app.handle());
+    let mut prefs = crate::prefs::Prefs::default();
+    prefs.onboarding_done = Some(true);
     let state = State::new(
         api,
         window,
-        Rc::new(RefCell::new(crate::prefs::Prefs::default())),
+        Rc::new(RefCell::new(prefs)),
         Rc::new(Cell::new(None)),
         Rc::new(Cell::new(false)),
         Rc::new(OnceCell::new()),
+        None,
     );
-    #[cfg(windows)]
     let state = State {
-        wsl_setup: Some(crate::wsl::Status::Ready),
+        setup: SetupState {
+            status: Some(crate::setup::Status::Ready),
+            ..SetupState::default()
+        },
         ..state
     };
     let text =
@@ -66,9 +71,9 @@ fn click(runtime: &mut Runtime<State>, element: &ElementInfo) {
 #[cfg(windows)]
 #[test]
 fn setup_explains_engine_consent_and_pi_steps() {
-    use crate::wsl::Status;
+    use crate::setup::Status;
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
-    ui.update(|s, _| s.wsl_setup = Some(Status::NeedsEngine("Ubuntu".into())));
+    ui.update(|s, _| s.setup.status = Some(Status::NeedsEngine("Ubuntu".into())));
     settle(&mut ui);
     let elements = ui.elements();
     assert!(
@@ -83,10 +88,11 @@ fn setup_explains_engine_consent_and_pi_steps() {
     }));
     assert!(ui.state.prefs.borrow().managed_wsl.is_none());
 
-    ui.update(|s, _| s.wsl_setup = Some(Status::NeedsPi("Ubuntu".into())));
+    ui.update(|s, _| s.setup.status = Some(Status::NeedsPi(Some("Ubuntu".into()))));
     settle(&mut ui);
     let elements = ui.elements();
     for label in [
+        "Install pi",
         "pi install instructions",
         "Open WSL terminal",
         "Check again",
@@ -96,6 +102,161 @@ fn setup_explains_engine_consent_and_pi_steps() {
             "missing setup action: {label}"
         );
     }
+}
+
+#[test]
+fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
+    use crate::data::{Account, Notify, SendBehavior, Settings, ToolStatus, ToolStatuses};
+    use crate::setup::{PiInfo, Status};
+
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| {
+        s.prefs.borrow_mut().onboarding_done = None;
+        s.setup.status = Some(Status::NeedsPi(None));
+        s.setup.tour = Some(Tour::new(TourStep::Pi));
+    });
+    settle(&mut ui);
+    let elements = ui.elements();
+    for label in [
+        "Install pi",
+        "pi install instructions",
+        "Check again",
+        "Skip",
+    ] {
+        assert!(
+            elements.iter().any(|e| e.label.as_deref() == Some(label)),
+            "missing step 1 button: {label}"
+        );
+    }
+
+    // Once pi is installed and the engine connects, the tour moves to Accounts.
+    ui.update(|s, _| {
+        s.setup.pi = PiState::Installed(PiInfo {
+            version: "1.7.0".into(),
+            location: "/Users/test/.pi/agent/bin/pi".into(),
+        });
+        s.engine_changed(true);
+        let tour = s.setup.tour.as_mut().unwrap();
+        tour.settings.accounts.list = Some(Ok(vec![Account {
+            provider: "anthropic".into(),
+            name: "Anthropic".into(),
+            oauth: true,
+            api_key: true,
+            source: Some("stored".into()),
+            label: None,
+        }]));
+        tour.settings.settings = Some(Settings {
+            sidecar_model: None,
+            notify: Notify::Away,
+            open_at_login: false,
+            expand_tools: false,
+            send_behavior: SendBehavior::Queue,
+            tool_routing: true,
+            second_opinion: true,
+            second_opinion_reviewers: Vec::new(),
+            browser_use: false,
+            computer_use: false,
+            gui_model: None,
+            gui_thinking: None,
+            chat_models: Vec::new(),
+        });
+        tour.settings.tools.status = Some(ToolStatuses {
+            browser: ToolStatus::Missing,
+            computer: Some(ToolStatus::Missing),
+        });
+    });
+    settle(&mut ui);
+    assert_eq!(
+        ui.state.setup.tour.as_ref().map(|t| t.step),
+        Some(TourStep::Accounts)
+    );
+    let elements = ui.elements();
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Sign in to a provider"))
+    );
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Anthropic"))
+    );
+
+    let next = elements
+        .iter()
+        .find(|e| e.label.as_deref() == Some("Continue"))
+        .unwrap()
+        .clone();
+    click(&mut ui, &next);
+    assert_eq!(
+        ui.state.setup.tour.as_ref().map(|t| t.step),
+        Some(TourStep::AgentTools)
+    );
+    let elements = ui.elements();
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Enable agent tools"))
+    );
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Tool routing"))
+    );
+
+    let finish = elements
+        .iter()
+        .find(|e| e.label.as_deref() == Some("Start chatting"))
+        .unwrap()
+        .clone();
+    click(&mut ui, &finish);
+    assert!(ui.state.setup.tour.is_none());
+    assert_eq!(ui.state.prefs.borrow().onboarding_done, Some(true));
+}
+
+#[test]
+fn about_settings_shows_pi_version_install_action_and_setup_guide() {
+    use crate::setup::PiInfo;
+
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| {
+        s.open_settings();
+        s.show_settings_section(Section::About);
+        s.setup.pi = PiState::Installed(PiInfo {
+            version: "1.7.0".into(),
+            location: "/Users/test/.pi/agent/bin/pi".into(),
+        });
+    });
+    settle(&mut ui);
+    let elements = ui.elements();
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.text.as_deref() == Some("pi 1.7.0"))
+    );
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.label.as_deref() == Some("Open setup"))
+    );
+
+    ui.update(|s, _| s.setup.pi = PiState::Missing);
+    settle(&mut ui);
+    let elements = ui.elements();
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.label.as_deref() == Some("Install pi"))
+    );
+
+    let open_setup = elements
+        .iter()
+        .find(|e| e.label.as_deref() == Some("Open setup"))
+        .unwrap()
+        .clone();
+    click(&mut ui, &open_setup);
+    assert!(ui.state.setup.tour.is_some());
+    assert!(ui.state.settings_page().is_none());
 }
 
 #[test]

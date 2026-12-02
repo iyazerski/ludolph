@@ -20,7 +20,7 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
         .filter(|_| std::env::var_os("LUDOLPH_DIR").is_none())
         .map(Path::to_owned);
     let config = Config {
-        pi: find_pi(&home)?,
+        pi: find_pi(&home, &agent_dir)?,
         sessions_dir: agent_dir.join("sessions"),
         state_dir,
         idle: IDLE,
@@ -86,11 +86,16 @@ fn extensions_dir(exe: &Path) -> Result<PathBuf> {
 }
 
 /// launchd has a short PATH; also check pi's installer locations.
-fn find_pi(home: &Path) -> Result<PathBuf> {
+fn find_pi(home: &Path, agent_dir: &Path) -> Result<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let extra = [".local/bin", ".bun/bin", ".npm-global/bin"].map(|dir| home.join(dir));
+    let managed = [agent_dir.join("bin")];
+    let extra =
+        [".pi/agent/bin", ".local/bin", ".bun/bin", ".npm-global/bin"].map(|dir| home.join(dir));
     let fixed = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from);
-    let candidates = std::env::split_paths(&path).chain(extra).chain(fixed);
+    let candidates = std::env::split_paths(&path)
+        .chain(managed)
+        .chain(extra)
+        .chain(fixed);
     for dir in candidates {
         let pi = dir.join("pi");
         if pi.is_file() {

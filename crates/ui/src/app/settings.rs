@@ -240,6 +240,32 @@ impl Phone {
 }
 
 impl SettingsPage {
+    pub fn for_tour() -> Self {
+        Self {
+            section: Section::Accounts,
+            settings: None,
+            error: None,
+            shortcut: ShortcutRecorderState::new(None),
+            model: ModelSelectorState::default(),
+            gui_model: ModelSelectorState::default(),
+            reviewers: Vec::new(),
+            tools: Tools::default(),
+            resources: None,
+            resource_saving: false,
+            mcp: Mcp::default(),
+            accounts: Accounts::default(),
+            phone: Phone {
+                state: None,
+                relay: TextEdit::default(),
+                qr: None,
+                confirm_unlink: None,
+                error: None,
+            },
+            update: Update::Latest,
+            previous: None,
+        }
+    }
+
     pub fn close_open_picker(&mut self) -> bool {
         for picker in [&mut self.model, &mut self.gui_model]
             .into_iter()
@@ -285,6 +311,19 @@ impl State {
         }
     }
 
+    /// Settings state for either the Settings page or the active guided setup tour.
+    pub fn settings_state(&self) -> Option<&SettingsPage> {
+        self.settings_page()
+            .or_else(|| self.setup.tour.as_ref().map(|t| t.settings.as_ref()))
+    }
+
+    pub fn settings_state_mut(&mut self) -> Option<&mut SettingsPage> {
+        if let Page::Settings(page) = &mut self.page {
+            return Some(page);
+        }
+        self.setup.tour.as_mut().map(|t| t.settings.as_mut())
+    }
+
     pub fn open_settings(&mut self) {
         if self.window == Window::Quick {
             self.api.peer().update(|s, _| s.open_settings());
@@ -322,6 +361,7 @@ impl State {
                 previous,
             }));
             self.check_update();
+            self.check_pi_info();
             self.load_settings();
             self.load_tools();
             self.load_phone();
@@ -347,13 +387,16 @@ impl State {
         if section == Section::Mcp && mcp {
             self.load_mcp_servers();
         }
+        if section == Section::About {
+            self.check_pi_info();
+        }
         // Model groups its picker by provider and titles each group with the account's name.
         if matches!(section, Section::Accounts | Section::Model) && accounts {
             self.load_accounts();
         }
     }
 
-    fn load_accounts(&mut self) {
+    pub(super) fn load_accounts(&mut self) {
         self.api.call(
             "list_accounts",
             json!({}),
@@ -364,7 +407,7 @@ impl State {
             json!({}),
             |s, result: Result<HashMap<String, Vec<QuotaWindow>>, String>, _| match result {
                 Ok(quota) => {
-                    if let Some(page) = s.settings_page_mut() {
+                    if let Some(page) = s.settings_state_mut() {
                         page.accounts.quota = quota;
                     }
                 }
@@ -374,7 +417,7 @@ impl State {
     }
 
     fn show_accounts(&mut self, result: Result<Vec<Account>, String>) {
-        if let Some(page) = self.settings_page_mut() {
+        if let Some(page) = self.settings_state_mut() {
             let accounts = &mut page.accounts;
             accounts.signing_out = None;
             if let Ok(list) = &result
@@ -390,13 +433,13 @@ impl State {
 
     pub fn choose_provider(&mut self, provider: &str) {
         self.close_sign_in();
-        if let Some(page) = self.settings_page_mut() {
+        if let Some(page) = self.settings_state_mut() {
             page.accounts.chosen = Some(provider.to_owned());
         }
     }
 
     fn sign_in_flow_mut(&mut self, target: SignInTarget) -> Option<&mut SignInFlow> {
-        let page = self.settings_page_mut()?;
+        let page = self.settings_state_mut()?;
         Some(match target {
             SignInTarget::Accounts => &mut page.accounts.sign_in,
             SignInTarget::Mcp => &mut page.mcp.sign_in,
@@ -404,7 +447,10 @@ impl State {
     }
 
     pub fn start_sign_in(&mut self, api_key: bool) {
-        let Some(provider) = self.settings_page().and_then(|p| p.accounts.chosen.clone()) else {
+        let Some(provider) = self
+            .settings_state()
+            .and_then(|p| p.accounts.chosen.clone())
+        else {
             return;
         };
         self.start_sign_in_flow(
@@ -537,7 +583,7 @@ impl State {
             match target {
                 SignInTarget::Accounts => {
                     if signed_in {
-                        if let Some(page) = self.settings_page_mut() {
+                        if let Some(page) = self.settings_state_mut() {
                             page.accounts.chosen = None;
                         }
                         self.load_accounts();
@@ -650,7 +696,7 @@ impl State {
 
     pub fn sign_out(&mut self, provider: &str) {
         self.close_sign_in();
-        let Some(page) = self.settings_page_mut() else {
+        let Some(page) = self.settings_state_mut() else {
             return;
         };
         page.accounts.signing_out = Some(provider.to_owned());
@@ -854,6 +900,7 @@ impl State {
             Some(id) => self.open_chat(id),
             None => self.new_chat(),
         }
+        self.refresh_tour_data();
     }
 
     pub fn check_update(&mut self) {
@@ -1020,7 +1067,7 @@ impl State {
         );
     }
 
-    fn load_settings(&mut self) {
+    pub(super) fn load_settings(&mut self) {
         self.api.call(
             "get_settings",
             json!({}),
@@ -1028,9 +1075,12 @@ impl State {
                 if let Ok(settings) = &result {
                     s.show_expand_tools(settings.expand_tools);
                 }
-                if let Some(page) = s.settings_page_mut() {
+                if let Some(page) = s.settings_state_mut() {
                     match result {
-                        Ok(settings) => page.settings = Some(settings),
+                        Ok(settings) => {
+                            page.settings = Some(settings);
+                            page.error = None;
+                        }
                         Err(e) => page.error = Some(e),
                     }
                 }
@@ -1064,7 +1114,7 @@ impl State {
     }
 
     pub fn change_settings(&mut self, change: impl FnOnce(&mut Settings)) {
-        let Some(page) = self.settings_page_mut() else {
+        let Some(page) = self.settings_state_mut() else {
             return;
         };
         let Some(settings) = page.settings.as_mut() else {
@@ -1090,21 +1140,24 @@ impl State {
                     }
                 };
                 s.show_expand_tools(saved.expand_tools);
-                if let Some(page) = s.settings_page_mut() {
+                if let Some(page) = s.settings_state_mut() {
                     page.settings = Some(saved);
                 }
             },
         );
     }
 
-    fn load_tools(&mut self) {
+    pub(super) fn load_tools(&mut self) {
         self.api.call(
             "agent_tool_status",
             json!({}),
             |s, result: Result<ToolStatuses, String>, _| {
-                if let Some(page) = s.settings_page_mut() {
+                if let Some(page) = s.settings_state_mut() {
                     match result {
-                        Ok(status) => page.tools.status = Some(status),
+                        Ok(status) => {
+                            page.tools.status = Some(status);
+                            page.tools.failed = None;
+                        }
                         Err(e) => page.tools.failed = Some(e),
                     }
                 }
@@ -1113,7 +1166,7 @@ impl State {
     }
 
     pub fn toggle_gui_tool(&mut self, tool: GuiTool) {
-        let Some(page) = self.settings_page_mut() else {
+        let Some(page) = self.settings_state_mut() else {
             return;
         };
         if page.settings.as_ref().is_some_and(|v| v.gui_tool(tool)) {
@@ -1129,14 +1182,14 @@ impl State {
     }
 
     pub fn cancel_gui_setup(&mut self) {
-        if let Some(page) = self.settings_page_mut() {
+        if let Some(page) = self.settings_state_mut() {
             page.tools.confirm = None;
             page.tools.pairing = None;
         }
     }
 
     pub fn set_up_gui_tool(&mut self, tool: GuiTool) {
-        let Some(page) = self.settings_page_mut() else {
+        let Some(page) = self.settings_state_mut() else {
             return;
         };
         page.tools.confirm = None;
@@ -1145,7 +1198,7 @@ impl State {
             "set_up_agent_tool",
             json!({"tool": tool}),
             move |s, result: Result<Setup, String>, tx| {
-                let Some(page) = s.settings_page_mut() else {
+                let Some(page) = s.settings_state_mut() else {
                     return;
                 };
                 page.tools.running = None;
@@ -1207,7 +1260,7 @@ impl State {
 
     /// Stops once a browser redeems the code, it expires, or the user cancels.
     fn check_pairing(&mut self, code: String) {
-        let Some(page) = self.settings_page_mut() else {
+        let Some(page) = self.settings_state_mut() else {
             return;
         };
         let tools = &mut page.tools;
@@ -1229,7 +1282,7 @@ impl State {
             "agent_tool_status",
             json!({}),
             move |s, result: Result<ToolStatuses, String>, _| {
-                let Some(page) = s.settings_page_mut() else {
+                let Some(page) = s.settings_state_mut() else {
                     return;
                 };
                 if page.tools.pairing.as_ref().is_none_or(|p| p.code != code) {

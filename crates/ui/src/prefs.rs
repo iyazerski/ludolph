@@ -24,6 +24,8 @@ pub struct Prefs {
     pub dismissed_release: Option<String>,
     /// The last version launched, so an update can be announced when Ludolph re-opens.
     pub last_version: Option<String>,
+    /// Whether the guided first-run setup has been finished or skipped.
+    pub onboarding_done: Option<bool>,
     #[cfg(windows)]
     pub managed_wsl: Option<String>,
 }
@@ -49,6 +51,7 @@ impl Default for Prefs {
             release_checked: None,
             dismissed_release: None,
             last_version: None,
+            onboarding_done: None,
             #[cfg(windows)]
             managed_wsl: None,
         }
@@ -183,6 +186,20 @@ impl Prefs {
         }
     }
 
+    /// Marks pre-existing `ui.json` files from earlier versions as already set up so upgrades
+    /// don't interrupt returning users with the first-run guide.
+    pub fn note_onboarding_default(&mut self, existed: bool) -> bool {
+        if existed && self.onboarding_done.is_none() {
+            self.onboarding_done = Some(true);
+            return true;
+        }
+        false
+    }
+
+    pub fn needs_onboarding(&self) -> bool {
+        self.onboarding_done != Some(true)
+    }
+
     #[must_use]
     pub fn prime(&mut self, chats: &[Chat]) -> bool {
         let mut changed = false;
@@ -235,5 +252,23 @@ mod tests {
         let mut legacy = Prefs::default();
         assert!(legacy.note_launch_version("0.2.19", true));
         assert_eq!(legacy.last_version.as_deref(), Some("0.2.19"));
+    }
+
+    #[test]
+    fn onboarding_default_only_skips_existing_installs() {
+        let mut fresh = Prefs::default();
+        assert!(!fresh.note_onboarding_default(false));
+        assert!(fresh.needs_onboarding());
+
+        let mut existing = Prefs::default();
+        assert!(existing.note_onboarding_default(true));
+        assert!(!existing.needs_onboarding());
+
+        let mut explicit = Prefs {
+            onboarding_done: Some(false),
+            ..Prefs::default()
+        };
+        assert!(!explicit.note_onboarding_default(true));
+        assert!(explicit.needs_onboarding());
     }
 }
