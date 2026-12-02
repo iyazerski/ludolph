@@ -1457,6 +1457,14 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
         .iter()
         .find(|e| e.key.as_deref() == Some("provider-openai"))
         .expect("openai account and models share a card");
+    let add = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("add-provider"))
+        .unwrap();
+    assert!(
+        add.rect[1] < anthropic_card.rect[1],
+        "the add button tops the list, so long cards don't hide it"
+    );
     assert!(elements.iter().any(|e| {
         e.path.starts_with(&anthropic_card.path) && e.text.as_deref() == Some("Sign out")
     }));

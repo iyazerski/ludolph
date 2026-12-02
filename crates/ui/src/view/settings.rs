@@ -224,13 +224,29 @@ fn providers(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El
         Some(Ok(list)) => list,
     };
     let cards = provider_cards(s, page, list, k);
-    let empty = cards.is_empty();
-    let out = if empty {
-        out
-    } else {
-        out.child(caption(k, "Your providers")).children(cards)
-    };
-    out.child(add_provider(page, list, empty, k, layer))
+    if cards.is_empty() {
+        return out.child(add_provider(page, list, true, k, layer));
+    }
+    // Cards with their models run long, so adding one starts at the top of the list.
+    let pending = page.accounts.chosen().map(|c| pending_provider(page, c, k));
+    let add = pending
+        .is_none()
+        .then(|| provider_picker(page, list, Placement::BottomEnd, k, layer));
+    let heading = row()
+        .w_full()
+        .pt(4.0)
+        // The button's height, so the heading holds still while the button hides.
+        .min_h(32.0)
+        .center_y()
+        .child(
+            text("Your providers")
+                .font(k.ty.text_small_medium)
+                .color(k.c.text_muted)
+                .pl(4.0)
+                .grow(1.0),
+        )
+        .children(add);
+    out.child(heading).children(pending).children(cards)
 }
 
 /// One card per provider that has credentials or models: its account, then which of its models
@@ -411,8 +427,8 @@ fn limits(page: &SettingsPage, provider: &str, k: &Kit) -> Option<El> {
     )
 }
 
-/// The card of the provider being added, or a button that adds one. With no providers yet, the
-/// button sits in a card that says so.
+/// The card of the provider being added, or a button that adds one below the providers. With no
+/// providers yet, the button sits in a card that says so.
 fn add_provider(
     page: &SettingsPage,
     list: &[Account],
@@ -423,7 +439,7 @@ fn add_provider(
     if let Some(chosen) = page.accounts.chosen() {
         return pending_provider(page, chosen, k);
     }
-    let button = provider_picker(page, list, k, layer);
+    let button = provider_picker(page, list, Placement::BottomStart, k, layer);
     if !empty {
         return row().w_full().child(button);
     }
@@ -450,6 +466,7 @@ fn add_provider(
 fn provider_picker(
     page: &SettingsPage,
     list: &[Account],
+    placement: Placement,
     k: &'static Kit,
     layer: &mut Vec<El>,
 ) -> El {
@@ -481,7 +498,7 @@ fn provider_picker(
             .key("add-provider"),
     )
     .width(CONTROL)
-    .placement(Placement::BottomStart)
+    .placement(placement)
     .on_choose(|s: &mut State, id, tx: &mut Tx| {
         s.choose_provider(id);
         tx.scroll_into_view("provider-pending");
