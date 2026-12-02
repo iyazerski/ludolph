@@ -4,9 +4,9 @@
 
 # Piron
 
-**Tiny and fast, so you can focus on agentic work.**
+**Coding agents, without the bloat.**
 
-A lightweight, native Rust app for coding agents on Mac, Linux, and Windows — ready right after install.<br>
+A fast, native Rust app on Apple Metal, Linux, and Windows — ready right after install.<br>
 Full window by project, floating quick window on <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>, and an end-to-end encrypted phone app.
 
 [![Latest release](https://img.shields.io/github/v/release/iyazerski/piron?color=2563eb)](https://github.com/iyazerski/piron/releases/latest)
@@ -32,7 +32,7 @@ Most desktop coding agent apps ship a full browser runtime and pack in features 
 - **Local sessions, zero duplication.** Reads pi's own session files directly and keeps only a tiny index beside them, so you never have a second copy of your chats, and anything you start in terminal pi shows up too.
 - **Your phone, privately.** Connects through a small relay with passkey sign-in and end-to-end AES-256-GCM encryption. Your computer dials out, so no VPN or open ports are needed, and you can [host the relay yourself](crates/relay/README.md).
 
-## Built for speed, not bloat
+## Resource usage
 
 <div align="center">
 
