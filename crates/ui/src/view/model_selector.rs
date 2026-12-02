@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
-use rune::{Color, Drag, El, Key, KeyEvent, Phase, Tx, col, el, icon, row, text};
+use rune::{Color, Drag, El, Icon, Key, KeyEvent, Phase, Tx, col, el, icon, row, text};
 use rune_kit::{
-    ControlSize, IconButton, IconButtonVariant, Kit, Placement, TextInput, popover, scrim,
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Placement, TextInput,
+    popover, scrim,
 };
 
 use super::icons;
@@ -98,6 +99,7 @@ pub struct ModelSelector<'a> {
     current_reasoning: Option<&'a str>,
     placement: Placement,
     trigger_width: Option<f32>,
+    action: Option<&'static Icon>,
     popover_width: f32,
     disabled: bool,
     access: SelectorAccess,
@@ -125,6 +127,7 @@ impl<'a> ModelSelector<'a> {
             current_reasoning: None,
             placement: Placement::TopStart,
             trigger_width: None,
+            action: None,
             popover_width: POPOVER_WIDTH,
             disabled: false,
             access: Rc::new(access),
@@ -174,6 +177,13 @@ impl<'a> ModelSelector<'a> {
         self
     }
 
+    /// Shows the trigger as a button with this icon and the placeholder as its text, for adding a
+    /// model rather than changing one.
+    pub fn action(mut self, glyph: &'static Icon) -> Self {
+        self.action = Some(glyph);
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -210,6 +220,24 @@ impl<'a> ModelSelector<'a> {
         let open = self.state.open && !self.disabled;
         let anchor_key = format!("{}-anchor", self.key);
         let muted_trigger = self.mark_model.is_none();
+        let toggle = {
+            let access = self.access.clone();
+            let current = self.current_model.map(str::to_owned);
+            let key = self.key.clone();
+            move |s: &mut State, tx: &mut Tx| {
+                let Some(st) = access(s) else { return };
+                if st.open {
+                    st.close();
+                } else if has_slider {
+                    st.open_with(ModelSelectorStep::Effort, current.as_deref());
+                } else {
+                    st.open_with(ModelSelectorStep::Models, current.as_deref());
+                    if let Some(ref id) = current {
+                        tx.scroll_into_view(format!("{key}-option-{id}"));
+                    }
+                }
+            }
+        };
 
         let mut trigger_content = row().gap(6.0).center_y().min_w(0.0);
         if self.trigger_width.is_some() {
@@ -278,26 +306,19 @@ impl<'a> ModelSelector<'a> {
         }
         if self.disabled {
             trigger = trigger.layer_opacity(0.5);
+        } else if let Some(glyph) = self.action {
+            trigger = Button::new(model_label.clone())
+                .icon(glyph)
+                .variant(ButtonVariant::Ghost)
+                .expanded(open)
+                .on_press_tx(toggle)
+                .build(k)
+                .key(format!("{}-trigger", self.key));
         } else {
-            let access = self.access.clone();
-            let current = self.current_model.map(str::to_owned);
-            let key = self.key.clone();
             trigger = trigger
                 .hover(k.c.layer_03)
                 .focus_ring(2.0, 1.0, k.c.border_focus)
-                .on_press_tx(move |s: &mut State, tx: &mut Tx| {
-                    let Some(st) = access(s) else { return };
-                    if st.open {
-                        st.close();
-                    } else if has_slider {
-                        st.open_with(ModelSelectorStep::Effort, current.as_deref());
-                    } else {
-                        st.open_with(ModelSelectorStep::Models, current.as_deref());
-                        if let Some(ref id) = current {
-                            tx.scroll_into_view(format!("{key}-option-{id}"));
-                        }
-                    }
-                });
+                .on_press_tx(toggle);
         }
 
         let anchor = row()

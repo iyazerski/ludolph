@@ -1546,14 +1546,14 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
     let add_reviewer = elements
         .iter()
         .find(|e| e.key.as_deref() == Some("review-0-trigger"))
-        .expect("adding a reviewer uses the unified model selector");
-    assert_eq!(add_reviewer.role, "combobox");
+        .expect("a button adds a reviewer");
+    assert_eq!(add_reviewer.role, "button");
     click(&mut ui, add_reviewer);
     let claude_opt = ui
         .elements()
         .into_iter()
         .find(|e| e.key.as_deref() == Some("review-0-option-anthropic/claude-1"))
-        .expect("clicking unset reviewer opens the searchable model list");
+        .expect("adding a reviewer opens the searchable model list");
     click(&mut ui, &claude_opt);
     assert_eq!(
         ui.elements()
@@ -1567,11 +1567,28 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
         ui.elements()
             .iter()
             .any(|e| e.key.as_deref() == Some("review-1-trigger")),
-        "a picked reviewer leaves a row for adding another"
+        "a picked reviewer leaves a button for adding another"
     );
     ui.update(|s, _| {
         s.settings_page_mut().unwrap().close_open_picker();
     });
+    settle(&mut ui);
+    let remove = ui
+        .elements()
+        .into_iter()
+        .find(|e| e.label.as_deref() == Some("Remove Claude 1"))
+        .expect("each reviewer has a remove button");
+    click(&mut ui, &remove);
+    assert!(
+        ui.state
+            .settings_page()
+            .unwrap()
+            .settings
+            .as_ref()
+            .unwrap()
+            .second_opinion_reviewers
+            .is_empty()
+    );
 
     // Skills and extensions group by source.
     ui.update(|s, _| {
