@@ -6,7 +6,6 @@ mod draft;
 mod page;
 mod queue;
 mod settings;
-#[cfg(windows)]
 mod setup;
 #[cfg(test)]
 mod ui_tests;
@@ -14,6 +13,7 @@ mod ui_tests;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rune::{ImageCache, PopupMenuRequest, ShortcutId, TextEdit, Tx, WindowHandle};
@@ -35,6 +35,7 @@ pub use self::page::{
     QuestionForm, SkillList, Target, Top, Voice,
 };
 pub use self::settings::{Outcome, QR_SIZE, Section, SettingsPage, Update};
+pub use self::setup::{PiState, SetupState, Tour, TourStep};
 
 const LIST_LIMIT: usize = 200;
 pub const GROUP_CHATS: usize = 5;
@@ -112,8 +113,8 @@ pub struct State {
     pub api: Api,
     pub window: Window,
     pub engine_up: bool,
-    #[cfg(windows)]
-    pub wsl_setup: Option<crate::wsl::Status>,
+    pub setup: SetupState,
+    start_engine: Option<Arc<dyn Fn() + Send + Sync>>,
     pub prefs: Rc<RefCell<Prefs>>,
     pub hotkey: Rc<Cell<Option<ShortcutId>>>,
     pub expand_tools: Rc<Cell<bool>>,
@@ -220,6 +221,7 @@ impl State {
         hotkey: Rc<Cell<Option<ShortcutId>>>,
         expand_tools: Rc<Cell<bool>>,
         handle: Rc<OnceCell<WindowHandle>>,
+        start_engine: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Self {
         let page = match window {
             Window::Quick => Page::List,
@@ -233,8 +235,8 @@ impl State {
             api,
             window,
             engine_up: false,
-            #[cfg(windows)]
-            wsl_setup: None,
+            setup: SetupState::default(),
+            start_engine,
             prefs,
             hotkey,
             expand_tools,
@@ -379,10 +381,7 @@ impl State {
             };
         }
         if shown {
-            #[cfg(windows)]
-            if self.wsl_setup.is_none() {
-                self.check_wsl();
-            }
+            self.check_setup_on_open();
             self.check_release();
             self.follow();
             self.load_details();
@@ -530,6 +529,7 @@ impl State {
         if !came {
             return;
         }
+        self.on_engine_up_for_setup();
         self.load_expand_tools();
         if self.shown {
             self.refresh_catalog();

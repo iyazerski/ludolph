@@ -32,9 +32,11 @@ tokio = { workspace = true, features = ["fs"] }
 unicode-segmentation.workspace = true
 uuid.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true
-libc.workspace = true
 objc2.workspace = true
 objc2-av-foundation.workspace = true
 objc2-avf-audio.workspace = true

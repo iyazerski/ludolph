@@ -12,7 +12,6 @@ mod model_selector;
 mod project;
 mod queue;
 mod settings;
-#[cfg(windows)]
 mod setup;
 mod sidebar;
 mod theme;
@@ -33,14 +32,12 @@ pub const CORNER: f32 = 14.0;
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.zoom(s.prefs.borrow().text_size.zoom());
     cx.tab_into_view();
-    #[cfg(windows)]
-    if s.window == Window::Main
-        && !matches!(s.page, Page::Settings(_))
-        && let Some(status) = &s.wsl_setup
-        && !matches!(status, crate::wsl::Status::Ready)
-    {
-        let k = &theme::get(s.prefs.borrow().accent).base;
-        return rune_kit::root(setup::view(status, k), toast(s, k));
+    if s.shows_setup() {
+        let theme = theme::get(s.prefs.borrow().accent);
+        let mut layer = Vec::new();
+        let body = setup::view(s, theme, &mut layer);
+        layer.extend(toast(s, &theme.base));
+        return rune_kit::root(body, layer);
     }
     match s.window {
         Window::Quick => quick(s),
@@ -224,6 +221,13 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
             s.close_settings();
             return true;
         }
+    }
+    if s.shows_setup()
+        && key.key == Key::Escape
+        && let Some(page) = s.settings_state_mut()
+        && page.close_open_picker()
+    {
+        return true;
     }
     if key.is_command(',') {
         s.open_settings();

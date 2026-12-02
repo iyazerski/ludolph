@@ -8,7 +8,9 @@ use rune_kit::{
 use super::model_selector::{ModelOption, ModelSelector, model_options};
 use super::widgets::{self, busy, dot};
 use super::{icons, theme};
-use crate::app::{ModelSelectorState, Outcome, QR_SIZE, Section, SettingsPage, State, Update};
+use crate::app::{
+    ModelSelectorState, Outcome, PiState, QR_SIZE, Section, SettingsPage, State, Update,
+};
 use crate::data::{
     Account, GuiTool, LinkStatus, McpServer, McpState, Notify, Pairing, PromptKind, RelayLink,
     ResourceKind, ReviewModel, SendBehavior, SignInPrompt, ToolStatus, levels_of,
@@ -54,7 +56,7 @@ pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>
         Section::Resources => resources(page, k),
         Section::Mcp => mcp(page, k),
         Section::Phone => loaded(page, k, || phone(page, k)),
-        Section::About => group(k, vec![about(page, k)]),
+        Section::About => group(k, vec![about(page, k), pi_about(s, k), setup_guide(k)]),
     };
     let body = col()
         .w_full()
@@ -183,6 +185,14 @@ fn loading(k: &Kit) -> El {
         .child(busy(18.0, k))
 }
 
+pub(super) fn accounts_section(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
+    accounts(page, k, layer)
+}
+
+pub(super) fn agent_tools_section(page: &SettingsPage, k: &Kit) -> El {
+    loaded(page, k, || group(k, agent_tools(page, k)))
+}
+
 fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
     let accounts = &page.accounts;
     let list = match &accounts.list {
@@ -260,8 +270,8 @@ fn add_account(
         .collect();
     let picker = Combobox::new("provider", &accounts.picker, &options, |s: &mut State| {
         &mut s
-            .settings_page_mut()
-            .expect("the picker is on the settings page")
+            .settings_state_mut()
+            .expect("the picker is on the settings or setup page")
             .accounts
             .picker
     })
@@ -363,8 +373,8 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
             .width(Some(CONTROL))
             .on_edit(|s: &mut State| {
                 &mut s
-                    .settings_page_mut()
-                    .expect("the field is on the settings page")
+                    .settings_state_mut()
+                    .expect("the field is on the settings or setup page")
                     .accounts
                     .sign_in
                     .answer
@@ -1767,6 +1777,117 @@ fn about(page: &SettingsPage, k: &Kit) -> El {
                 .on_press_tx(|_: &mut State, tx| tx.quit())
                 .build(k),
         )
+}
+
+fn pi_about(s: &State, k: &Kit) -> El {
+    let (title, status, failed) = match &s.setup.pi {
+        PiState::Unknown | PiState::Checking => (
+            "pi".to_owned(),
+            "Checking pi installation…".to_owned(),
+            false,
+        ),
+        PiState::Installed(info) => (format!("pi {}", info.version), info.location.clone(), false),
+        PiState::Missing => (
+            "pi".to_owned(),
+            "Not installed. Ludolph needs pi to run agents.".to_owned(),
+            false,
+        ),
+        PiState::Installing => (
+            "pi".to_owned(),
+            "Installing pi (with Node.js if needed)… This may take a minute.".to_owned(),
+            false,
+        ),
+        PiState::Failed { message, .. } => ("pi".to_owned(), message.clone(), true),
+    };
+    let mut actions = row().gap(8.0).center_y();
+    match &s.setup.pi {
+        PiState::Unknown | PiState::Checking | PiState::Installing => {
+            actions = actions.child(busy(16.0, k));
+        }
+        PiState::Installed(_) => {
+            actions = actions.child(
+                Button::new("Check again")
+                    .variant(ButtonVariant::Outline)
+                    .on_press(State::check_pi_info)
+                    .build(k),
+            );
+        }
+        PiState::Missing => {
+            actions = actions
+                .child(
+                    Button::new("Check again")
+                        .variant(ButtonVariant::Outline)
+                        .on_press(State::check_pi_info)
+                        .build(k),
+                )
+                .child(
+                    Button::new("Install pi")
+                        .variant(ButtonVariant::Neutral)
+                        .on_press(State::install_pi)
+                        .build(k),
+                );
+        }
+        PiState::Failed { log, .. } => {
+            if let Some(log) = log.clone() {
+                actions = actions.child(
+                    Button::new("Copy log")
+                        .variant(ButtonVariant::Outline)
+                        .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(log.clone()))
+                        .build(k),
+                );
+            }
+            actions = actions
+                .child(
+                    Button::new("Check again")
+                        .variant(ButtonVariant::Outline)
+                        .on_press(State::check_pi_info)
+                        .build(k),
+                )
+                .child(
+                    Button::new("Install pi")
+                        .variant(ButtonVariant::Neutral)
+                        .on_press(State::install_pi)
+                        .build(k),
+                );
+        }
+    }
+    row()
+        .w_full()
+        .px(PAD)
+        .py(8.0)
+        .min_h(44.0)
+        .center_y()
+        .gap(12.0)
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(text(title).font(k.ty.ui_medium).color(k.c.text_base))
+                .child(
+                    text(status)
+                        .font(k.ty.text_small)
+                        .color(if failed {
+                            k.c.danger.fg
+                        } else {
+                            k.c.text_muted
+                        })
+                        .wrap(),
+                ),
+        )
+        .child(actions)
+}
+
+fn setup_guide(k: &Kit) -> El {
+    compact(
+        k,
+        "Setup guide",
+        Some("Install pi, sign in to a provider, and enable agent tools."),
+        Button::new("Open setup")
+            .variant(ButtonVariant::Outline)
+            .on_press(State::open_setup_tour)
+            .build(k),
+    )
 }
 
 struct GroupCard<'a> {

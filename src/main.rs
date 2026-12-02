@@ -68,19 +68,32 @@ fn app(hidden: bool) -> Result<()> {
     // Outside the bundle, or with a development folder, you run the engine yourself.
     // Elsewhere the app reaches the engine through `ludolph connect`, which starts it.
     #[cfg(target_os = "macos")]
-    {
+    let start_engine: Option<std::sync::Arc<dyn Fn() + Send + Sync>> = {
         let exe = std::env::current_exe().context("finding the ludolph binary")?;
         if engine::bundle_of(&exe).is_some() && std::env::var_os("LUDOLPH_DIR").is_none() {
             let (home, state_dir) = (home()?, state_dir.clone());
-            // launchd may take seconds to let an old engine go; the windows don't wait.
-            std::thread::spawn(move || {
-                if let Err(e) = agent::start(&home, &state_dir) {
-                    eprintln!("ludolph: {e:#}");
-                }
+            let start = std::sync::Arc::new(move || {
+                let (home, state_dir) = (home.clone(), state_dir.clone());
+                // launchd may take seconds to let an old engine go; the windows don't wait.
+                std::thread::spawn(move || {
+                    if let Err(e) = agent::start(&home, &state_dir) {
+                        eprintln!("ludolph: {e:#}");
+                    }
+                });
             });
+            start();
+            Some(start)
+        } else {
+            None
         }
-    }
-    ludolph_ui::run(ludolph_ui::Opts { state_dir, hidden })
+    };
+    #[cfg(not(target_os = "macos"))]
+    let start_engine = None;
+    ludolph_ui::run(ludolph_ui::Opts {
+        state_dir,
+        hidden,
+        start_engine,
+    })
 }
 
 #[cfg(target_os = "macos")]

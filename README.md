@@ -32,7 +32,7 @@ Full window by project, floating quick window on <kbd>⌃</kbd><kbd>⌥</kbd><kb
 
 ## Get started
 
-Ludolph requires [pi](https://pi.dev), signed in to a model provider.
+Ludolph runs [pi](https://pi.dev) agents. On first launch it guides you through installing pi (with Node.js if needed), signing in to a model provider, and enabling agent tools.
 
 Download from the [website](https://iyazerski.github.io/ludolph/), or install directly:
 
@@ -53,7 +53,7 @@ Download from the [website](https://iyazerski.github.io/ludolph/), or install di
 
 **Windows (with WSL)**
 
-- Run [Ludolph-Setup.exe](https://github.com/iyazerski/ludolph/releases/latest/download/Ludolph-Setup.exe) and open Ludolph from the Start menu. It guides WSL setup and installs its bundled engine after you approve. Install pi in your default WSL distribution when prompted, then sign in from **Settings → Accounts**.
+- Run [Ludolph-Setup.exe](https://github.com/iyazerski/ludolph/releases/latest/download/Ludolph-Setup.exe) and open Ludolph from the Start menu. It guides WSL setup, installs its bundled engine and pi after you approve, and walks you through signing in and enabling agent tools.
 
 **Linux (x86_64 & ARM64)**
 

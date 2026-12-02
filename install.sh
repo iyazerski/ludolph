@@ -17,9 +17,33 @@ case "$(uname -s)-$(uname -m)" in
     exit 1
     ;;
 esac
-if ! command -v pi >/dev/null 2>&1 && [ ! -x "$HOME/.bun/bin/pi" ] && [ ! -x "$HOME/.local/bin/pi" ]; then
-  echo "Ludolph runs pi agents, and pi isn't installed. Get it from https://pi.dev first." >&2
-fi
+has_pi() {
+  command -v pi >/dev/null 2>&1 \
+    || [ -x "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/bin/pi" ] \
+    || [ -x "$HOME/.pi/agent/bin/pi" ] \
+    || [ -x "$HOME/.local/bin/pi" ] \
+    || [ -x "$HOME/.bun/bin/pi" ] \
+    || [ -x "$HOME/.npm-global/bin/pi" ] \
+    || [ -x "/opt/homebrew/bin/pi" ] \
+    || [ -x "/usr/local/bin/pi" ]
+}
+
+ensure_pi() {
+  if has_pi; then
+    return 0
+  fi
+  if ( : <>/dev/tty ) 2>/dev/null; then
+    printf "Ludolph needs pi to run agents, and pi isn't installed. Install pi now? [Y/n] " >/dev/tty
+    IFS= read -r answer </dev/tty || answer=n
+    case "$answer" in
+      ""|y|Y|yes|YES)
+        curl -fsSL https://pi.dev/install.sh | sh || echo "You can also install pi from Ludolph after opening it." >&2
+        return 0
+        ;;
+    esac
+  fi
+  echo "pi isn't installed yet. Open Ludolph to install it, or get it from https://pi.dev." >&2
+}
 
 if [ -n "${LUDOLPH_VERSION:-}" ]; then
   download_url="https://github.com/$repo/releases/download/$LUDOLPH_VERSION/$asset"
@@ -48,6 +72,7 @@ if [ "$os" = linux ]; then
     echo "Ludolph needs $(echo "$missing" | tr '\n' ' ')to run. Install them, for example with: sudo apt install libxkbcommon0" >&2
     exit 1
   fi
+  ensure_pi
   if grep -qi microsoft /proc/version 2>/dev/null; then
     echo "In Windows, run Ludolph-Setup.exe from https://github.com/$repo/releases/latest, then open Ludolph from the Start menu."
   else
@@ -82,5 +107,6 @@ mv "$install_tmp/Ludolph.app" "$apps/Ludolph.app"
 xattr -dr com.apple.quarantine "$apps/Ludolph.app" 2>/dev/null || true
 
 echo "Ludolph $(defaults read "$apps/Ludolph.app/Contents/Info" CFBundleShortVersionString) is installed to $apps/Ludolph.app"
+ensure_pi
 open "$apps/Ludolph.app"
 echo "Ludolph is running. Press ⌃⌥Space for the quick window."

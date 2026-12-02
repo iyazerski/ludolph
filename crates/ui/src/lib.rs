@@ -7,6 +7,7 @@ mod labels;
 mod markup;
 mod paths;
 mod prefs;
+mod setup;
 mod update;
 mod view;
 #[cfg(windows)]
@@ -17,6 +18,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::fs::File;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 #[cfg(not(windows))]
 use anyhow::bail;
@@ -68,6 +70,7 @@ pub const VERSION: &str = match option_env!("LUDOLPH_VERSION") {
 pub struct Opts {
     pub state_dir: PathBuf,
     pub hidden: bool,
+    pub start_engine: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 pub fn run(opts: Opts) -> Result<()> {
@@ -127,7 +130,8 @@ pub fn run(opts: Opts) -> Result<()> {
     let updated_notice = prefs
         .note_launch_version(VERSION, existed)
         .then(|| VERSION.to_owned());
-    if prefs.last_version != previous_version
+    let onboarding_changed = prefs.note_onboarding_default(existed);
+    if (prefs.last_version != previous_version || onboarding_changed)
         && let Err(e) = ludolph_json_file::save(&prefs_path, &prefs)
     {
         eprintln!("{e:#}");
@@ -188,6 +192,7 @@ pub fn run(opts: Opts) -> Result<()> {
                     hotkey,
                     expand_tools,
                     Rc::default(),
+                    None,
                 );
                 state.updated_notice = updated_notice;
                 state
@@ -202,9 +207,18 @@ pub fn run(opts: Opts) -> Result<()> {
     };
     let main = {
         let (peer, handle, prefs) = (quick.handle(), main_window.clone(), prefs.clone());
+        let start_engine = opts.start_engine;
         main.init(move || {
             let api = Api::start(&shared, main_handle, peer);
-            let mut state = State::new(api, Window::Main, prefs, hotkey, expand_tools, handle);
+            let mut state = State::new(
+                api,
+                Window::Main,
+                prefs,
+                hotkey,
+                expand_tools,
+                handle,
+                start_engine,
+            );
             state.updated_notice = updated_notice;
             state
         })
