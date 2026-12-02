@@ -215,7 +215,8 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
 }
 
 #[test]
-fn about_settings_shows_pi_version_install_action_and_setup_guide() {
+fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
+    use crate::app::Update;
     use crate::setup::PiInfo;
 
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
@@ -226,18 +227,47 @@ fn about_settings_shows_pi_version_install_action_and_setup_guide() {
             version: "1.7.0".into(),
             location: "/Users/test/.pi/agent/bin/pi".into(),
         });
+        s.settings_page_mut().unwrap().update = Update::Latest;
+        s.setup.pi_update = Some(Update::Available("1.8.0".into()));
     });
     settle(&mut ui);
     let elements = ui.elements();
+    let has_text = |text: &str| elements.iter().any(|e| e.text.as_deref() == Some(text));
+    assert!(has_text("Piron is up to date"));
+    assert!(has_text("pi 1.7.0"));
+    assert!(has_text("Version 1.8.0 is available."));
     assert!(
-        elements
-            .iter()
-            .any(|e| e.text.as_deref() == Some("pi 1.7.0"))
+        !elements.iter().any(|e| e.label.as_deref() == Some("Quit")),
+        "Quit lives in General"
     );
+
+    let update = elements
+        .iter()
+        .find(|e| e.label.as_deref() == Some("Update pi"))
+        .unwrap()
+        .clone();
+    click(&mut ui, &update);
+    assert!(matches!(
+        ui.state.setup.pi_update,
+        Some(Update::Installing(ref version)) if version == "1.8.0"
+    ));
+
+    let [x, y, w, h] = update.rect;
+    ui.wheel(x + w / 2.0, y + h / 2.0, -600.0);
+    settle(&mut ui);
+    let report = ui
+        .elements()
+        .into_iter()
+        .find(|e| e.label.as_deref() == Some("Report on GitHub"))
+        .unwrap();
+    click(&mut ui, &report);
+    let urls = ui.take_url_requests();
     assert!(
-        elements
-            .iter()
-            .any(|e| e.label.as_deref() == Some("Open setup"))
+        urls.first().is_some_and(|url| url.starts_with(&format!(
+            "https://github.com/iyazerski/piron/issues/new?template=bug_report.yml&version={}&pi=1.7.0",
+            crate::VERSION
+        ))),
+        "{urls:?}"
     );
 
     ui.update(|s, _| s.setup.pi = PiState::Missing);

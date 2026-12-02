@@ -100,12 +100,45 @@ pub async fn install_pi(distribution: Option<&str>) -> std::result::Result<PiInf
     }
 }
 
+/// Runs `pi update`, which knows how this pi was installed: by pi's installer, npm, Bun, or a
+/// command the user set up.
+pub async fn update_pi() -> std::result::Result<PiInfo, InstallError> {
+    #[cfg(windows)]
+    {
+        crate::wsl::update_pi().await
+    }
+    #[cfg(unix)]
+    {
+        let pi = find_pi().await.ok_or_else(|| InstallError {
+            message: "Piron couldn't find pi to update.".to_owned(),
+            log: None,
+        })?;
+        let mut command = Command::new(pi);
+        command.args(["update", "--self"]).stdin(Stdio::null());
+        run_pi_setup(command, None, "pi update").await
+    }
+}
+
 #[cfg(unix)]
 async fn install_pi_unix() -> std::result::Result<PiInfo, InstallError> {
     let mut command = Command::new("/bin/sh");
+    command.arg("-s").stdin(Stdio::piped());
+    run_pi_setup(
+        command,
+        Some(include_bytes!("../../../scripts/pi-install.sh")),
+        "pi's installer",
+    )
+    .await
+}
+
+/// Runs `what` to install or update pi, then checks the pi it left.
+#[cfg(unix)]
+async fn run_pi_setup(
+    mut command: Command,
+    script: Option<&[u8]>,
+    what: &str,
+) -> std::result::Result<PiInfo, InstallError> {
     command
-        .arg("-s")
-        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
@@ -121,34 +154,32 @@ async fn install_pi_unix() -> std::result::Result<PiInfo, InstallError> {
         });
     }
     let mut child = command.spawn().map_err(|e| InstallError {
-        message: format!("starting pi installer: {e}"),
+        message: format!("starting {what}: {e}"),
         log: None,
     })?;
-    let mut stdin = child.stdin.take().ok_or_else(|| InstallError {
-        message: "opening pi installer input".to_owned(),
-        log: None,
-    })?;
-    if let Err(e) = stdin
-        .write_all(include_bytes!("../../../scripts/pi-install.sh"))
-        .await
-    {
-        return Err(InstallError {
-            message: format!("sending pi installer script: {e}"),
+    if let Some(script) = script {
+        let mut stdin = child.stdin.take().ok_or_else(|| InstallError {
+            message: format!("opening {what} input"),
             log: None,
-        });
+        })?;
+        if let Err(e) = stdin.write_all(script).await {
+            return Err(InstallError {
+                message: format!("sending {what} script: {e}"),
+                log: None,
+            });
+        }
     }
-    drop(stdin);
     let output = tokio::time::timeout(INSTALL_TIMEOUT, child.wait_with_output())
         .await
         .map_err(|_| InstallError {
             message: format!(
-                "pi's installer took over {} minutes",
+                "{what} took over {} minutes",
                 INSTALL_TIMEOUT.as_secs() / 60
             ),
             log: None,
         })?
         .map_err(|e| InstallError {
-            message: format!("running pi's installer: {e}"),
+            message: format!("running {what}: {e}"),
             log: None,
         })?;
     if !output.status.success() {
@@ -159,8 +190,8 @@ async fn install_pi_unix() -> std::result::Result<PiInfo, InstallError> {
         );
         let log = plain(&both);
         let message = match output.status.code() {
-            Some(code) => format!("pi's installer failed (exit code {code})"),
-            None => "pi's installer was stopped by a signal".to_owned(),
+            Some(code) => format!("{what} failed (exit code {code})"),
+            None => format!("{what} was stopped by a signal"),
         };
         return Err(InstallError {
             message,
@@ -170,11 +201,11 @@ async fn install_pi_unix() -> std::result::Result<PiInfo, InstallError> {
     match inspect_pi().await {
         Ok(Some(info)) => Ok(info),
         Ok(None) => Err(InstallError {
-            message: "pi finished installing, but Piron still couldn't find it.".to_owned(),
+            message: format!("{what} finished, but Piron couldn't find pi afterwards."),
             log: None,
         }),
         Err(e) => Err(InstallError {
-            message: format!("pi installed, but checking its version failed: {e:#}"),
+            message: format!("{what} finished, but checking pi's version failed: {e:#}"),
             log: None,
         }),
     }

@@ -1,4 +1,4 @@
-use rune::{Color, El, Icon, SurfaceFit, Tx, col, el, icon, row, text};
+use rune::{Color, El, Icon, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::shell::{Sidebar, SidebarRow};
 use rune_kit::{
     Button, ButtonVariant, Combobox, ComboboxOption, ControlSize, Kit, Placement, SegmentedControl,
@@ -36,7 +36,11 @@ const LOGIN_ITEM: bool = cfg!(target_os = "macos");
 
 pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
     let content = match page.section {
-        Section::General => loaded(page, k, || group(k, general(s, page, k))),
+        Section::General => col()
+            .w_full()
+            .gap(12.0)
+            .child(loaded(page, k, || group(k, general(s, page, k))))
+            .child(group(k, vec![quit(k)])),
         Section::Appearance => group(k, vec![accents(s, k), text_size(s, k)]),
         Section::AgentTools => loaded(page, k, || group(k, agent_tools(page, k))),
         Section::Model => loaded(page, k, || {
@@ -56,7 +60,7 @@ pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>
         Section::Resources => resources(page, k),
         Section::Mcp => mcp(page, k),
         Section::Phone => loaded(page, k, || phone(page, k)),
-        Section::About => group(k, vec![about(page, k), pi_about(s, k), setup_guide(k)]),
+        Section::About => about(s, page, k),
     };
     let body = col()
         .w_full()
@@ -973,6 +977,19 @@ fn general(s: &State, page: &SettingsPage, k: &Kit) -> Vec<El> {
         .collect()
 }
 
+fn quit(k: &Kit) -> El {
+    compact(
+        k,
+        "Quit Piron",
+        Some("Closes the windows. The engine keeps running for the phone until you log out."),
+        Button::new("Quit")
+            .variant(ButtonVariant::Outline)
+            .shortcut("⌘Q")
+            .on_press_tx(|_: &mut State, tx| tx.quit())
+            .build(k),
+    )
+}
+
 fn unregistered(s: &State, page: &SettingsPage, k: &Kit) -> Option<El> {
     let saved = s.prefs.borrow().shortcut.is_some();
     if !saved || s.hotkey.get().is_some() || page.shortcut.is_recording() {
@@ -1713,180 +1730,236 @@ fn pairing_block(page: &SettingsPage, pairing: &Pairing, k: &Kit) -> El {
     row().w_full().px(PAD).py(16.0).justify_center().child(body)
 }
 
-fn about(page: &SettingsPage, k: &Kit) -> El {
-    let (status, failed) = match &page.update {
-        Update::Checking => ("Checking for updates…".to_owned(), false),
-        Update::Latest => ("This is the latest version.".to_owned(), false),
+fn about(s: &State, page: &SettingsPage, k: &Kit) -> El {
+    col()
+        .w_full()
+        .gap(12.0)
+        .child(about_hero(k))
+        .child(caption(k, "Software update"))
+        .child(group(k, vec![piron_update(page, k)]))
+        .child(caption(k, "pi"))
+        .child(group(k, pi_about(s, k)))
+        .child(caption(k, "Help"))
+        .child(group(k, help(k)))
+}
+
+fn about_hero(k: &Kit) -> El {
+    let name_font = TextStyle {
+        size: 20.0,
+        line_height: 26.0,
+        ..k.ty.body_medium
+    };
+    col()
+        .w_full()
+        .items_center()
+        .gap(2.0)
+        .pb(4.0)
+        .child(icon(&icons::PIRON, 72.0).pb(6.0))
+        .child(text("Piron").font(name_font).color(k.c.text_base))
+        .child(
+            text(format!("Version {}", crate::VERSION))
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .selectable(true),
+        )
+        .child(
+            text("A calm home for your coding agents.")
+                .font(k.ty.text_small)
+                .color(k.c.text_muted),
+        )
+}
+
+fn piron_update(page: &SettingsPage, k: &Kit) -> El {
+    let (title, hint) = match &page.update {
+        Update::Checking => ("Checking for updates…".to_owned(), None),
+        Update::Latest => ("Piron is up to date".to_owned(), None),
         Update::Available(version) => (
-            format!("Version {version} is out. Updating restarts Piron and stops running chats."),
-            false,
+            format!("Piron {version} is available"),
+            Some(Hint::Plain(
+                "Updating restarts Piron and stops running chats.".to_owned(),
+            )),
         ),
-        Update::Installing(version) => (format!("Installing version {version}…"), false),
-        Update::Failed(why) => (why.clone(), true),
+        Update::Installing(version) => (format!("Updating to Piron {version}…"), None),
+        Update::Failed { message, .. } => (
+            format!("Piron {}", crate::VERSION),
+            Some(Hint::Error(message.clone())),
+        ),
     };
-    let update = match &page.update {
-        Update::Available(version) => Some(
-            Button::new(format!("Update to {version}"))
-                .variant(ButtonVariant::Neutral)
-                .on_press_tx(State::install_update)
-                .build(k),
-        ),
-        Update::Latest | Update::Failed(_) => Some(
-            Button::new("Check again")
-                .variant(ButtonVariant::Outline)
-                .on_press(State::check_update)
-                .build(k),
-        ),
-        Update::Checking | Update::Installing(_) => Some(busy(16.0, k)),
-    };
-    row()
-        .w_full()
-        .px(PAD)
-        .py(8.0)
-        .min_h(44.0)
-        .center_y()
-        .gap(12.0)
-        .child(
-            col()
-                .grow(1.0)
-                .gap(2.0)
+    let actions = match &page.update {
+        Update::Available(version) => {
+            let notes = version.clone();
+            row()
+                .gap(8.0)
                 .child(
-                    text(format!("Piron {}", crate::VERSION))
-                        .font(k.ty.ui_medium)
-                        .color(k.c.text_base),
-                )
-                .child(
-                    text(status)
-                        .font(k.ty.text_small)
-                        .color(if failed {
-                            k.c.danger.fg
-                        } else {
-                            k.c.text_muted
+                    Button::new("Release notes")
+                        .variant(ButtonVariant::Outline)
+                        .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                            s.open_release_notes(&notes, tx);
                         })
-                        .wrap(),
-                ),
-        )
-        .children(update)
-        .child(
-            Button::new("Quit")
-                .variant(ButtonVariant::Outline)
-                .shortcut("⌘Q")
-                .help(
-                    "Close the windows. The engine keeps running for the phone until you log out.",
+                        .build(k),
                 )
-                .on_press_tx(|_: &mut State, tx| tx.quit())
+                .child(
+                    Button::new("Update now")
+                        .variant(ButtonVariant::Neutral)
+                        .on_press_tx(State::install_update)
+                        .build(k),
+                )
+        }
+        Update::Latest | Update::Failed { .. } => row().child(
+            Button::new("Check for updates")
+                .variant(ButtonVariant::Outline)
+                .help("Checks for new versions of Piron and pi.")
+                .on_press(State::check_updates)
                 .build(k),
-        )
+        ),
+        Update::Checking | Update::Installing(_) => row().child(busy(16.0, k)),
+    };
+    state_row(k, title, hint, actions)
 }
 
-fn pi_about(s: &State, k: &Kit) -> El {
-    let (title, status, failed) = match &s.setup.pi {
-        PiState::Unknown | PiState::Checking => (
-            "pi".to_owned(),
-            "Checking pi installation…".to_owned(),
-            false,
-        ),
-        PiState::Installed(info) => (format!("pi {}", info.version), info.location.clone(), false),
-        PiState::Missing => (
-            "pi".to_owned(),
-            "Not installed. Piron needs pi to run agents.".to_owned(),
-            false,
-        ),
-        PiState::Installing => (
-            "pi".to_owned(),
-            "Installing pi (with Node.js if needed)… This may take a minute.".to_owned(),
-            false,
-        ),
-        PiState::Failed { message, .. } => ("pi".to_owned(), message.clone(), true),
-    };
-    let mut actions = row().gap(8.0).center_y();
-    match &s.setup.pi {
-        PiState::Unknown | PiState::Checking | PiState::Installing => {
-            actions = actions.child(busy(16.0, k));
-        }
-        PiState::Installed(_) => {
-            actions = actions.child(
-                Button::new("Check again")
-                    .variant(ButtonVariant::Outline)
-                    .on_press(State::check_pi_info)
-                    .build(k),
-            );
-        }
-        PiState::Missing => {
-            actions = actions
-                .child(
-                    Button::new("Check again")
-                        .variant(ButtonVariant::Outline)
-                        .on_press(State::check_pi_info)
-                        .build(k),
-                )
-                .child(
-                    Button::new("Install pi")
-                        .variant(ButtonVariant::Neutral)
-                        .on_press(State::install_pi)
-                        .build(k),
-                );
-        }
-        PiState::Failed { log, .. } => {
-            if let Some(log) = log.clone() {
-                actions = actions.child(
-                    Button::new("Copy log")
-                        .variant(ButtonVariant::Outline)
-                        .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(log.clone()))
-                        .build(k),
-                );
-            }
-            actions = actions
-                .child(
-                    Button::new("Check again")
-                        .variant(ButtonVariant::Outline)
-                        .on_press(State::check_pi_info)
-                        .build(k),
-                )
-                .child(
-                    Button::new("Install pi")
-                        .variant(ButtonVariant::Neutral)
-                        .on_press(State::install_pi)
-                        .build(k),
-                );
-        }
-    }
-    row()
-        .w_full()
-        .px(PAD)
-        .py(8.0)
-        .min_h(44.0)
-        .center_y()
-        .gap(12.0)
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(text(title).font(k.ty.ui_medium).color(k.c.text_base))
-                .child(
-                    text(status)
-                        .font(k.ty.text_small)
-                        .color(if failed {
-                            k.c.danger.fg
-                        } else {
-                            k.c.text_muted
-                        })
-                        .wrap(),
-                ),
-        )
-        .child(actions)
-}
-
-fn setup_guide(k: &Kit) -> El {
-    compact(
-        k,
-        "Setup guide",
-        Some("Install pi, sign in to a provider, and enable agent tools."),
-        Button::new("Open setup")
+fn pi_about(s: &State, k: &Kit) -> Vec<El> {
+    let check_again = || {
+        Button::new("Check again")
             .variant(ButtonVariant::Outline)
-            .on_press(State::open_setup_tour)
-            .build(k),
+            .on_press(State::check_pi_info)
+            .build(k)
+    };
+    let install = || {
+        Button::new("Install pi")
+            .variant(ButtonVariant::Neutral)
+            .on_press(State::install_pi)
+            .build(k)
+    };
+    let copy_log = |log: &Option<String>| {
+        log.clone().map(|log| {
+            Button::new("Copy log")
+                .variant(ButtonVariant::Outline)
+                .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(log.clone()))
+                .build(k)
+        })
+    };
+    match &s.setup.pi {
+        PiState::Unknown | PiState::Checking => vec![state_row(
+            k,
+            "Checking pi…".to_owned(),
+            None,
+            row().child(busy(16.0, k)),
+        )],
+        PiState::Installed(info) => {
+            let (hint, actions) = match &s.setup.pi_update {
+                None => (None, row()),
+                Some(Update::Checking) => (
+                    Some(Hint::Plain("Checking for updates…".to_owned())),
+                    row().child(busy(16.0, k)),
+                ),
+                Some(Update::Latest) => (Some(Hint::Plain("Up to date".to_owned())), row()),
+                Some(Update::Available(version)) => (
+                    Some(Hint::Plain(format!("Version {version} is available."))),
+                    row().child(
+                        Button::new("Update pi")
+                            .variant(ButtonVariant::Neutral)
+                            .on_press(State::update_pi)
+                            .build(k),
+                    ),
+                ),
+                Some(Update::Installing(version)) => (
+                    Some(Hint::Plain(format!("Updating to {version}…"))),
+                    row().child(busy(16.0, k)),
+                ),
+                Some(Update::Failed { message, log }) => (
+                    Some(Hint::Error(message.clone())),
+                    row().gap(8.0).children(copy_log(log)).child(
+                        Button::new("Try again")
+                            .variant(ButtonVariant::Outline)
+                            .on_press(State::check_pi_update)
+                            .build(k),
+                    ),
+                ),
+            };
+            vec![state_row(k, format!("pi {}", info.version), hint, actions)]
+        }
+        PiState::Missing => vec![state_row(
+            k,
+            "pi isn't installed".to_owned(),
+            Some(Hint::Plain("Piron needs pi to run agents.".to_owned())),
+            row().gap(8.0).child(check_again()).child(install()),
+        )],
+        PiState::Installing => vec![state_row(
+            k,
+            "Installing pi…".to_owned(),
+            Some(Hint::Plain(
+                "Piron also installs Node.js if needed. This may take a minute.".to_owned(),
+            )),
+            row().child(busy(16.0, k)),
+        )],
+        PiState::Failed { message, log } => vec![state_row(
+            k,
+            "pi".to_owned(),
+            Some(Hint::Error(message.clone())),
+            row()
+                .gap(8.0)
+                .children(copy_log(log))
+                .child(check_again())
+                .child(install()),
+        )],
+    }
+}
+
+fn help(k: &Kit) -> Vec<El> {
+    vec![
+        compact(
+            k,
+            "Setup guide",
+            Some("Install pi, sign in to a provider, and enable agent tools."),
+            Button::new("Open setup")
+                .variant(ButtonVariant::Outline)
+                .on_press(State::open_setup_tour)
+                .build(k),
+        ),
+        compact(
+            k,
+            "Release notes",
+            Some(&format!("See what's new in Piron {}.", crate::VERSION)),
+            Button::new("View on GitHub")
+                .variant(ButtonVariant::Outline)
+                .on_press_tx(|s: &mut State, tx: &mut Tx| {
+                    s.open_release_notes(crate::VERSION, tx);
+                })
+                .build(k),
+        ),
+        compact(
+            k,
+            "Report a bug",
+            Some("Opens a bug report with your Piron and pi versions filled in."),
+            Button::new("Report on GitHub")
+                .variant(ButtonVariant::Outline)
+                .on_press_tx(State::report_bug)
+                .build(k),
+        ),
+    ]
+}
+
+enum Hint {
+    Plain(String),
+    Error(String),
+}
+
+fn state_row(k: &Kit, title: String, hint: Option<Hint>, actions: El) -> El {
+    let hint = hint.map(|hint| {
+        let (line, color) = match hint {
+            Hint::Plain(line) => (line, k.c.text_muted),
+            Hint::Error(line) => (line, k.c.danger.fg),
+        };
+        text(line).font(k.ty.text_small).color(color).wrap()
+    });
+    status_row(
+        col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(2.0)
+            .child(text(title).font(k.ty.ui_medium).color(k.c.text_base))
+            .children(hint),
+        actions.center_y(),
     )
 }
 

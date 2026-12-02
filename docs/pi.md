@@ -43,6 +43,12 @@ The Codex and Antigravity sources aren't documented, so either may change withou
 - `logout` removes only what `auth.json` stores. Environment variables and models.json stay.
 - Global MCP servers live in `mcp.json`, and OAuth credentials in `mcp-auth.json` keyed by `mcp__<name>|<url>` (with hyphens replaced by underscores) or legacy `<url>`. `pi mcp list --json` exits 1 when an enabled server isn't connected or a config entry is invalid while still printing valid JSON. `pi mcp logout` removes stored credentials without connecting. MCP OAuth sign-in runs `createMcpExtension` with a custom `openUrl` callback so the desktop app opens the browser instead of the engine.
 
+## Updates
+
+- `pi update --self` updates pi however it was installed: pi's installer, npm, Bun, or a `selfUpdateCommand`. It exits 0 when pi is already up to date and 1 when it can't update this install, such as a Nix one, with the reason in its output.
+- An install by pi's installer updates by adding the new release next to the current one, so pis that are running keep their files. An npm or Bun update replaces the files in place.
+- `GET https://pi.dev/api/latest-version` returns `{"version": ...}`, the release `pi update` installs. pi's docs don't list it. pi uses it in `version-check.js`.
+
 ## Session files
 
 - The first line is the header, with `id` and `cwd`.

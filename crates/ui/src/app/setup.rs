@@ -1,5 +1,6 @@
-use super::{Page, SettingsPage, State, Window};
+use super::{Page, SettingsPage, State, Update, Window};
 use crate::setup::{self, PiInfo, Status};
+use crate::update;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum PiState {
@@ -52,6 +53,9 @@ impl Tour {
 pub struct SetupState {
     pub status: Option<Status>,
     pub pi: PiState,
+    /// None until pi's version is known. Kept here, not on the settings page, so an update
+    /// outlives the page and a reopened page can't start a second one.
+    pub pi_update: Option<Update>,
     pub tour: Option<Tour>,
     pub dismissed: bool,
 }
@@ -106,6 +110,11 @@ impl State {
         }
         matches!(self.setup.status, Some(Status::InstallingPi))
             || matches!(self.setup.pi, PiState::Installing)
+            || self.pi_updating()
+    }
+
+    fn pi_updating(&self) -> bool {
+        matches!(self.setup.pi_update, Some(Update::Installing(_)))
     }
 
     fn setup_result(&mut self, result: anyhow::Result<Status>) {
@@ -190,6 +199,7 @@ impl State {
         match result {
             Ok(info) => {
                 self.setup.pi = PiState::Installed(info);
+                self.check_pi_update();
                 self.setup.status = Some(Status::Ready);
                 self.setup.dismissed = false;
                 self.kickstart_engine();
@@ -219,7 +229,7 @@ impl State {
     }
 
     pub fn check_pi_info(&mut self) {
-        if matches!(self.setup.pi, PiState::Checking | PiState::Installing) {
+        if matches!(self.setup.pi, PiState::Checking | PiState::Installing) || self.pi_updating() {
             return;
         }
         self.setup.pi = PiState::Checking;
@@ -237,6 +247,7 @@ impl State {
                     if !s.engine_up {
                         s.kickstart_engine();
                     }
+                    s.check_pi_update();
                 }
                 Ok(None) => {
                     s.setup.pi = PiState::Missing;
@@ -247,6 +258,65 @@ impl State {
                         log: None,
                     };
                 }
+            },
+        );
+    }
+
+    /// Asks pi.dev only while Settings is open, where the result shows.
+    pub fn check_pi_update(&mut self) {
+        let PiState::Installed(info) = &self.setup.pi else {
+            return;
+        };
+        if self.settings_page().is_none()
+            || self.setup.pi_update.as_ref().is_some_and(Update::is_busy)
+        {
+            return;
+        }
+        let current = info.version.clone();
+        self.setup.pi_update = Some(Update::Checking);
+        self.api.run(
+            move |_| async move {
+                tokio::task::spawn_blocking(move || update::pi_available(&current)).await
+            },
+            |s, result, _| {
+                s.setup.pi_update =
+                    Some(match result.map_err(anyhow::Error::from).and_then(|r| r) {
+                        Ok(Some(version)) => Update::Available(version),
+                        Ok(None) => Update::Latest,
+                        Err(e) => Update::failed(format!("Couldn't check for pi updates: {e:#}")),
+                    });
+            },
+        );
+    }
+
+    pub fn update_pi(&mut self) {
+        let Some(Update::Available(version)) = &self.setup.pi_update else {
+            return;
+        };
+        let version = version.clone();
+        self.setup.pi_update = Some(Update::Installing(version.clone()));
+        self.api.run(
+            |_| async { setup::update_pi().await },
+            move |s, result, _| {
+                s.setup.pi_update = Some(match result {
+                    // A custom update command can succeed without changing the pi Piron finds.
+                    Ok(info) if update::newer(&version, &info.version).unwrap_or(false) => {
+                        let message = format!(
+                            "pi update finished, but {} is still version {}.",
+                            info.location, info.version
+                        );
+                        s.setup.pi = PiState::Installed(info);
+                        Update::failed(message)
+                    }
+                    Ok(info) => {
+                        s.setup.pi = PiState::Installed(info);
+                        Update::Latest
+                    }
+                    Err(e) => Update::Failed {
+                        message: e.message,
+                        log: e.log,
+                    },
+                });
             },
         );
     }
