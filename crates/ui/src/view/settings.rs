@@ -1405,16 +1405,7 @@ fn reviewers(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> Ve
             reviewer(s, page, k, layer, &options, peer, index, saved.len() > 1)
         })
         .collect();
-    let add = add_reviewer(s, page, k, layer, &choices(None), saved.len());
-    rows.push(if saved.is_empty() {
-        add
-    } else {
-        with_hint(
-            add,
-            k,
-            "A chat asks the first reviewer from another model family, such as GPT for a Claude chat, then one from its own.",
-        )
-    });
+    rows.push(add_reviewer(s, page, k, layer, &choices(None), saved.len()));
     rows
 }
 
@@ -1585,20 +1576,24 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
     );
 
     let second_opinion = on(|v| v.second_opinion);
-    // pi loads the tool only once it has a reviewer.
-    let hint = if second_opinion && on(|v| v.second_opinion_reviewers.is_empty()) {
-        if pickers.is_some() {
-            "Add a reviewer to start."
-        } else {
-            "Add a reviewer in Settings to start."
-        }
-    } else {
-        "Lets the agent ask another model to review its plans and changes."
+    let saved = page
+        .settings
+        .as_ref()
+        .map_or(0, |v| v.second_opinion_reviewers.len());
+    let about = "Lets the agent ask another model to review its plans and changes.";
+    let hint = match (second_opinion, saved) {
+        (false, _) | (true, 1) => about.to_owned(),
+        // pi loads the tool only once it has a reviewer.
+        (true, 0) if pickers.is_some() => format!("{about} Add a reviewer to start."),
+        (true, 0) => format!("{about} Add a reviewer in Settings to start."),
+        (true, _) => format!(
+            "{about} Chats try reviewers in order, from another model family first, such as GPT for a Claude chat."
+        ),
     };
     let mut review = vec![compact(
         k,
         "Second opinion",
-        Some(hint),
+        Some(&hint),
         Switch::new(second_opinion)
             .hide_label()
             .label("Second opinion")
