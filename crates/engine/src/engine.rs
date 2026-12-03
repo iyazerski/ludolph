@@ -1735,9 +1735,7 @@ impl Engine {
             stopping,
             ..
         } = &mut *state;
-        let chat = chats
-            .get_mut(id)
-            .with_context(|| format!("no chat {id}"))?;
+        let chat = chats.get_mut(id).with_context(|| format!("no chat {id}"))?;
         if let Some(running) = &chat.process {
             return Ok(running.pi.clone());
         }

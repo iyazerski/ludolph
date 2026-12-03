@@ -605,9 +605,7 @@ async fn write_tree<'a>(
         for (at, _) in path.match_indices('/') {
             let parent = &path[..at];
             if paths.contains(parent) {
-                bail!(
-                    "can't combine changes across turns: `{parent}` is both a file and a folder"
-                );
+                bail!("can't combine changes across turns: `{parent}` is both a file and a folder");
             }
         }
     }
@@ -959,7 +957,11 @@ mod tests {
             .env("GIT_COMMITTER_EMAIL", "test@example.com")
             .output()
             .unwrap();
-        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     #[tokio::test]
@@ -969,25 +971,21 @@ mod tests {
         std::fs::create_dir(&repo).unwrap();
         git_cmd(&repo, &["init", "-q"]);
         std::fs::create_dir(repo.join("config")).unwrap();
-        std::fs::write(repo.join("config/default"), "v1
-").unwrap();
+        std::fs::write(repo.join("config/default"), "v1\n").unwrap();
         git_cmd(&repo, &["add", "-A"]);
         git_cmd(&repo, &["commit", "-qm", "init"]);
 
         let turns = Turns::new(dir.path().join("turns")).unwrap();
         let before1 = turns.before(&repo).await.unwrap().unwrap();
-        std::fs::write(repo.join("config/default"), "v2
-").unwrap();
+        std::fs::write(repo.join("config/default"), "v2\n").unwrap();
         let run1 = turns.after("s1", &before1).await.unwrap();
         turns.save("s1", 1, &run1).unwrap();
 
         std::fs::remove_dir_all(repo.join("config")).unwrap();
-        std::fs::write(repo.join("config"), "file1
-").unwrap();
+        std::fs::write(repo.join("config"), "file1\n").unwrap();
 
         let before2 = turns.before(&repo).await.unwrap().unwrap();
-        std::fs::write(repo.join("config"), "file2
-").unwrap();
+        std::fs::write(repo.join("config"), "file2\n").unwrap();
         let run2 = turns.after("s1", &before2).await.unwrap();
         turns.save("s1", 2, &run2).unwrap();
 

@@ -82,11 +82,7 @@ async fn stop_kills_a_pi_blocking_stdin() {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("hang.sh");
     std::fs::write(&script, "#!/bin/sh\nexec sleep 60\n").unwrap();
-    std::fs::set_permissions(
-        &script,
-        std::os::unix::fs::PermissionsExt::from_mode(0o755),
-    )
-    .unwrap();
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let opts = Options {
         program: script,
         cwd: dir.path().to_owned(),

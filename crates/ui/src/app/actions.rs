@@ -170,7 +170,9 @@ impl State {
         if moved || frame.reset || settled || turns_changed {
             chat.file_links.borrow_mut().clear();
         } else if tool_finished {
-            chat.file_links.borrow_mut().retain(|_, found| found.is_some());
+            chat.file_links
+                .borrow_mut()
+                .retain(|_, found| found.is_some());
         }
         let seen = self.prefs.borrow_mut().mark_seen(&frame.chat);
         if seen {

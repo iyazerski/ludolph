@@ -622,8 +622,7 @@ fn the_live_tail_adds_what_the_file_lacks_to_the_running_turn() {
 fn cached_branch_merges_trailing_compaction_with_live_tail_and_handles_branching() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("branch.jsonl");
-    std::fs::write(&path, format!("{HEADER}
-")).unwrap();
+    std::fs::write(&path, format!("{HEADER}\n")).unwrap();
     let a1 = json!({"role": "assistant", "stopReason": "toolUse", "timestamp": 2, "content": [{"type": "text", "text": "part 1"}]});
     append(
         &path,

@@ -3122,10 +3122,16 @@ async fn delete_racing_with_send_does_not_poison_engine() {
     tokio::time::sleep(Duration::from_millis(40)).await;
     let send_result = engine.send(&doomed, "too late", Vec::new()).await;
     deleting.await.unwrap().unwrap();
-    assert!(send_result.is_err(), "send to deleted chat should fail cleanly");
+    assert!(
+        send_result.is_err(),
+        "send to deleted chat should fail cleanly"
+    );
 
     // Global state mutex must stay healthy for other chats.
     assert!(engine.chats().iter().any(|c| c.id == survivor));
-    engine.send(&survivor, "still works", Vec::new()).await.unwrap();
+    engine
+        .send(&survivor, "still works", Vec::new())
+        .await
+        .unwrap();
     engine.shutdown().await.unwrap();
 }
