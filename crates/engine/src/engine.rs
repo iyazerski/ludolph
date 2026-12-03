@@ -652,7 +652,10 @@ impl Engine {
         self.finish_run(id).await;
         let (working, cwd) = {
             let state = self.state();
-            let chat = state.chats.get(id).expect("a chat with a process is known");
+            let chat = state
+                .chats
+                .get(id)
+                .with_context(|| format!("no chat {id}"))?;
             let working = chat.process.as_ref().is_some_and(|r| r.live.working());
             (working, cwd_of(&state, id))
         };
@@ -669,7 +672,7 @@ impl Engine {
             let chat = state
                 .chats
                 .get_mut(id)
-                .expect("a chat with a process is known");
+                .with_context(|| format!("no chat {id}"))?;
             if let Some(before) = before {
                 chat.run = Some(Run {
                     before,
@@ -1672,10 +1675,11 @@ impl Engine {
         self.0.state.lock().expect("lock poisoned")
     }
 
-    /// Fail if another pi has chat `id` open, since two writers would split
-    /// its session.
+    /// Fail if chat `id` was deleted while waiting on `ops` or is open in
+    /// another pi, since two writers would split its session.
     fn refuse_elsewhere(&self, id: &str) -> Result<()> {
         let state = self.state();
+        known(&state, id)?;
         if state.chats.get(id).is_some_and(|chat| chat.elsewhere) {
             bail!("this chat is open in another pi; take it over to change it from Piron");
         }
@@ -1725,7 +1729,9 @@ impl Engine {
             stopping,
             ..
         } = &mut *state;
-        let chat = chats.get_mut(id).expect("callers look the chat up first");
+        let chat = chats
+            .get_mut(id)
+            .with_context(|| format!("no chat {id}"))?;
         if let Some(running) = &chat.process {
             return Ok(running.pi.clone());
         }

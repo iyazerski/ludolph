@@ -76,3 +76,38 @@ async fn a_crashed_pi_takes_its_tools_but_a_stopped_one_leaves_its_jobs() {
     assert!(pi.call(json!({"type": "get_state"})).await.is_err());
     assert!(gone(tool).await, "pi's tool {tool} outlived its crash");
 }
+
+#[tokio::test]
+async fn stop_kills_a_pi_blocking_stdin() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("hang.sh");
+    std::fs::write(&script, "#!/bin/sh\nexec sleep 60\n").unwrap();
+    std::fs::set_permissions(
+        &script,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    let opts = Options {
+        program: script,
+        cwd: dir.path().to_owned(),
+        session: Session::None,
+        extensions: Vec::new(),
+        env: Vec::new(),
+        no_mcp: false,
+    };
+    let (pi, _events) = Pi::start(&opts).unwrap();
+    let pi = std::sync::Arc::new(pi);
+    let writer = {
+        let pi = pi.clone();
+        // Exceed OS pipe buffer capacity so send() blocks while holding the stdin lock.
+        let big = json!({"type": "prompt", "message": "x".repeat(1 << 20)});
+        tokio::spawn(async move { pi.send(&big).await })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let status = tokio::time::timeout(Duration::from_secs(2), pi.stop(Duration::from_millis(150)))
+        .await
+        .expect("stop hung on blocked stdin")
+        .unwrap();
+    assert_eq!(status.signal(), Some(libc::SIGKILL));
+    assert!(writer.await.unwrap().is_err());
+}

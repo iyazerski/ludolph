@@ -3081,3 +3081,51 @@ async fn mcp_servers_toggle_sign_in_reauth_and_sign_out() {
 
     engine.shutdown().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn delete_racing_with_send_does_not_poison_engine() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-pi.py");
+    let sessions = dir.path().join("sessions");
+    let wrapper = dir.path().join("pi");
+    let script = format!(
+        "#!/bin/sh\nFAKE_PI_STUBBORN=1 FAKE_PI_SESSIONS='{}' exec '{}' \"$@\"\n",
+        sessions.display(),
+        fake.display()
+    );
+    std::fs::write(&wrapper, script).unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let engine = Engine::start(Config {
+        pi: wrapper,
+        sessions_dir: sessions,
+        state_dir: dir.path().join("state"),
+        idle: Duration::from_secs(60),
+        grace: Duration::from_millis(200),
+        home: dir.path().to_owned(),
+        app: Some(dir.path().join("Piron.app")),
+        extensions: dir.path().join("extensions"),
+        secrets: SecretStore::File,
+    })
+    .await
+    .unwrap();
+    let doomed = engine.create(&repo).await.unwrap();
+    let survivor = engine.create(&repo).await.unwrap();
+
+    // Hold ops in delete while stubborn pi waits out grace; send queues on the same ops mutex.
+    let deleting = {
+        let engine = engine.clone();
+        let id = doomed.clone();
+        tokio::spawn(async move { engine.delete(&id).await })
+    };
+    tokio::time::sleep(Duration::from_millis(40)).await;
+    let send_result = engine.send(&doomed, "too late", Vec::new()).await;
+    deleting.await.unwrap().unwrap();
+    assert!(send_result.is_err(), "send to deleted chat should fail cleanly");
+
+    // Global state mutex must stay healthy for other chats.
+    assert!(engine.chats().iter().any(|c| c.id == survivor));
+    engine.send(&survivor, "still works", Vec::new()).await.unwrap();
+    engine.shutdown().await.unwrap();
+}

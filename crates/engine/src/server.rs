@@ -76,6 +76,7 @@ async fn connection(engine: Engine, stream: UnixStream) {
         // Reap finished requests on long-lived connections.
         while calls.try_join_next().is_some() {}
         while subscriptions.try_join_next().is_some() {}
+        handles.retain(|_, handle| !handle.is_finished());
         line.clear();
         match (&mut reader)
             .take(MAX_LINE + 1)
