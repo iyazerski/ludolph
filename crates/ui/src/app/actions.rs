@@ -74,6 +74,7 @@ impl State {
             tx.instant();
         }
         let old_page = chat.page.take().unwrap_or_default();
+        let has_message_updates = !frame.messages.is_empty();
         let tool_finished = frame.messages.iter().any(|message| {
             let new_done = finished_tools(message);
             let old_done = old_page
@@ -167,7 +168,9 @@ impl State {
         let settled = chat.chat.as_ref().is_some_and(|c| c.is_working()) && !working;
         let quota_changed = chat.quota_revision != frame.quota_revision;
         chat.quota_revision = frame.quota_revision;
-        if moved || frame.reset || settled || turns_changed {
+        // An idle chat receiving changed messages was updated externally (e.g. terminal pi).
+        let external_update = !working && has_message_updates;
+        if moved || frame.reset || settled || turns_changed || external_update {
             chat.file_links.borrow_mut().clear();
         } else if tool_finished {
             chat.file_links
@@ -180,7 +183,13 @@ impl State {
         }
         if let Some(chat) = self.existing_at(nav) {
             let due = configured || settled || (working && chat.info_due());
-            if configured || settled || frame.reset || turns_changed || quota_changed {
+            if configured
+                || settled
+                || frame.reset
+                || turns_changed
+                || quota_changed
+                || external_update
+            {
                 chat.invalidate_details();
             }
             chat.chat = Some(frame.chat);

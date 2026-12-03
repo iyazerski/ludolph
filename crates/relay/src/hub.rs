@@ -175,7 +175,12 @@ impl Hub {
             let mut links = self.lock();
             if !known(&machine.id) {
                 drop(links);
-                let _ = send_frame(&mut sink, close("this Mac was removed")).await;
+                let _ = send_frame(
+                    &mut sink,
+                    close("this Mac was removed"),
+                    Instant::now() + WRITE_TIMEOUT,
+                )
+                .await;
                 bail!("removed while connecting");
             }
             links.insert(
@@ -204,12 +209,12 @@ impl Hub {
                             Some(Ok(Message::Text(body))) => match serde_json::from_str(&body) {
                                 Ok(Up::Forget) => {
                                     forget(machine);
-                                    let _ = send_frame(&mut sink, close("unlinked")).await;
+                                    let _ = send_frame(&mut sink, close("unlinked"), heard + SILENCE_LIMIT).await;
                                     return Ok(());
                                 }
                                 Ok(up) => {
                                     if let Some(down) = self.receive(machine, conn, &pending, &watches, up, &notify) {
-                                        send_frame(&mut sink, Message::Text(serde_json::to_string(&down)?.into())).await?;
+                                        send_frame(&mut sink, Message::Text(serde_json::to_string(&down)?.into()), heard + SILENCE_LIMIT).await?;
                                     }
                                 }
                                 Err(e) => eprintln!("{}: skipped a bad message: {e}", machine.name),
@@ -220,9 +225,9 @@ impl Hub {
                         }
                     }
                     call = calls.recv() => match call {
-                        Some(call) => send_frame(&mut sink, Message::Text(serde_json::to_string(&call)?.into())).await?,
+                        Some(call) => send_frame(&mut sink, Message::Text(serde_json::to_string(&call)?.into()), heard + SILENCE_LIMIT).await?,
                         None => {
-                            let _ = send_frame(&mut sink, close("replaced")).await;
+                            let _ = send_frame(&mut sink, close("replaced"), heard + SILENCE_LIMIT).await;
                             return Ok(());
                         }
                     },
@@ -291,8 +296,13 @@ impl Hub {
     }
 }
 
-async fn send_frame(sink: &mut SplitSink<WebSocket, Message>, message: Message) -> Result<()> {
-    tokio::time::timeout(WRITE_TIMEOUT, sink.send(message))
+async fn send_frame(
+    sink: &mut SplitSink<WebSocket, Message>,
+    message: Message,
+    deadline: Instant,
+) -> Result<()> {
+    let wait = WRITE_TIMEOUT.min(deadline.saturating_duration_since(Instant::now()));
+    tokio::time::timeout(wait, sink.send(message))
         .await
         .map_err(|_| anyhow::anyhow!("writing to the Mac timed out"))??;
     Ok(())
@@ -312,7 +322,7 @@ async fn hello(
         Up::Hello { version, .. } => {
             let reason =
                 format!("Piron {version} speaks another relay protocol; update Piron or the relay");
-            let _ = send_frame(sink, close(&reason)).await;
+            let _ = send_frame(sink, close(&reason), Instant::now() + WRITE_TIMEOUT).await;
             bail!(reason);
         }
         _ => bail!("expected a hello"),

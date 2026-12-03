@@ -313,6 +313,8 @@ struct Branch {
     chain: Vec<usize>,
     written: HashSet<Stamp>,
     groups: Vec<Vec<usize>>,
+    /// Maps a group's first file-entry index to its position in `groups` for O(1) `Window::From`.
+    group_starts: HashMap<usize, usize>,
     in_turn: bool,
     /// True when the last non-hidden file entry is a Compaction preceded by an open turn:
     /// it starts a standalone group in the file alone, but joins that turn if followed by Turn.
@@ -328,11 +330,13 @@ impl Branch {
         match meta.kind {
             Kind::Hidden => {}
             Kind::Starts => {
+                self.group_starts.insert(index, self.groups.len());
                 self.groups.push(vec![index]);
                 self.in_turn = false;
                 self.tail_compaction = false;
             }
             Kind::Compaction => {
+                self.group_starts.insert(index, self.groups.len());
                 self.groups.push(vec![index]);
                 self.tail_compaction = self.in_turn;
                 self.in_turn = false;
@@ -343,6 +347,9 @@ impl Branch {
                         .groups
                         .pop()
                         .expect("tail_compaction implies a trailing compaction group");
+                    if let Some(&first) = compaction.first() {
+                        self.group_starts.remove(&first);
+                    }
                     let turn = self
                         .groups
                         .last_mut()
@@ -355,6 +362,7 @@ impl Branch {
                         .expect("in_turn implies an open turn group")
                         .push(index);
                 } else {
+                    self.group_starts.insert(index, self.groups.len());
                     self.groups.push(vec![index]);
                 }
                 self.in_turn = true;
@@ -367,6 +375,7 @@ impl Branch {
         self.chain.clear();
         self.written.clear();
         self.groups.clear();
+        self.group_starts.clear();
         self.in_turn = false;
         self.tail_compaction = false;
         let mut chain = Vec::new();
@@ -531,6 +540,7 @@ impl Scan {
         buf: &mut Vec<u8>,
         path: &Path,
     ) -> Result<()> {
+        let mut diverged = false;
         while let Some(len) = read_line(reader, buf, path)? {
             let start = self.offset;
             self.offset += len;
@@ -560,7 +570,6 @@ impl Scan {
                 .parent_id
                 .and_then(|p| self.by_id.get(p.as_ref()).copied());
             let index = self.entries.len();
-            let extends = self.branch.chain.last().copied() == parent;
             self.by_id.insert(id.clone(), index);
             self.entries.push(Meta {
                 id,
@@ -573,11 +582,16 @@ impl Scan {
                 calls,
                 pull_requests,
             });
-            if extends {
-                self.branch.push(index, &self.entries[index]);
-            } else {
-                self.branch.rebuild(&self.entries);
+            if !diverged {
+                if self.branch.chain.last().copied() == parent {
+                    self.branch.push(index, &self.entries[index]);
+                } else {
+                    diverged = true;
+                }
             }
+        }
+        if diverged {
+            self.branch.rebuild(&self.entries);
         }
         Ok(())
     }
@@ -623,9 +637,11 @@ impl Scan {
         let skip = match window {
             Window::Latest(n) => latest(*n),
             Window::From { id, earlier } => {
-                let in_prefix = self.branch.groups[..prefix_len]
-                    .iter()
-                    .position(|span| span.first().is_some_and(|&i| self.entries[i].id == *id));
+                let in_prefix = self
+                    .by_id
+                    .get(id)
+                    .and_then(|entry| self.branch.group_starts.get(entry).copied())
+                    .filter(|&at| at < prefix_len);
                 let found = in_prefix.or_else(|| {
                     tail_groups
                         .iter()

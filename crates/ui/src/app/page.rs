@@ -109,6 +109,7 @@ pub struct Existing {
     pub(super) details_dirty: bool,
     pub(super) details_req: u64,
     pub(super) details_at: Option<Instant>,
+    pub(super) details_reset: Option<crate::api::Timer>,
     pub(super) quota_revision: u64,
 }
 
@@ -354,6 +355,7 @@ impl Existing {
             details_dirty: true,
             details_req: 0,
             details_at: None,
+            details_reset: None,
             quota_revision: 0,
         }
     }
