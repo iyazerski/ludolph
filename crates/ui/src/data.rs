@@ -84,6 +84,8 @@ pub struct Frame {
     pub queued: Vec<Queued>,
     pub pending_input: Option<Dialog>,
     pub turn_changes: Vec<TurnChanges>,
+    #[serde(default)]
+    pub quota_revision: u64,
     pub older_remaining: usize,
     pub ids: Vec<String>,
     pub messages: Vec<Message>,

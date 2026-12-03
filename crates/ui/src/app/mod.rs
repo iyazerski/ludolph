@@ -443,7 +443,7 @@ impl State {
                 || c.run.as_ref().is_some_and(|r| r.retry.is_some())
         });
         let linking = self.settings_page().is_some_and(SettingsPage::connecting);
-        let details = self.engine_up && self.details_visible();
+        let details = self.engine_up && self.details_polling();
         self.api
             .tick(self.shown && (toast || chat || linking || details));
     }
@@ -525,6 +525,7 @@ impl State {
         let came = up && !self.engine_up;
         self.engine_up = up;
         if !came {
+            self.sync_tick();
             return;
         }
         self.on_engine_up_for_setup();
@@ -532,12 +533,14 @@ impl State {
         if self.shown {
             self.refresh_catalog();
             self.load_chats();
+            self.load_details();
         }
         if let Some(Target::New(draft)) = self.chat().map(|p| &p.target)
             && draft.load != Load::Ready
         {
             self.load_draft();
         }
+        self.sync_tick();
     }
 
     pub fn tick(&mut self, _: &mut Tx) -> bool {
@@ -557,7 +560,9 @@ impl State {
             changed |= chat.expire_copied();
             changed |= chat.shows_clock() || chat.run.as_ref().is_some_and(|r| r.retry.is_some());
         }
-        self.load_details();
+        if self.details_polling() {
+            self.load_details();
+        }
         self.sync_tick();
         changed
     }

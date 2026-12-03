@@ -136,3 +136,38 @@ fn refresh_reads_appends_rewrites_and_removals() {
     assert_eq!(loaded.refresh(dir.path()).unwrap(), vec![path]);
     assert!(loaded.is_empty());
 }
+
+#[test]
+fn election_picks_newest_copy_falls_back_on_removal_and_clears_interrupted() {
+    let dir = tempfile::tempdir().unwrap();
+    let older = dir.path().join("--a--/s1.jsonl");
+    let newer = dir.path().join("--b--/s1.jsonl");
+    std::fs::create_dir_all(older.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(newer.parent().unwrap()).unwrap();
+    std::fs::write(&older, lines(&[header(3), user("u1", json!("old"), 1)])).unwrap();
+    let mut index = Index::default();
+    index.refresh(dir.path()).unwrap();
+    assert_eq!(index.find("s1").unwrap().0, older.as_path());
+    index.set_interrupted("s1");
+    assert!(index.is_interrupted("s1"));
+
+    // Write a newer copy of the same session id with later activity.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(
+        &newer,
+        lines(&[
+            header(3),
+            user("u1", json!("old"), 1),
+            assistant("a1", "stop", 5),
+        ]),
+    )
+    .unwrap();
+    index.refresh(dir.path()).unwrap();
+    assert_eq!(index.find("s1").unwrap().0, newer.as_path());
+    assert!(!index.is_interrupted("s1"));
+
+    // Removing the winning copy falls back to the remaining older copy.
+    std::fs::remove_file(&newer).unwrap();
+    index.refresh(dir.path()).unwrap();
+    assert_eq!(index.find("s1").unwrap().0, older.as_path());
+}

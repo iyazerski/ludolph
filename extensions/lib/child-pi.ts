@@ -51,16 +51,41 @@ export async function runPi(options: ChildOptions): Promise<ChildResult> {
 	const { command, args } = piInvocation(["--mode", "json", "-p", ...options.args]);
 	const exitCode = await new Promise<number>((resolve, reject) => {
 		const { signal, name } = options;
-		const child = spawn(command, args, { cwd: options.cwd, env: options.env ?? process.env, stdio: ["pipe", "pipe", "pipe"] });
+		// Keep the sidecar in the parent process group so Piron's kill_group(pi.pid) reaps it on crash or stop.
+		const child = spawn(command, args, {
+			cwd: options.cwd,
+			env: options.env ?? process.env,
+			stdio: ["pipe", "pipe", "pipe"],
+		});
 		// A child stopped or failed before reading its input closes the pipe: its exit reports that.
 		child.stdin.on("error", () => {});
 		child.stdin.end(options.input);
 		let buffer = "";
 		let timedOut = false;
 		let parseError: Error | undefined;
+		let killTimer: ReturnType<typeof setTimeout> | undefined;
+		let stopping = false;
+		let settled = false;
 		const stop = (): void => {
+			if (stopping) return;
+			stopping = true;
 			child.kill("SIGTERM");
-			setTimeout(() => child.kill("SIGKILL"), 5000).unref();
+			killTimer = setTimeout(() => child.kill("SIGKILL"), 5000);
+			killTimer.unref();
+		};
+		const cleanup = (): void => {
+			clearTimeout(timer);
+			if (killTimer) clearTimeout(killTimer);
+			signal?.removeEventListener("abort", stop);
+		};
+		const finish = (code: number | null): void => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			if (parseError) reject(parseError);
+			else if (signal?.aborted) reject(new Error(`${name} was aborted`));
+			else if (timedOut) reject(new Error(`${name} timed out after ${options.timeoutMs / 60_000} minutes`));
+			else resolve(code ?? 1);
 		};
 		const timer = setTimeout(() => {
 			timedOut = true;
@@ -102,15 +127,22 @@ export async function runPi(options: ChildOptions): Promise<ChildResult> {
 		child.stderr.on("data", (chunk: string) => {
 			stderr = (stderr + chunk).slice(-STDERR_TAIL);
 		});
-		child.on("error", reject);
-		child.on("close", (code) => {
-			clearTimeout(timer);
-			signal?.removeEventListener("abort", stop);
-			if (parseError) reject(parseError);
-			else if (signal?.aborted) reject(new Error(`${name} was aborted`));
-			else if (timedOut) reject(new Error(`${name} timed out after ${options.timeoutMs / 60_000} minutes`));
-			else resolve(code ?? 1);
+		child.on("error", (err) => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			reject(err);
 		});
+		child.on("exit", (code) => {
+			if (killTimer) clearTimeout(killTimer);
+			// Once stopped, don't wait for descendants that inherited stdout/stderr to close the pipes.
+			if (stopping) {
+				child.stdout.destroy();
+				child.stderr.destroy();
+				finish(code);
+			}
+		});
+		child.on("close", finish);
 	});
 	const report = finalText(messages);
 	const failed = exitCode !== 0 || stopReason === "error" || stopReason === "aborted";

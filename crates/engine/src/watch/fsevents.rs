@@ -59,14 +59,14 @@ impl Watcher {
         let paths = CFArray::from_retained_objects(&[path]);
         let mut context = FSEventStreamContext {
             version: 0,
-            info: Arc::into_raw(shared.clone()).cast_mut().cast(),
-            retain: None,
+            info: Arc::as_ptr(&shared).cast_mut().cast(),
+            retain: Some(retain),
             release: Some(release),
             copyDescription: None,
         };
-        // SAFETY: `callback` matches FSEventStreamCallback and reads `info`
-        // as the `Arc<Shared>` given here, which `release` frees once the
-        // stream is done with it. FSEvents copies the context.
+        // SAFETY: `shared` stays alive across `FSEventStreamCreate`. FSEvents
+        // retains `info` via `retain` if it adopts the context and balances it
+        // with `release` on deallocation, so creation failure cannot leak or double-free.
         let stream = unsafe {
             FSEventStreamCreate(
                 None,
@@ -78,22 +78,29 @@ impl Watcher {
                 kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer,
             )
         };
+        if stream.is_null() {
+            bail!("FSEvents can't watch {}", dir.display());
+        }
         let queue = DispatchQueue::new("app.piron.watch", None);
-        // SAFETY: `stream` was just created, and `queue` outlives it, since
-        // the Watcher holds both and stops the stream first.
+        // SAFETY: `stream` is non-null and `queue` outlives it while scheduled.
         let started = unsafe {
             FSEventStreamSetDispatchQueue(stream, Some(&queue));
             FSEventStreamStart(stream)
         };
-        let watcher = Self {
+        if !started {
+            // SAFETY: `FSEventStreamStop` must not be called when start failed;
+            // invalidate unschedules the queue and release frees the stream and context.
+            unsafe {
+                FSEventStreamInvalidate(stream);
+                FSEventStreamRelease(stream);
+            }
+            bail!("FSEvents can't watch {}", dir.display());
+        }
+        Ok(Self {
             stream,
             shared,
             _queue: queue,
-        };
-        if !started {
-            bail!("FSEvents can't watch {}", dir.display());
-        }
-        Ok(watcher)
+        })
     }
 
     pub async fn changes(&self) -> Changes {
@@ -161,8 +168,13 @@ unsafe extern "C-unwind" fn callback(
     shared.notify.notify_one();
 }
 
+unsafe extern "C-unwind" fn retain(info: *const c_void) -> *const c_void {
+    // SAFETY: `info` is a live `Arc<Shared>` pointer from `Watcher::start`.
+    unsafe { Arc::increment_strong_count(info.cast::<Shared>()) };
+    info
+}
+
 unsafe extern "C-unwind" fn release(info: *const c_void) {
-    // SAFETY: FSEvents calls this once, with the pointer `Watcher::start`
-    // made by `Arc::into_raw`.
-    drop(unsafe { Arc::from_raw(info.cast::<Shared>()) });
+    // SAFETY: balances a prior `retain` call on the same `Arc<Shared>`.
+    unsafe { Arc::decrement_strong_count(info.cast::<Shared>()) };
 }

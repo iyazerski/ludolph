@@ -265,8 +265,11 @@ impl Pi {
     }
 
     pub async fn stop(&self, grace: Duration) -> Result<ExitStatus> {
-        self.stdin.lock().await.take();
-        if let Ok(status) = tokio::time::timeout(grace, self.wait()).await {
+        let graceful = async {
+            self.stdin.lock().await.take();
+            self.wait().await
+        };
+        if let Ok(status) = tokio::time::timeout(grace, graceful).await {
             return status;
         }
         crate::runtime::kill_group(self.pid);

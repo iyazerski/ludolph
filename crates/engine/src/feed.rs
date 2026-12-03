@@ -114,6 +114,7 @@ impl Feed {
             "queued": view.queued,
             "pendingInput": view.question.as_ref().map(pending_input),
             "turnChanges": turn_changes,
+            "quotaRevision": view.quota_revision,
             "total": view.page.total,
             "olderRemaining": older,
             "ids": ids,

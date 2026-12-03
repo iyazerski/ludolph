@@ -68,6 +68,15 @@ impl Shared {
     }
 }
 
+/// Cancels a scheduled one-shot UI callback when dropped.
+pub struct Timer(tokio::task::AbortHandle);
+
+impl Drop for Timer {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 pub struct Api {
     rt: Handle,
     client: Client,
@@ -121,6 +130,15 @@ impl Api {
     pub fn tick(&self, on: bool) {
         self.ticking
             .send_if_modified(|was| std::mem::replace(was, on) != on);
+    }
+
+    pub fn after(&self, delay: Duration, done: impl FnOnce(&mut State) + Send + 'static) -> Timer {
+        let app = self.app.clone();
+        let task = self.rt.spawn(async move {
+            tokio::time::sleep(delay).await;
+            app.update(move |s, _| done(s));
+        });
+        Timer(task.abort_handle())
     }
 
     pub fn save_prefs(&self, prefs: &Prefs) {

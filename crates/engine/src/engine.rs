@@ -133,6 +133,7 @@ struct State {
     runtime: Runtime,
     chats: HashMap<String, Chat>,
     quotas: HashMap<String, Vec<quota::Window>>,
+    quota_revision: u64,
     stopping: bool,
 }
 
@@ -271,6 +272,7 @@ pub struct View {
     pub run: Option<live::Run>,
     pub failure: Option<String>,
     pub queued: Vec<Queued>,
+    pub quota_revision: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -361,6 +363,7 @@ impl Engine {
             runtime,
             chats: HashMap::new(),
             quotas: HashMap::new(),
+            quota_revision: 0,
             stopping: false,
         };
         let settings = Settings::load(&config.state_dir)?;
@@ -504,6 +507,7 @@ impl Engine {
             latest_turn,
             turns_revision,
             calls,
+            quota_revision,
         ) = {
             let state = self.state();
             let chat = state.chats.get(id);
@@ -542,6 +546,7 @@ impl Engine {
                 chat.and_then(|c| c.latest_turn),
                 chat.map_or(0, |c| c.turns_revision),
                 live.map(|live| live.calls().clone()).unwrap_or_default(),
+                state.quota_revision,
             )
         };
         let transcripts = self.0.transcripts.clone();
@@ -565,6 +570,7 @@ impl Engine {
             run,
             failure,
             queued,
+            quota_revision,
         })
     }
 
@@ -652,7 +658,10 @@ impl Engine {
         self.finish_run(id).await;
         let (working, cwd) = {
             let state = self.state();
-            let chat = state.chats.get(id).expect("a chat with a process is known");
+            let chat = state
+                .chats
+                .get(id)
+                .with_context(|| format!("no chat {id}"))?;
             let working = chat.process.as_ref().is_some_and(|r| r.live.working());
             (working, cwd_of(&state, id))
         };
@@ -669,7 +678,7 @@ impl Engine {
             let chat = state
                 .chats
                 .get_mut(id)
-                .expect("a chat with a process is known");
+                .with_context(|| format!("no chat {id}"))?;
             if let Some(before) = before {
                 chat.run = Some(Run {
                     before,
@@ -1672,10 +1681,11 @@ impl Engine {
         self.0.state.lock().expect("lock poisoned")
     }
 
-    /// Fail if another pi has chat `id` open, since two writers would split
-    /// its session.
+    /// Fail if chat `id` was deleted while waiting on `ops` or is open in
+    /// another pi, since two writers would split its session.
     fn refuse_elsewhere(&self, id: &str) -> Result<()> {
         let state = self.state();
+        known(&state, id)?;
         if state.chats.get(id).is_some_and(|chat| chat.elsewhere) {
             bail!("this chat is open in another pi; take it over to change it from Piron");
         }
@@ -1725,7 +1735,7 @@ impl Engine {
             stopping,
             ..
         } = &mut *state;
-        let chat = chats.get_mut(id).expect("callers look the chat up first");
+        let chat = chats.get_mut(id).with_context(|| format!("no chat {id}"))?;
         if let Some(running) = &chat.process {
             return Ok(running.pi.clone());
         }
@@ -1825,7 +1835,24 @@ impl Engine {
                 return;
             }
         };
-        self.state().quotas.insert(report.provider, report.windows);
+        let mut state = self.state();
+        if state.quotas.get(&report.provider) == Some(&report.windows) {
+            return;
+        }
+        let provider = report.provider;
+        state.quotas.insert(provider.clone(), report.windows);
+        state.quota_revision += 1;
+        for (id, chat) in &state.chats {
+            let matches = state
+                .index
+                .find(id)
+                .and_then(|(_, summary)| summary.model.as_deref())
+                .and_then(|model| model.split_once('/'))
+                .is_some_and(|(p, _)| p == provider);
+            if matches {
+                chat.changed();
+            }
+        }
     }
 
     fn apply(&self, id: &str, pi: &Arc<Pi>, event: Event) -> Result<()> {

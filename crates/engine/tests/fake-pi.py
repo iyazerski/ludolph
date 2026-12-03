@@ -516,6 +516,9 @@ def control(command: dict[str, object]) -> bool:
 def main():
     if os.environ.get("FAKE_PI_STUBBORN"):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    if os.environ.get("FAKE_PI_BLOCK_STDIN"):
+        time.sleep(60)
+        return
     log("start " + " ".join(sys.argv[1:]))
     sys.stdout.write("not json\n")
     for line in sys.stdin:

@@ -598,6 +598,17 @@ async fn write_tree<'a>(
     index: &str,
     entries: impl Iterator<Item = (&'a String, &'a Entry)>,
 ) -> Result<String> {
+    let entries: Vec<_> = entries.collect();
+    let paths: std::collections::HashSet<&str> =
+        entries.iter().map(|(path, _)| path.as_str()).collect();
+    for (path, _) in &entries {
+        for (at, _) in path.match_indices('/') {
+            let parent = &path[..at];
+            if paths.contains(parent) {
+                bail!("can't combine changes across turns: `{parent}` is both a file and a folder");
+            }
+        }
+    }
     let mut info = Vec::new();
     for (path, entry) in entries {
         info.extend(format!("{} {}\t{path}\0", entry.mode, entry.oid).into_bytes());
@@ -930,4 +941,58 @@ async fn run(mut command: Command, args: &[&str], input: Option<Vec<u8>>) -> Res
     }
     written.context("writing to git")?;
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git_cmd(repo: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(repo)
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.com")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.com")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[tokio::test]
+    async fn chat_diff_rejects_file_folder_collision_across_turns() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        git_cmd(&repo, &["init", "-q"]);
+        std::fs::create_dir(repo.join("config")).unwrap();
+        std::fs::write(repo.join("config/default"), "v1\n").unwrap();
+        git_cmd(&repo, &["add", "-A"]);
+        git_cmd(&repo, &["commit", "-qm", "init"]);
+
+        let turns = Turns::new(dir.path().join("turns")).unwrap();
+        let before1 = turns.before(&repo).await.unwrap().unwrap();
+        std::fs::write(repo.join("config/default"), "v2\n").unwrap();
+        let run1 = turns.after("s1", &before1).await.unwrap();
+        turns.save("s1", 1, &run1).unwrap();
+
+        std::fs::remove_dir_all(repo.join("config")).unwrap();
+        std::fs::write(repo.join("config"), "file1\n").unwrap();
+
+        let before2 = turns.before(&repo).await.unwrap().unwrap();
+        std::fs::write(repo.join("config"), "file2\n").unwrap();
+        let run2 = turns.after("s1", &before2).await.unwrap();
+        turns.save("s1", 2, &run2).unwrap();
+
+        let err = turns.chat("s1", None).await.unwrap_err();
+        assert!(err.to_string().contains("config"), "{err:#}");
+        assert!(turns.chat_counts("s1", None).await.is_err());
+        assert!(turns.load("s1", 1).await.unwrap().is_some());
+        assert!(turns.load("s1", 2).await.unwrap().is_some());
+    }
 }

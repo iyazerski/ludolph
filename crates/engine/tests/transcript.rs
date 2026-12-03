@@ -617,3 +617,65 @@ fn the_live_tail_adds_what_the_file_lacks_to_the_running_turn() {
     assert_eq!(page.messages.len(), 2);
     assert_eq!(page.messages[0].id, "live-0");
 }
+
+#[test]
+fn cached_branch_merges_trailing_compaction_with_live_tail_and_handles_branching() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("branch.jsonl");
+    std::fs::write(&path, format!("{HEADER}\n")).unwrap();
+    let a1 = json!({"role": "assistant", "stopReason": "toolUse", "timestamp": 2, "content": [{"type": "text", "text": "part 1"}]});
+    append(
+        &path,
+        &[
+            message("u1", None, user("go", 1)),
+            message("a1", Some("u1"), a1),
+            json!({"type": "compaction", "id": "c1", "parentId": "a1", "summary": "trimmed"}),
+        ],
+    );
+    let mut transcripts = Transcripts::default();
+    let idle = transcripts
+        .page(Some(&path), Tail::default(), &Window::Latest(40))
+        .unwrap();
+    assert_eq!(idle.messages.len(), 3);
+    assert_eq!(idle.messages[2].role, Role::System);
+
+    // When a live assistant turn follows a trailing compaction, the compaction joins the open turn.
+    let streaming = json!({"role": "assistant", "stopReason": "pending", "timestamp": 3, "content": [{"type": "text", "text": "part 2"}]});
+    let live = transcripts
+        .page(
+            Some(&path),
+            Tail {
+                streaming: Some(&streaming),
+                ..Tail::default()
+            },
+            &Window::Latest(40),
+        )
+        .unwrap();
+    assert_eq!(live.messages.len(), 2);
+    assert_eq!(live.messages[1].id, "a1");
+    assert_eq!(live.messages[1].status, MessageStatus::Streaming);
+
+    // Appending a branch off u1 drops the old a1/c1 branch from the cached chain.
+    append(
+        &path,
+        &[message(
+            "a2",
+            Some("u1"),
+            json!({"role": "assistant", "stopReason": "stop", "timestamp": 4, "content": [{"type": "text", "text": "branched"}]}),
+        )],
+    );
+    let branched = transcripts
+        .page(Some(&path), Tail::default(), &Window::Latest(40))
+        .unwrap();
+    assert_eq!(
+        shown(&branched),
+        [
+            (Role::User, MessageStatus::Complete, vec![text("go")]),
+            (
+                Role::Assistant,
+                MessageStatus::Complete,
+                vec![text("branched")]
+            ),
+        ]
+    );
+}

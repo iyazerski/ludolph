@@ -38,6 +38,8 @@ use crate::transcript::{self, Part, Window};
 
 /// The relay answers every ping, so this is two missed pongs.
 const SILENCE_LIMIT: Duration = Duration::from_secs(30);
+/// Cap WebSocket writes so a half-open link can't stall past the silence deadline.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
 /// After a network change, such as a VPN coming up, the old link is often
 /// open but dead, so it gets a quick ping that must be answered.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -524,6 +526,18 @@ fn computer_name() -> String {
 type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
+async fn send_frame(
+    sink: &mut futures_util::stream::SplitSink<Socket, Message>,
+    message: Message,
+    deadline: Instant,
+) -> Result<()> {
+    let wait = WRITE_TIMEOUT.min(deadline.saturating_duration_since(Instant::now()));
+    tokio::time::timeout(wait, sink.send(message))
+        .await
+        .context("writing to the relay timed out")?
+        .context("writing to the relay")
+}
+
 async fn serve(
     socket: Socket,
     engine: &Engine,
@@ -534,15 +548,15 @@ async fn serve(
 ) -> Result<()> {
     let mut alerts = engine.alerts();
     let (mut sink, mut stream) = socket.split();
-    sink.send(encode(&hello())?).await?;
+    let mut deadline = Instant::now() + SILENCE_LIMIT;
+    send_frame(&mut sink, encode(&hello())?, deadline).await?;
     let mut battery = power::battery();
-    sink.send(encode(&Up::Power { battery })?).await?;
+    send_frame(&mut sink, encode(&Up::Power { battery })?, deadline).await?;
     let mut calls: JoinSet<Option<Up>> = JoinSet::new();
     let mut watches: JoinSet<()> = JoinSet::new();
     let mut watching: HashMap<u64, AbortHandle> = HashMap::new();
     let (frames_tx, mut frames) = mpsc::channel::<Up>(FRAME_QUEUE);
     let mut ping = tokio::time::interval(PING_EVERY);
-    let mut deadline = Instant::now() + SILENCE_LIMIT;
     loop {
         tokio::select! {
             () = tokio::time::sleep_until(deadline) => bail!("the relay stopped answering"),
@@ -552,7 +566,7 @@ async fn serve(
                     Some(Ok(Message::Text(body))) => match serde_json::from_str::<Down>(&body) {
                         Ok(Down::Call { id, .. }) if calls.len() >= MAX_QUEUED_CALLS => {
                             let busy = Up::Reply { id, result: Err("this Mac is busy; try again".into()) };
-                            sink.send(encode(&busy)?).await?;
+                            send_frame(&mut sink, encode(&busy)?, deadline).await?;
                         }
                         Ok(Down::Call { id, sealed }) => {
                             let reply = match phones.open(sealed, Purpose::Call).await {
@@ -563,7 +577,7 @@ async fn serve(
                                 }
                                 Err(e) => Up::Reply { id, result: Err(format!("{e:#}")) },
                             };
-                            sink.send(encode(&reply)?).await?;
+                            send_frame(&mut sink, encode(&reply)?, deadline).await?;
                         }
                         Ok(Down::Watch { id, sealed }) => {
                             while watches.try_join_next().is_some() {}
@@ -577,7 +591,7 @@ async fn serve(
                                 Ok(opened) => opened,
                                 Err(e) => {
                                     let refused = Up::Frame { id, frame: Err(format!("{e:#}")) };
-                                    sink.send(encode(&refused)?).await?;
+                                    send_frame(&mut sink, encode(&refused)?, deadline).await?;
                                     continue;
                                 }
                             };
@@ -609,8 +623,8 @@ async fn serve(
                     eprintln!("relay: network changes won't be noticed: {e:#}");
                     *network = None;
                 }
-                sink.send(Message::Ping(Bytes::new())).await?;
                 deadline = deadline.min(Instant::now() + PROBE_TIMEOUT);
+                send_frame(&mut sink, Message::Ping(Bytes::new()), deadline).await?;
             }
             changed = change(power) => {
                 if let Err(e) = changed {
@@ -620,16 +634,16 @@ async fn serve(
                 let now = power::battery();
                 if now != battery {
                     battery = now;
-                    sink.send(encode(&Up::Power { battery })?).await?;
+                    send_frame(&mut sink, encode(&Up::Power { battery })?, deadline).await?;
                 }
             }
             Some(Ok(up)) = calls.join_next() => {
                 if let Some(up) = up {
-                    sink.send(encode(&up)?).await?;
+                    send_frame(&mut sink, encode(&up)?, deadline).await?;
                 }
             }
-            Some(frame) = frames.recv() => sink.send(encode(&frame)?).await?,
-            _ = ping.tick() => sink.send(Message::Ping(Bytes::new())).await?,
+            Some(frame) = frames.recv() => send_frame(&mut sink, encode(&frame)?, deadline).await?,
+            _ = ping.tick() => send_frame(&mut sink, Message::Ping(Bytes::new()), deadline).await?,
         }
     }
 }

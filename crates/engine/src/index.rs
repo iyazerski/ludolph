@@ -36,7 +36,9 @@ impl Index {
             Self::deserialize(saved).with_context(|| format!("parsing {}", path.display()))?;
         for (path, summary) in &index.sessions {
             let best = index.ids.get(&summary.id);
-            if best.is_none_or(|best| rank(path, summary) > rank(best, &index.sessions[best])) {
+            if best.is_none_or(|best| {
+                rank(path.as_path(), summary) > rank(best.as_path(), &index.sessions[best])
+            }) {
                 index.ids.insert(summary.id.clone(), path.clone());
             }
         }
@@ -80,6 +82,7 @@ impl Index {
     }
 
     pub fn refresh_file(&mut self, path: &Path) -> Result<bool> {
+        let prev_modified = self.sessions.get(path).map(Summary::modified);
         let freshness = match self.sessions.get_mut(path) {
             Some(summary) => summary.update(path),
             None => Ok(Freshness::Rewritten),
@@ -88,7 +91,7 @@ impl Index {
             Ok(Freshness::Unchanged) => return Ok(false),
             Ok(Freshness::Updated) => {
                 let id = self.sessions[path].id.clone();
-                self.elect(&id);
+                self.elect_updated(path, &id, prev_modified);
                 return Ok(true);
             }
             Ok(Freshness::Rewritten) => Summary::read(path),
@@ -102,12 +105,15 @@ impl Index {
         Ok(match summary {
             Some(summary) => {
                 let id = summary.id.clone();
-                if let Some(old) = self.sessions.insert(path.to_owned(), summary)
-                    && old.id != id
-                {
-                    self.elect(&old.id);
-                }
-                self.elect(&id);
+                let same_id_prev = match self.sessions.insert(path.to_owned(), summary) {
+                    Some(old) if old.id != id => {
+                        self.elect(&old.id);
+                        None
+                    }
+                    Some(old) => Some(old.modified()),
+                    None => None,
+                };
+                self.elect_updated(path, &id, same_id_prev);
                 true
             }
             None => self.remove(path),
@@ -118,22 +124,56 @@ impl Index {
         let Some(old) = self.sessions.remove(path) else {
             return false;
         };
-        self.elect(&old.id);
+        if self.ids.get(&old.id).is_some_and(|best| best == path) {
+            self.elect(&old.id);
+        }
         true
+    }
+
+    fn elect_updated(&mut self, path: &Path, id: &str, prev_modified: Option<SystemTime>) {
+        let summary = &self.sessions[path];
+        match self.ids.get(id) {
+            Some(best) if best == path => {
+                if prev_modified.is_some_and(|prev| summary.modified() < prev) {
+                    self.elect(id);
+                    return;
+                }
+                let activity = summary.activity();
+                self.clear_interrupted(id, activity);
+            }
+            Some(best) => {
+                if rank(path, summary) > rank(best.as_path(), &self.sessions[best]) {
+                    let activity = summary.activity();
+                    self.clear_interrupted(id, activity);
+                    self.ids.insert(id.to_owned(), path.to_owned());
+                }
+            }
+            None => {
+                let activity = summary.activity();
+                self.clear_interrupted(id, activity);
+                self.ids.insert(id.to_owned(), path.to_owned());
+            }
+        }
     }
 
     fn elect(&mut self, id: &str) {
         let files = self.sessions.iter().filter(|(_, s)| s.id == id);
-        let best = files.max_by_key(|(path, summary)| rank(path, summary));
+        let best = files.max_by_key(|(path, summary)| rank(path.as_path(), summary));
         let Some((path, summary)) = best else {
             self.ids.remove(id);
             self.interrupted.remove(id);
             return;
         };
         let activity = summary.activity();
-        self.interrupted
-            .retain(|chat, at| chat != id || activity <= *at);
-        self.ids.insert(id.to_owned(), path.clone());
+        let path = path.clone();
+        self.clear_interrupted(id, activity);
+        self.ids.insert(id.to_owned(), path);
+    }
+
+    fn clear_interrupted(&mut self, id: &str, activity: DateTime<Utc>) {
+        if self.interrupted.get(id).is_some_and(|at| activity > *at) {
+            self.interrupted.remove(id);
+        }
     }
 
     pub fn find(&self, id: &str) -> Option<(&Path, &Summary)> {
@@ -178,7 +218,7 @@ impl Index {
 }
 
 /// Break modification-time ties by path for deterministic copy selection.
-fn rank<'a>(path: &'a PathBuf, summary: &Summary) -> (SystemTime, &'a PathBuf) {
+fn rank<'a>(path: &'a Path, summary: &Summary) -> (SystemTime, &'a Path) {
     (summary.modified(), path)
 }
 

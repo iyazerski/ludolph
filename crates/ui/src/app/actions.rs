@@ -38,6 +38,14 @@ fn finished_in(page: &[Message], call: &str) -> bool {
     })
 }
 
+fn finished_tools(message: &Message) -> usize {
+    message
+        .parts
+        .iter()
+        .filter(|part| matches!(part, Part::Tool { state, .. } if *state != ToolState::Running))
+        .count()
+}
+
 impl State {
     pub(super) fn frame(&mut self, nav: u64, record: Value, tx: &mut Tx) {
         let Some(chat) = self.existing_at(nav) else {
@@ -66,6 +74,15 @@ impl State {
             tx.instant();
         }
         let old_page = chat.page.take().unwrap_or_default();
+        let has_message_updates = !frame.messages.is_empty();
+        let tool_finished = frame.messages.iter().any(|message| {
+            let new_done = finished_tools(message);
+            let old_done = old_page
+                .iter()
+                .find(|old| old.id == message.id)
+                .map_or(0, finished_tools);
+            new_done > old_done
+        });
         let mut kept: HashMap<String, Message> = if frame.reset {
             // Re-subscribing after a window hide/uncover sends `reset: true`; keep earlier loaded
             // pages when the new page still connects to the old one.
@@ -133,7 +150,6 @@ impl State {
         chat.turn_changes = frame.turn_changes;
         chat.run = frame.run;
         chat.queued = frame.queued;
-        chat.file_links.borrow_mut().clear();
         for (call, partial) in partials {
             self.fetch_tool_output(nav, call, Some(partial));
         }
@@ -150,14 +166,31 @@ impl State {
             });
         let working = frame.chat.is_working();
         let settled = chat.chat.as_ref().is_some_and(|c| c.is_working()) && !working;
+        let quota_changed = chat.quota_revision != frame.quota_revision;
+        chat.quota_revision = frame.quota_revision;
+        // An idle chat receiving changed messages was updated externally (e.g. terminal pi).
+        let external_update = !working && has_message_updates;
+        if moved || frame.reset || settled || turns_changed || external_update {
+            chat.file_links.borrow_mut().clear();
+        } else if tool_finished {
+            chat.file_links
+                .borrow_mut()
+                .retain(|_, found| found.is_some());
+        }
         let seen = self.prefs.borrow_mut().mark_seen(&frame.chat);
         if seen {
             self.save_prefs();
         }
         if let Some(chat) = self.existing_at(nav) {
             let due = configured || settled || (working && chat.info_due());
-            if configured || settled || frame.reset || turns_changed {
-                chat.details_at = None;
+            if configured
+                || settled
+                || frame.reset
+                || turns_changed
+                || quota_changed
+                || external_update
+            {
+                chat.invalidate_details();
             }
             chat.chat = Some(frame.chat);
             self.load_thumbs();
@@ -235,7 +268,7 @@ impl State {
                 };
                 chat.changes_loading = false;
                 if target == ChangeTarget::Chat {
-                    chat.details_at = None;
+                    chat.invalidate_details();
                 }
                 chat.changes = Some(match result {
                     Ok(got) => {
