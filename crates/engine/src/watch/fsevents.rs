@@ -57,9 +57,10 @@ impl Watcher {
         });
         let path = CFString::from_str(&reported.to_string_lossy());
         let paths = CFArray::from_retained_objects(&[path]);
+        let info = Arc::into_raw(shared.clone()).cast_mut().cast();
         let mut context = FSEventStreamContext {
             version: 0,
-            info: Arc::into_raw(shared.clone()).cast_mut().cast(),
+            info,
             retain: None,
             release: Some(release),
             copyDescription: None,
@@ -78,22 +79,31 @@ impl Watcher {
                 kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer,
             )
         };
+        if stream.is_null() {
+            // SAFETY: FSEventStreamCreate failed, so `release` will never run.
+            drop(unsafe { Arc::from_raw(info.cast::<Shared>()) });
+            bail!("FSEvents can't watch {}", dir.display());
+        }
         let queue = DispatchQueue::new("app.piron.watch", None);
-        // SAFETY: `stream` was just created, and `queue` outlives it, since
-        // the Watcher holds both and stops the stream first.
+        // SAFETY: `stream` is non-null and `queue` outlives it while scheduled.
         let started = unsafe {
             FSEventStreamSetDispatchQueue(stream, Some(&queue));
             FSEventStreamStart(stream)
         };
-        let watcher = Self {
+        if !started {
+            // SAFETY: `FSEventStreamStop` must not be called when start failed;
+            // invalidate unschedules the queue and release frees the stream and context.
+            unsafe {
+                FSEventStreamInvalidate(stream);
+                FSEventStreamRelease(stream);
+            }
+            bail!("FSEvents can't watch {}", dir.display());
+        }
+        Ok(Self {
             stream,
             shared,
             _queue: queue,
-        };
-        if !started {
-            bail!("FSEvents can't watch {}", dir.display());
-        }
-        Ok(watcher)
+        })
     }
 
     pub async fn changes(&self) -> Changes {

@@ -89,7 +89,15 @@ impl Listening {
             }
             let engine = AVAudioEngine::new();
             let input = engine.inputNode();
+            let hw = input.inputFormatForBus(0);
             let format = input.outputFormatForBus(0);
+            if hw.channelCount() == 0
+                || hw.sampleRate() <= 0.0
+                || format.channelCount() == 0
+                || format.sampleRate() <= 0.0
+            {
+                return Err("No audio input on this Mac".into());
+            }
             let feed = request.clone();
             let loud = heard.clone();
             let tap = RcBlock::new(
@@ -166,16 +174,26 @@ impl Drop for Listening {
 /// # Safety
 /// `buffer` must be a valid buffer from the tap, alive for the call.
 unsafe fn level(buffer: &AVAudioPCMBuffer) -> Option<f32> {
-    // SAFETY: the tap's buffers hold float samples, `frameLength` of them in
-    // each channel; the first channel is enough.
-    let samples = unsafe {
-        let channels = NonNull::new(buffer.floatChannelData())?;
-        std::slice::from_raw_parts(channels.read().as_ptr(), buffer.frameLength() as usize)
+    // SAFETY: `buffer` is valid for the duration of the tap callback.
+    let (frames, stride, channels_count) = unsafe {
+        (
+            buffer.frameLength() as usize,
+            buffer.stride(),
+            buffer.format().channelCount(),
+        )
     };
-    if samples.is_empty() {
+    if frames == 0 || stride == 0 || channels_count == 0 {
         return None;
     }
-    let rms = (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt();
+    // SAFETY: format has at least one channel, `floatChannelData` is non-null,
+    // and channel 0 holds `frames` float samples spaced by `stride` elements.
+    let samples = unsafe {
+        let channels = NonNull::new(buffer.floatChannelData())?;
+        let count = frames.checked_mul(stride)?;
+        std::slice::from_raw_parts(channels.read().as_ptr(), count)
+    };
+    let sum: f32 = samples.iter().step_by(stride).map(|s| s * s).sum();
+    let rms = (sum / frames as f32).sqrt();
     // Speech sits between about -50 dBFS (quiet) and -10 dBFS (loud).
     let db = 20.0 * rms.max(1e-6).log10();
     Some(((db + 50.0) / 40.0).clamp(0.0, 1.0))

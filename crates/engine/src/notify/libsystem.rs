@@ -36,7 +36,11 @@ impl Changes {
         }
         let mut changes = Changes { fd: None, token };
         // SAFETY: `fd` is the open descriptor notify(3) just made.
-        if unsafe { libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK) } == -1 {
+        let nonblock = unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFL);
+            flags != -1 && libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) != -1
+        };
+        if !nonblock {
             let error = std::io::Error::last_os_error();
             bail!("can't make the {name:?} notification non-blocking: {error}");
         }
@@ -63,6 +67,9 @@ impl Changes {
                     0 => bail!("the notification closed"),
                     _ => {
                         let error = std::io::Error::last_os_error();
+                        if error.kind() == std::io::ErrorKind::Interrupted {
+                            continue;
+                        }
                         if error.kind() != std::io::ErrorKind::WouldBlock {
                             return Err(error.into());
                         }
