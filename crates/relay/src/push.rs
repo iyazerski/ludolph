@@ -4,6 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
+use futures_util::stream::{self, StreamExt};
 use piron_relay_proto::Sealed;
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
@@ -21,6 +22,7 @@ const TTL_SECS: u64 = 24 * 3600;
 const CONTACT: &str = "https://github.com/iyazerski/piron";
 const VAPID_LIFETIME_SECS: u64 = 12 * 3600;
 const PUSH_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_CONCURRENT_PUSHES: usize = 8;
 const AUTH_SECRET_LEN: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -86,6 +88,7 @@ impl Push {
             .collect::<reqwest::Result<Vec<_>>>()?;
         let http = reqwest::Client::builder()
             .timeout(PUSH_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
             .tls_certs_only(roots)
             .build()?;
         Ok(Self {
@@ -102,6 +105,7 @@ impl Push {
     }
 
     pub async fn subscribe(&self, subscription: Subscription) -> Result<()> {
+        parse_endpoint(&subscription.endpoint)?;
         decode_keys(&subscription.keys)?;
         self.update(|subs| {
             subs.retain(|s| s.endpoint != subscription.endpoint);
@@ -138,21 +142,26 @@ impl Push {
     }
 
     pub async fn broadcast(&self, payload: impl Fn(&Subscription) -> Option<Payload>) {
-        let subs = self.subscriptions.lock().await.clone();
-        for sub in subs {
-            let Some(payload) = payload(&sub) else {
-                continue;
-            };
-            if let Err(e) = self.deliver(&sub, &payload).await {
-                eprintln!("push to {}: {e:#}", short_endpoint(&sub.endpoint));
-            }
-        }
+        let deliveries: Vec<(Subscription, Payload)> = self
+            .subscriptions
+            .lock()
+            .await
+            .iter()
+            .filter_map(|sub| payload(sub).map(|p| (sub.clone(), p)))
+            .collect();
+        stream::iter(deliveries)
+            .for_each_concurrent(MAX_CONCURRENT_PUSHES, |(sub, payload)| async move {
+                if let Err(e) = self.deliver(&sub, &payload).await {
+                    eprintln!("push to {}: {e:#}", short_endpoint(&sub.endpoint));
+                }
+            })
+            .await;
     }
 
     async fn deliver(&self, sub: &Subscription, payload: &Payload) -> Result<()> {
         let (ua_public, auth) = decode_keys(&sub.keys)?;
         let body = web_push_native::encrypt(serde_json::to_vec(payload)?, &ua_public, &auth)?;
-        let url = reqwest::Url::parse(&sub.endpoint).context("bad push endpoint")?;
+        let url = parse_endpoint(&sub.endpoint)?;
         let auth = self.vapid_header(&url.origin().ascii_serialization())?;
         let response = self
             .http
@@ -198,6 +207,14 @@ impl Push {
     fn save(&self, subs: &[Subscription]) -> Result<()> {
         blocking(|| json_file::save(&self.store, &subs))
     }
+}
+
+fn parse_endpoint(endpoint: &str) -> Result<reqwest::Url> {
+    let url = reqwest::Url::parse(endpoint).context("bad push endpoint")?;
+    if url.scheme() != "https" || url.host_str().is_none() {
+        bail!("push endpoint must be an https URL");
+    }
+    Ok(url)
 }
 
 fn decode_keys(keys: &SubscriptionKeys) -> Result<(PublicKey, Auth)> {
@@ -246,5 +263,29 @@ mod tests {
             Push::open(dir.path()).unwrap().public_key(),
             push.public_key()
         );
+    }
+
+    #[tokio::test]
+    async fn subscribe_requires_https_endpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        let push = Push::open(dir.path()).unwrap();
+        let keys = SubscriptionKeys {
+            p256dh: push.public_key(),
+            auth: B64.encode([7u8; AUTH_SECRET_LEN]),
+        };
+        for bad in ["http://127.0.0.1:8080/push", "not a url", "https://"] {
+            let sub = Subscription {
+                endpoint: bad.into(),
+                keys: keys.clone(),
+                phones: Vec::new(),
+            };
+            assert!(push.subscribe(sub).await.is_err(), "accepted {bad:?}");
+        }
+        let good = Subscription {
+            endpoint: "https://fcm.googleapis.com/fcm/send/example".into(),
+            keys,
+            phones: Vec::new(),
+        };
+        push.subscribe(good).await.unwrap();
     }
 }
