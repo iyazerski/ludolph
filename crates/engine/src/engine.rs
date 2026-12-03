@@ -34,7 +34,7 @@ use crate::sign_in::{self, SignIn};
 use crate::skills::{self, Skill};
 use crate::title::Titler;
 use crate::transcript::{self, Image, Page, Tail, ToolOutput, Transcripts, Window};
-use crate::turns::{Counts, Diff, Snapshot, Turns};
+use crate::turns::{self, Counts, Diff, Snapshot, Turns};
 use crate::watch::{Changes, Watcher};
 pub(crate) use jobs::Request as JobRequest;
 pub use queue::Queued;
@@ -775,32 +775,42 @@ impl Engine {
 
     /// Callers hold `ops` so the next run cannot start before this snapshot.
     async fn finish_run(&self, id: &str) {
-        let run = {
+        let target = {
             let mut state = self.state();
-            let chat = state.chats.get_mut(id);
-            chat.and_then(|chat| chat.run.take_if(|run| run.settled))
+            match state.chats.get_mut(id) {
+                Some(chat) if chat.run.as_ref().is_some_and(|run| run.settled) => {
+                    let run = chat.run.as_ref().expect("checked above");
+                    match run.key {
+                        Some(key) => Some((run.before.clone(), key)),
+                        None => {
+                            chat.run = None;
+                            None
+                        }
+                    }
+                }
+                _ => None,
+            }
         };
-        let Some(Run {
-            before,
-            key: Some(key),
-            ..
-        }) = run
-        else {
+        let Some((before, key)) = target else {
             return;
         };
         let saved = async {
-            let changes = self.0.turns.after(id, before).await?;
+            let changes = self.0.turns.after(id, &before).await?;
             let (turns, session) = (self.0.turns.clone(), id.to_owned());
             tokio::task::spawn_blocking(move || turns.save(&session, key, &changes)).await?
-        };
-        match saved.await {
-            Ok(()) => {
-                if let Some(chat) = self.state().chats.get_mut(id) {
-                    chat.turns_revision += 1;
-                    chat.changed();
-                }
+        }
+        .await;
+        let mut state = self.state();
+        if let Some(chat) = state.chats.get_mut(id) {
+            chat.run.take_if(|run| run.before.ptr_eq(&before));
+            if saved.is_ok() {
+                chat.turns_revision += 1;
+                chat.changed();
             }
-            Err(e) => eprintln!("chat {id}: saving this run's changes: {e:#}"),
+        }
+        drop(state);
+        if let Err(e) = saved {
+            eprintln!("chat {id}: saving this run's changes: {e:#}");
         }
     }
 
@@ -839,14 +849,27 @@ impl Engine {
         Ok((details, spent, quota))
     }
 
+    fn live_run(&self, id: &str) -> Result<Option<turns::Live>> {
+        let state = self.state();
+        known(&state, id)?;
+        Ok(state
+            .chats
+            .get(id)
+            .and_then(|chat| chat.run.as_ref())
+            .map(|run| turns::Live {
+                before: run.before.clone(),
+                key: run.key,
+            }))
+    }
+
     pub async fn chat_changes(&self, id: &str) -> Result<Diff> {
-        known(&self.state(), id)?;
-        self.0.turns.chat(id).await
+        let live = self.live_run(id)?;
+        self.0.turns.chat(id, live.as_ref()).await
     }
 
     pub async fn chat_counts(&self, id: &str) -> Result<Counts> {
-        known(&self.state(), id)?;
-        self.0.turns.chat_counts(id).await
+        let live = self.live_run(id)?;
+        self.0.turns.chat_counts(id, live.as_ref()).await
     }
 
     pub async fn run_counts(&self, id: &str) -> Result<BTreeMap<i64, Counts>> {

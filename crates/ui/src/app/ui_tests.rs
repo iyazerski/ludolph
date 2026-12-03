@@ -2487,3 +2487,52 @@ fn switching_windows_keeps_reading_position_when_scrolled_up() {
         );
     }
 }
+
+#[test]
+fn chat_changes_shows_refresh_button_and_keeps_diff_visible_while_refreshing() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.state.engine_up = true;
+    let mut chat = Existing::new("test".into(), None);
+    let patch = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n one\n+two\n";
+    let diff = Box::new(rune_kit::diff::DiffState::new(rune_kit::diff::parse(patch)));
+    chat.changes = Some(Changes::Ready {
+        diff,
+        truncated: false,
+    });
+    chat.changes_of = ChangeTarget::Chat;
+    ui.state.page = Page::Chat(Box::new(ChatPage::new(
+        0,
+        Target::Existing(chat),
+        TextEdit::default(),
+    )));
+    settle(&mut ui);
+
+    let refresh = ui
+        .elements()
+        .into_iter()
+        .find(|e| e.label.as_deref() == Some("Refresh changes"))
+        .expect("refresh button visible on chat changes");
+    click(&mut ui, &refresh);
+    settle(&mut ui);
+
+    let chat = ui.state.chat().unwrap().existing().unwrap();
+    assert!(chat.changes_loading, "refresh marks changes as loading");
+    assert!(
+        matches!(chat.changes, Some(Changes::Ready { .. })),
+        "refresh keeps the current diff visible while reloading"
+    );
+
+    // Finished turn changes don't show the refresh button when loaded.
+    ui.update(|s, _| {
+        let chat = s.chat_mut().unwrap().existing_mut().unwrap();
+        chat.changes_of = ChangeTarget::Turn("1".into());
+        chat.changes_loading = false;
+    });
+    settle(&mut ui);
+    assert!(
+        ui.elements()
+            .into_iter()
+            .all(|e| e.label.as_deref() != Some("Refresh changes")),
+        "finished turn changes hide the refresh button"
+    );
+}

@@ -74,6 +74,11 @@ pub static BACK: Icon = icon(
     24.0,
     r#"<path d="M14.75 17.5 9.25 12 14.75 6.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>"#,
 );
+pub static REFRESH: Icon = icon(
+    "refresh",
+    24.0,
+    r#"<path d="M20 12a8 8 0 1 1-2.34-5.66L19.8 8.5M19.8 4.25V8.5h-4.25" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>"#,
+);
 pub static COPY: Icon = icon(
     "copy",
     24.0,

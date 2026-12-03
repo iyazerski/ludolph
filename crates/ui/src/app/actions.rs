@@ -116,6 +116,7 @@ impl State {
         if chat.before.is_empty() {
             chat.older_remaining = frame.older_remaining;
         }
+        let turns_changed = chat.turn_changes != frame.turn_changes;
         chat.turn_changes = frame.turn_changes;
         chat.run = frame.run;
         chat.queued = frame.queued;
@@ -155,7 +156,7 @@ impl State {
         }
         if let Some(chat) = self.existing_at(nav) {
             let due = configured || settled || (working && chat.info_due());
-            if configured || settled || frame.reset {
+            if configured || settled || frame.reset || turns_changed {
                 chat.details_at = None;
             }
             chat.chat = Some(frame.chat);
@@ -194,26 +195,48 @@ impl State {
         self.load_changes(ChangeTarget::Chat);
     }
 
+    pub fn refresh_changes(&mut self) {
+        let Some(target) = self
+            .chat()
+            .and_then(ChatPage::existing)
+            .filter(|c| c.changes.is_some() && !c.changes_loading)
+            .map(|c| c.changes_of.clone())
+        else {
+            return;
+        };
+        self.load_changes(target);
+    }
+
     fn load_changes(&mut self, target: ChangeTarget) {
         let Some(page) = self.chat_mut() else { return };
         let nav = page.nav;
         let Some(chat) = page.existing_mut() else {
             return;
         };
-        chat.changes = Some(Changes::Loading);
+        let keep_ready =
+            chat.changes_of == target && matches!(chat.changes, Some(Changes::Ready { .. }));
+        if !keep_ready {
+            chat.changes = Some(Changes::Loading);
+        }
         chat.changes_of = target.clone();
+        chat.changes_loading = true;
+        chat.changes_req += 1;
+        let req = chat.changes_req;
         let (method, args) = match &target {
             ChangeTarget::Turn(turn) => ("turn_changes", json!({"chat": chat.id, "turn": turn})),
             ChangeTarget::Chat => ("chat_changes", json!({"chat": chat.id})),
         };
         self.api
             .call(method, args, move |s, result: Result<Diff, String>, _| {
-                let Some(chat) = s
-                    .existing_at(nav)
-                    .filter(|c| c.changes.is_some() && c.changes_of == target)
-                else {
+                let Some(chat) = s.existing_at(nav).filter(|c| {
+                    c.changes.is_some() && c.changes_of == target && c.changes_req == req
+                }) else {
                     return;
                 };
+                chat.changes_loading = false;
+                if target == ChangeTarget::Chat {
+                    chat.details_at = None;
+                }
                 chat.changes = Some(match result {
                     Ok(got) => {
                         let mut diff = Box::new(DiffState::new(diff::parse(&got.patch)));
