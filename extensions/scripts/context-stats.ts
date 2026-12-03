@@ -20,7 +20,7 @@
  * Environment:
  *   PI_CODING_AGENT_DIR  pi's agent directory (default: ~/.pi/agent)
  */
-import { classifyCall, recordedCalls, sessionFiles } from "../lib/session-calls.ts";
+import { recordedCalls, sessionFiles, type RecordedCall } from "../lib/session-calls.ts";
 
 type Kind = "edit" | "read" | "search";
 
@@ -37,6 +37,19 @@ interface Call {
 const KINDS: Kind[] = ["edit", "read", "search"];
 const BUCKETS = [0, 25e3, 50e3, 75e3, 100e3, 125e3, 150e3, 200e3, 250e3, Number.POSITIVE_INFINITY];
 const COMPACTION_WINDOW = 40;
+
+function classifyCall(call: RecordedCall): { kind: Kind; broke: boolean }[] {
+	if (call.name === "edit" || call.name === "read") return [{ kind: call.name, broke: false }];
+	if (call.name !== "bash" || typeof call.arguments.command !== "string") return [];
+	const cmd = call.arguments.command;
+	const events: { kind: Kind; broke: boolean }[] = [];
+	if (/(?:^|[;&|\n])\s*(?:sed|perl)\s+-[0-9a-zA-Z]*i\b/.test(cmd)) events.push({ kind: "edit", broke: true });
+	if (/^(?:cd\s+\S+\s*(?:&&|;)\s*)?(?:cat\s+(?!<<)[^\s|<>-]|head\s|sed\s+-n\s+['"]?\d)/.test(cmd.trim())) events.push({ kind: "read", broke: true });
+	for (const match of cmd.matchAll(/(?:^|[;&|\n])\s*(rg|fd|grep|find)\b/g)) {
+		events.push({ kind: "search", broke: match[1] === "grep" || match[1] === "find" });
+	}
+	return events;
+}
 
 async function loadCalls(files: string[]): Promise<Call[]> {
 	const calls: Call[] = [];
