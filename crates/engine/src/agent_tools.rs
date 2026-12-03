@@ -233,7 +233,7 @@ impl GuiTool {
                 let status = self.status().await?;
                 if status == Status::Unpaired {
                     paired.context(
-                        "no browser connected in time. Add the browse extension in Chrome, then try again",
+                        "no browser connected in time. Add the browse extension in your browser, then try again",
                     )?;
                 }
                 status
