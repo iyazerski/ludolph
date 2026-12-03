@@ -12,7 +12,7 @@ impl State {
         if self.window == Window::Quick {
             if let Some(chat) = self.chat_mut().and_then(ChatPage::existing_mut) {
                 chat.details_open = true;
-                chat.details_at = None;
+                chat.invalidate_details();
             }
             self.load_details();
             self.sync_tick();
@@ -21,7 +21,7 @@ impl State {
         let shown = self.prefs.borrow().show_details;
         self.prefs.borrow_mut().show_details = !shown;
         if !shown && let Some(chat) = self.chat_mut().and_then(|page| page.existing_mut()) {
-            chat.details_at = None;
+            chat.invalidate_details();
         }
         self.save_prefs();
         self.api.peer().update(|s, _| {
@@ -44,6 +44,15 @@ impl State {
             })
     }
 
+    /// Live turn edits need periodic polling; idle chat details refresh from feed events.
+    pub(super) fn details_polling(&self) -> bool {
+        self.details_visible()
+            && self
+                .chat()
+                .and_then(ChatPage::existing)
+                .is_some_and(|chat| chat.chat.as_ref().is_some_and(|c| c.is_working()))
+    }
+
     pub(super) fn load_details(&mut self) {
         if !self.shown || !self.engine_up || !self.details_visible() {
             return;
@@ -53,24 +62,42 @@ impl State {
         let Some(chat) = page.existing_mut() else {
             return;
         };
-        if chat.changes.is_some()
-            || chat.details_loading
-            || chat
-                .details_at
-                .is_some_and(|at| at.elapsed() < DETAILS_EVERY)
-        {
+        let working = chat.chat.as_ref().is_some_and(|c| c.is_working());
+        let due = chat.details_dirty
+            || chat.details.is_none()
+            || (working
+                && chat
+                    .details_at
+                    .is_none_or(|at| at.elapsed() >= DETAILS_EVERY));
+        if chat.changes.is_some() || chat.details_loading || !due {
             return;
         }
         chat.details_loading = true;
+        chat.details_dirty = false;
+        chat.details_req += 1;
+        let req = chat.details_req;
         let id = chat.id.clone();
         self.api.call(
             "chat_details",
             json!({"chat": id}),
             move |s, result: Result<ChatDetails, String>, _| {
-                if let Some(chat) = s.existing_at(nav) {
+                let reload = if let Some(chat) = s.existing_at(nav) {
+                    if chat.details_req != req {
+                        return;
+                    }
                     chat.details_loading = false;
-                    chat.details_at = Some(Instant::now());
                     chat.details = Some(result);
+                    if chat.details_dirty {
+                        true
+                    } else {
+                        chat.details_at = Some(Instant::now());
+                        false
+                    }
+                } else {
+                    false
+                };
+                if reload {
+                    s.load_details();
                 }
             },
         );

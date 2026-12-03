@@ -178,9 +178,10 @@ impl Transcripts {
         let scan = self.scan(path)?;
         let mut seen = HashSet::new();
         let pull_requests = scan
-            .chain()
-            .into_iter()
-            .flat_map(|i| &scan.entries[i].pull_requests)
+            .branch
+            .chain
+            .iter()
+            .flat_map(|&i| &scan.entries[i].pull_requests)
             .filter(|pr| seen.insert(pr.url.as_str()))
             .cloned()
             .collect();
@@ -302,7 +303,82 @@ struct Scan {
     modified: Option<SystemTime>,
     entries: Vec<Meta>,
     by_id: HashMap<String, usize>,
+    branch: Branch,
     rendered: HashMap<(usize, usize), Message>,
+}
+
+/// Cached active branch state so live streaming deltas don't walk the whole session history.
+#[derive(Debug, Default)]
+struct Branch {
+    chain: Vec<usize>,
+    written: HashSet<Stamp>,
+    groups: Vec<Vec<usize>>,
+    in_turn: bool,
+    /// True when the last non-hidden file entry is a Compaction preceded by an open turn:
+    /// it starts a standalone group in the file alone, but joins that turn if followed by Turn.
+    tail_compaction: bool,
+}
+
+impl Branch {
+    fn push(&mut self, index: usize, meta: &Meta) {
+        self.chain.push(index);
+        if let Some(stamp) = &meta.stamp {
+            self.written.insert(stamp.clone());
+        }
+        match meta.kind {
+            Kind::Hidden => {}
+            Kind::Starts => {
+                self.groups.push(vec![index]);
+                self.in_turn = false;
+                self.tail_compaction = false;
+            }
+            Kind::Compaction => {
+                self.groups.push(vec![index]);
+                self.tail_compaction = self.in_turn;
+                self.in_turn = false;
+            }
+            Kind::Turn => {
+                if self.tail_compaction {
+                    let compaction = self
+                        .groups
+                        .pop()
+                        .expect("tail_compaction implies a trailing compaction group");
+                    let turn = self
+                        .groups
+                        .last_mut()
+                        .expect("tail_compaction implies a preceding turn group");
+                    turn.extend(compaction);
+                    turn.push(index);
+                } else if self.in_turn {
+                    self.groups
+                        .last_mut()
+                        .expect("in_turn implies an open turn group")
+                        .push(index);
+                } else {
+                    self.groups.push(vec![index]);
+                }
+                self.in_turn = true;
+                self.tail_compaction = false;
+            }
+        }
+    }
+
+    fn rebuild(&mut self, entries: &[Meta]) {
+        self.chain.clear();
+        self.written.clear();
+        self.groups.clear();
+        self.in_turn = false;
+        self.tail_compaction = false;
+        let mut chain = Vec::new();
+        let mut at = entries.len().checked_sub(1);
+        while let Some(i) = at {
+            chain.push(i);
+            at = entries[i].parent;
+        }
+        for i in chain.into_iter().rev() {
+            self.push(i, &entries[i]);
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -483,7 +559,9 @@ impl Scan {
             let parent = line
                 .parent_id
                 .and_then(|p| self.by_id.get(p.as_ref()).copied());
-            self.by_id.insert(id.clone(), self.entries.len());
+            let index = self.entries.len();
+            let extends = self.branch.chain.last().copied() == parent;
+            self.by_id.insert(id.clone(), index);
             self.entries.push(Meta {
                 id,
                 parent,
@@ -495,29 +573,19 @@ impl Scan {
                 calls,
                 pull_requests,
             });
+            if extends {
+                self.branch.push(index, &self.entries[index]);
+            } else {
+                self.branch.rebuild(&self.entries);
+            }
         }
         Ok(())
     }
 
-    fn chain(&self) -> Vec<usize> {
-        let mut chain = Vec::new();
-        let mut at = self.entries.len().checked_sub(1);
-        while let Some(i) = at {
-            chain.push(i);
-            at = self.entries[i].parent;
-        }
-        chain.reverse();
-        chain
-    }
-
     fn page(&mut self, path: &Path, tail: Tail, window: &Window) -> Result<Page> {
-        let chain = self.chain();
         // The file can be any number of entries ahead of the events.
-        let written: HashSet<&Stamp> = chain
-            .iter()
-            .filter_map(|&i| self.entries[i].stamp.as_ref())
-            .collect();
-        let unwritten = |m: &&Value| Stamp::of(m).is_none_or(|stamp| !written.contains(&stamp));
+        let unwritten =
+            |m: &&Value| Stamp::of(m).is_none_or(|stamp| !self.branch.written.contains(&stamp));
         let streaming = tail.streaming.filter(unwritten);
         let live: Vec<&Value> = tail
             .messages
@@ -527,22 +595,73 @@ impl Scan {
             .collect();
         let streaming = streaming.map(|_| live.len() - 1);
 
-        let file_items = chain.iter().map(|&i| (Item::File(i), self.entries[i].kind));
-        let live_items = (live.iter().enumerate()).map(|(i, m)| (Item::Live(i), message_kind(m)));
-        let groups = group(file_items.chain(live_items));
-        let latest = |n: usize| groups.len().saturating_sub(n);
+        let has_visible_live = live.iter().any(|m| message_kind(m) != Kind::Hidden);
+        let (prefix_len, tail_groups) = if !has_visible_live {
+            (self.branch.groups.len(), Vec::new())
+        } else {
+            let regroup = if self.branch.tail_compaction {
+                2
+            } else if self.branch.in_turn {
+                1
+            } else {
+                0
+            };
+            let prefix_len = self.branch.groups.len().saturating_sub(regroup);
+            let file_tail = self.branch.groups[prefix_len..]
+                .iter()
+                .flatten()
+                .map(|&i| (Item::File(i), self.entries[i].kind));
+            let live_items = live
+                .iter()
+                .enumerate()
+                .map(|(i, m)| (Item::Live(i), message_kind(m)));
+            (prefix_len, group(file_tail.chain(live_items)))
+        };
+
+        let total = prefix_len + tail_groups.len();
+        let latest = |n: usize| total.saturating_sub(n);
         let skip = match window {
             Window::Latest(n) => latest(*n),
-            Window::From { id, earlier } => groups
-                .iter()
-                .position(|span| matches!(span.first(), Some(Item::File(i)) if self.entries[*i].id == *id))
-                .map_or_else(|| latest(LATEST), |at| at.saturating_sub(*earlier)),
+            Window::From { id, earlier } => {
+                let in_prefix = self.branch.groups[..prefix_len]
+                    .iter()
+                    .position(|span| span.first().is_some_and(|&i| self.entries[i].id == *id));
+                let found = in_prefix.or_else(|| {
+                    tail_groups
+                        .iter()
+                        .position(|span| {
+                            matches!(span.first(), Some(Item::File(i)) if self.entries[*i].id == *id)
+                        })
+                        .map(|at| prefix_len + at)
+                });
+                found.map_or_else(|| latest(LATEST), |at| at.saturating_sub(*earlier))
+            }
         };
 
         let mut reader = None;
         let mut previous = std::mem::take(&mut self.rendered);
-        let mut messages = Vec::with_capacity(groups.len() - skip);
-        for span in &groups[skip..] {
+        let mut messages = Vec::with_capacity(total - skip);
+        for index in skip..prefix_len {
+            let span = &self.branch.groups[index];
+            let whole = span.first().copied().zip(span.last().copied());
+            let message = if let Some(message) = whole.and_then(|key| previous.remove(&key)) {
+                message
+            } else {
+                let mut pieces = Vec::with_capacity(span.len());
+                for &i in span {
+                    pieces.extend(self.piece(&mut reader, path, i)?);
+                }
+                let Some(message) = render(pieces) else {
+                    continue;
+                };
+                message
+            };
+            if let Some(key) = whole {
+                self.rendered.insert(key, message.clone());
+            }
+            messages.push(message);
+        }
+        for span in &tail_groups[skip.saturating_sub(prefix_len)..] {
             let whole = match (span.first(), span.last()) {
                 (Some(Item::File(first)), Some(Item::File(last))) => Some((*first, *last)),
                 _ => None,
@@ -583,7 +702,7 @@ impl Scan {
             }
         }
         Ok(Page {
-            total: groups.len(),
+            total,
             messages,
             leaf: self.entries.last().map(|e| e.id.clone()),
         })

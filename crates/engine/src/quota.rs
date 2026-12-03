@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 pub const STATUS_KEY: &str = "piron-quota";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Window {
     pub label: String,

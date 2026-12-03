@@ -106,7 +106,10 @@ pub struct Existing {
     pub details_open: bool,
     pub details: Option<Result<crate::data::ChatDetails, String>>,
     pub(super) details_loading: bool,
+    pub(super) details_dirty: bool,
+    pub(super) details_req: u64,
     pub(super) details_at: Option<Instant>,
+    pub(super) quota_revision: u64,
 }
 
 /// Rune asks for inline-code links while drawing; cache filesystem lookups within the frame.
@@ -348,8 +351,16 @@ impl Existing {
             details_open: false,
             details: None,
             details_loading: false,
+            details_dirty: true,
+            details_req: 0,
             details_at: None,
+            quota_revision: 0,
         }
+    }
+
+    pub(super) fn invalidate_details(&mut self) {
+        self.details_at = None;
+        self.details_dirty = true;
     }
 
     pub(super) fn info_due(&self) -> bool {
