@@ -33,9 +33,6 @@
       --line: #e4e7ec;
       --accent: #2563eb;
       --accent-hover: #1d4ed8;
-      --btn-bg: #2563eb;
-      --btn-hover: #1d4ed8;
-      --btn-fg: #ffffff;
       --code-bg: #ffffff;
       --dl-btn-bg: #eef0f4;
       --dl-btn-hover: #e2e6ed;
@@ -51,9 +48,6 @@
         --line: #232732;
         --accent: #60a5fa;
         --accent-hover: #93c5fd;
-        --btn-bg: #2563eb;
-        --btn-hover: #1d4ed8;
-        --btn-fg: #ffffff;
         --code-bg: #0c0e13;
         --dl-btn-bg: #1c202a;
         --dl-btn-hover: #252a36;
@@ -179,7 +173,7 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: center;
-      gap: 12px;
+      gap: 20px;
     }
 
     .download {
@@ -188,39 +182,35 @@
       gap: 9px;
       padding: 13px 24px;
       border-radius: 9px;
-      background: var(--btn-bg);
-      color: var(--btn-fg);
+      background: var(--text);
+      color: var(--bg);
       font-size: 16px;
       font-weight: 600;
       text-decoration: none;
-      transition: background-color 120ms ease;
+      transition: opacity 120ms ease;
     }
-    .download:hover { background: var(--btn-hover); color: var(--btn-fg); }
+    .download:hover { opacity: 0.88; color: var(--bg); }
 
-    .secondary-btn {
+    .all-downloads {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      padding: 12px 20px;
-      border-radius: 9px;
-      border: 1px solid var(--line);
-      background: transparent;
-      color: var(--text);
-      font-size: 15.5px;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 15px;
       font-weight: 500;
       text-decoration: none;
-      transition: border-color 120ms ease, background-color 120ms ease;
+      transition: color 120ms ease;
     }
-    .secondary-btn:hover {
-      border-color: var(--muted);
-      background: var(--surface);
+    .all-downloads:hover {
       color: var(--text);
+      text-decoration: underline;
+      text-underline-offset: 4px;
     }
-    .secondary-btn .ver {
-      color: var(--muted);
+    .all-downloads .ver {
       font-weight: 400;
+      opacity: 0.8;
     }
-    .secondary-btn .ver:empty { display: none; }
+    .all-downloads .ver:empty { display: none; }
 
     .note {
       max-width: 620px;
@@ -288,58 +278,164 @@
       line-height: 1.55;
     }
 
-    /* Features grid */
-    .features-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 28px 48px;
-      margin-top: 36px;
+    /* Feature spotlights */
+    #features.section {
+      padding-block: 52px;
     }
-    .features-grid p {
+    .spotlights {
+      display: flex;
+      flex-direction: column;
+      gap: 40px;
+    }
+    .spotlight {
+      display: grid;
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+      gap: 24px 40px;
+      align-items: center;
+    }
+    .spotlight.reverse {
+      grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+    }
+    .spot-copy h2 {
+      margin: 0 0 12px;
+      font-size: clamp(1.45rem, 2.8vw, 1.95rem);
+      font-weight: 700;
+      line-height: 1.15;
+      letter-spacing: -0.026em;
+      text-wrap: balance;
+    }
+    .spot-copy p {
       color: var(--muted);
       font-size: 15.5px;
-      line-height: 1.58;
+      line-height: 1.6;
     }
 
-    /* Privacy & fundamentals */
-    .pillars {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 32px 48px;
-      margin-top: 40px;
-      padding-top: 32px;
-      border-top: 1px solid var(--line);
+    /* Real-UI captures floating cleanly like the hero poster */
+    .spot-stage {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
     }
-    .pillar p {
+
+    .spot-capture {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 12px;
+      box-shadow: 0 22px 54px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.08);
+    }
+    @media (prefers-color-scheme: dark) {
+      .spot-capture {
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      }
+    }
+
+    .details-stage .spot-capture {
+      max-width: 276px;
+      border-radius: 14px;
+    }
+    .tools-stage .spot-capture {
+      max-width: 460px;
+      border-radius: 12px;
+    }
+
+    /* Real floating quick window layered over a subtle screen-share bar */
+    .share-backdrop {
+      width: 100%;
+      max-width: 420px;
+      border-radius: 11px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      padding: 10px 12px 24px;
+    }
+    .share-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 11px;
       color: var(--muted);
-      font-size: 15.5px;
     }
-    .pillar p + p { margin-top: 10px; }
+    .share-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .share-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #ef4444;
+      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.18);
+    }
+    .hidden-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(22, 163, 74, 0.10);
+      border: 1px solid rgba(22, 163, 74, 0.25);
+      color: #15803d;
+      font-size: 10.5px;
+      font-weight: 500;
+    }
+    @media (prefers-color-scheme: dark) {
+      .hidden-badge {
+        background: rgba(91, 196, 123, 0.12);
+        border-color: rgba(91, 196, 123, 0.28);
+        color: #86efac;
+      }
+    }
+    .quick-capture-wrap {
+      display: flex;
+      justify-content: center;
+      width: 100%;
+      margin-top: -12px;
+    }
+    .quick-capture-wrap .spot-capture {
+      max-width: 340px;
+      border-radius: 14px;
+    }
 
-    /* How it works */
-    .steps {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 28px 36px;
-      margin: 36px 0 0;
-      padding: 0;
+    /* Fundamentals 2-column list */
+    .pillars-section {
+      padding-block: 44px;
+    }
+    .pillars-list {
       list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0 48px;
     }
-    .steps li {
-      padding-top: 20px;
+    .pillars-list li {
+      display: grid;
+      grid-template-columns: 20px minmax(0, 1fr);
+      gap: 12px;
+      padding: 18px 0;
+    }
+    .pillars-list li:nth-child(n + 3) {
       border-top: 1px solid var(--line);
     }
-    .step-num {
-      display: inline-block;
-      margin-bottom: 10px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 13px;
-      font-weight: 600;
+    .pillar-icon {
+      width: 17px;
+      height: 17px;
+      margin-top: 3px;
       color: var(--muted);
     }
-    .steps p {
+    .pillars-list h3 {
+      margin: 0 0 4px;
+      font-size: 15.5px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .pillars-list p {
       color: var(--muted);
-      font-size: 15px;
+      font-size: 14.5px;
       line-height: 1.55;
     }
 
@@ -352,10 +448,6 @@
     }
 
     .install-head {
-      display: flex;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: 20px 32px;
       padding-bottom: 36px;
     }
     .install-title {
@@ -373,24 +465,6 @@
     .install-release {
       font-size: 15px;
       color: var(--muted);
-    }
-    .install-primary {
-      display: inline-flex;
-      align-items: center;
-      gap: 9px;
-      padding: 11px 20px;
-      border-radius: 8px;
-      background: var(--text);
-      color: var(--bg);
-      font-size: 14.5px;
-      font-weight: 600;
-      text-decoration: none;
-      white-space: nowrap;
-      transition: opacity 120ms ease;
-    }
-    .install-primary:hover {
-      opacity: 0.88;
-      color: var(--bg);
     }
 
     .install-group {
@@ -646,9 +720,11 @@
     }
 
     @media (max-width: 820px) {
-      .features-grid, .pillars { grid-template-columns: minmax(0, 1fr); gap: 24px; }
-      .steps { grid-template-columns: minmax(0, 1fr); gap: 24px; }
-      .install-head { flex-wrap: wrap; }
+      .spotlights { gap: 36px; }
+      .spotlight, .spotlight.reverse { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+      .spotlight.reverse .spot-stage { order: -1; }
+      .pillars-list { grid-template-columns: minmax(0, 1fr); }
+      .pillars-list li + li { border-top: 1px solid var(--line); }
       .install-group { grid-template-columns: minmax(0, 1fr); gap: 12px; }
       .install-group-label { padding-top: 0; }
       .cmd-code { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -672,6 +748,11 @@
     <symbol id="os-win" viewBox="0 0 24 24"><path fill="currentColor" d="M3 5.55 10.95 4.4v7.15H3V5.55zm8.8-1.28L21 3v8.55h-9.2V4.27zM3 12.45h7.95v7.15L3 18.45v-6zm8.8 0H21V21l-9.2-1.27v-7.28z"/></symbol>
     <symbol id="os-linux" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M12 3.2c-2.3 0-3.7 1.8-3.7 4.3 0 1.4-.3 2.7-1.4 4.3-1.2 1.8-1.9 3.4-1.5 5.3.3 1.4 1.4 2.4 2.8 2.6.9.1 1.6-.4 2.2-.4h3.2c.6 0 1.3.5 2.2.4 1.4-.2 2.5-1.2 2.8-2.6.4-1.9-.3-3.5-1.5-5.3-1.1-1.6-1.4-2.9-1.4-4.3 0-2.5-1.4-4.3-3.7-4.3z"/><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M10.4 9.6l1.6 1 1.6-1"/><circle cx="10.4" cy="7.4" r=".7" fill="currentColor"/><circle cx="13.6" cy="7.4" r=".7" fill="currentColor"/></symbol>
     <symbol id="icon-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="icon-eye-off" viewBox="0 0 16 16"><path d="M2.2 2.2l11.6 11.6M6.5 6.6a2 2 0 0 0 2.9 2.9M4.1 4.9C2.8 5.9 2 7.2 1.7 8c.9 2.1 3.3 4 6.3 4 1.1 0 2.1-.3 3-.7M7 4.1c.3-.1.7-.1 1-.1 3 0 5.4 1.9 6.3 4-.3.8-.9 1.6-1.7 2.3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="icon-bolt" viewBox="0 0 16 16"><path d="M9 1.8L3.6 9h4.1L7 14.2 12.4 7H8.3L9 1.8z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></symbol>
+    <symbol id="icon-cpu" viewBox="0 0 16 16"><rect x="4.5" y="4.5" width="7" height="7" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M6.5 2v2.5M9.5 2v2.5M6.5 11.5V14M9.5 11.5V14M2 6.5h2.5M2 9.5h2.5M11.5 6.5H14M11.5 9.5H14" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></symbol>
+    <symbol id="icon-folder" viewBox="0 0 16 16"><path d="M2.2 4.3A1.3 1.3 0 0 1 3.5 3h3l1.4 1.6h4.6a1.3 1.3 0 0 1 1.3 1.3v5.8a1.3 1.3 0 0 1-1.3 1.3h-9a1.3 1.3 0 0 1-1.3-1.3V4.3z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></symbol>
+    <symbol id="icon-phone" viewBox="0 0 16 16"><rect x="4.3" y="1.8" width="7.4" height="12.4" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M7.2 11.8h1.6" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></symbol>
   </svg>
 
   <header>
@@ -681,8 +762,8 @@
         Piron
       </a>
       <nav>
+        <a class="nav-section" href="#features">Features</a>
         <a class="nav-section" href="#performance">Performance</a>
-        <a class="nav-section" href="#how-it-works">How it works</a>
         <a class="nav-section" href="#install">Install</a>
         <a class="nav-section" href="#faq">FAQ</a>
         <a href="https://github.com/iyazerski/piron">
@@ -705,15 +786,15 @@
       <div id="hero-actions" class="cta-row">
         <a id="download" class="download" href="https://github.com/iyazerski/piron/releases/latest/download/Piron.dmg">
           <svg width="19" height="19" aria-hidden="true"><use href="#os-mac"/></svg>
-          <span>Download for Mac</span>
+          <span>Download for macOS</span>
         </a>
-        <a class="secondary-btn" href="#install">
+        <a class="all-downloads" href="#install">
           <span>All downloads</span>
           <span id="version" class="ver"></span>
         </a>
       </div>
       <p id="dl-note" class="note">
-        macOS 13+ on Apple silicon · Ready right after install · Unsigned app. <a href="#first-launch">First-launch steps</a>.
+        macOS 13+ on Apple silicon · Unsigned app. <a href="#first-launch">First-launch steps</a>.
       </p>
     </div>
 
@@ -724,42 +805,103 @@
       </picture>
     </div>
 
-    <section class="section">
+    <section class="section pillars-section" aria-label="Highlights">
       <div class="wrap">
-        <h2>Light, focused, and ready to go</h2>
-        <p class="section-intro">
-          Built from scratch in Rust to stay tiny and responsive on any machine. No Electron, no web view, no unused clutter - just a fast workspace over one of the leanest coding harnesses available.
-        </p>
+        <ul class="pillars-list">
+          <li>
+            <svg class="pillar-icon" aria-hidden="true"><use href="#icon-bolt"/></svg>
+            <div>
+              <h3>Guided first launch</h3>
+              <p>Installs <a href="https://pi.dev">pi</a> and connects Anthropic, OpenAI, Google, and other providers in a few clicks.</p>
+            </div>
+          </li>
+          <li>
+            <svg class="pillar-icon" aria-hidden="true"><use href="#icon-cpu"/></svg>
+            <div>
+              <h3>Native Rust &amp; Apple Metal</h3>
+              <p>GPU-rendered with <a href="https://github.com/anomalyco/rune">Rune</a> on macOS, Linux, and Windows, with an under-30 MB background engine.</p>
+            </div>
+          </li>
+          <li>
+            <svg class="pillar-icon" aria-hidden="true"><use href="#icon-folder"/></svg>
+            <div>
+              <h3>Local sessions, zero lock-in</h3>
+              <p>Reads pi's own session files over RPC so terminal sessions show up too. No account or analytics, MIT licensed (<a href="https://github.com/iyazerski/piron/blob/main/PRIVACY.md">privacy</a>).</p>
+            </div>
+          </li>
+          <li>
+            <svg class="pillar-icon" aria-hidden="true"><use href="#icon-phone"/></svg>
+            <div>
+              <h3>End-to-end encrypted phone app</h3>
+              <p>Passkey sign-in and AES-256-GCM encryption over a tiny <a href="https://github.com/iyazerski/piron/blob/main/crates/relay/README.md">self-hostable relay</a>, with no VPN or open ports (<a href="https://github.com/iyazerski/piron/blob/main/SECURITY.md">security</a>).</p>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </section>
 
-        <div class="features-grid">
-          <div>
-            <h3>Ready right after install</h3>
-            <p>No terminal prep. Piron's guided first launch installs <a href="https://pi.dev">pi</a>, connects your model provider, and lets you enable built-in tools in a minute.</p>
+    <section id="features" class="section">
+      <div class="wrap spotlights">
+        <div class="spotlight">
+          <div class="spot-stage">
+            <img class="spot-capture" src="assets/feature-diff.png" width="1360" height="920" alt="Piron Turn changes diff view showing syntax-highlighted edits across src/auth/refresh.rs and tests/auth_refresh.rs">
           </div>
-          <div>
-            <h3>Native Rust on Apple Metal</h3>
-            <p>Powered by <a href="https://github.com/anomalyco/rune">Rune</a> - GPU-accelerated directly on Apple Metal on macOS, native on Linux and Windows. Its under-30 MB background engine keeps agents and your phone connected even when the window is closed.</p>
-          </div>
-          <div>
-            <h3>Lean, cost-efficient harness</h3>
-            <p>Drives <a href="https://pi.dev">pi</a> directly over RPC with no extra framework overhead. Use Claude, OpenAI, Gemini, and more with low token overhead and zero vendor lock-in.</p>
-          </div>
-          <div>
-            <h3>Three clean ways to steer agents</h3>
-            <p>A full window grouped by project, a floating quick window on <kbd>⌃⌥Space</kbd>, and an end-to-end encrypted phone app with push notifications - plus optional Tool routing, Second opinion, Browser use, and Computer use in Settings.</p>
+
+          <div class="spot-copy">
+            <h2>See what changed, turn by turn.</h2>
+            <p>
+              Every turn captures its own diff, separate from the rest of your working tree. Inspect what the agent touched on a single step, or open the full chat diff to review everything since the conversation started.
+            </p>
           </div>
         </div>
 
-        <div class="pillars">
-          <div class="pillar">
-            <h3>Local sessions, zero lock-in</h3>
-            <p>Piron reads pi's own session files and keeps only a small index beside them, so there is never a second copy of your chats, and terminal pi sessions show up too. No account, no analytics, and MIT licensed.</p>
-            <p><a href="https://github.com/iyazerski/piron/blob/main/PRIVACY.md">Read the privacy policy</a></p>
+        <div class="spotlight reverse">
+          <div class="spot-copy">
+            <h2>Spend, context, and limits at a glance.</h2>
+            <p>
+              Open the chat details panel beside any thread to see what the session has cost, how full the context window is, and where your provider usage limits stand.
+            </p>
           </div>
-          <div class="pillar">
-            <h3>Your phone, privately</h3>
-            <p>Passkey sign-in and end-to-end AES-256-GCM encryption through a small relay your computer dials out to. No VPN or open ports needed, and you can <a href="https://github.com/iyazerski/piron/blob/main/crates/relay/README.md">host the relay yourself</a>.</p>
-            <p><a href="https://github.com/iyazerski/piron/blob/main/SECURITY.md">Read the security model</a></p>
+
+          <div class="spot-stage details-stage">
+            <img class="spot-capture" src="assets/feature-details.png" width="536" height="742" alt="Piron Chat details panel showing total session changes, pull request link, 5-hour and 7-day usage limit bars, and current session cost and context">
+          </div>
+        </div>
+
+        <div class="spotlight">
+          <div class="spot-stage quick-stage">
+            <div class="share-backdrop" aria-hidden="true">
+              <div class="share-bar">
+                <span class="share-pill"><span class="share-dot"></span><span>Sharing screen · Team standup</span></span>
+                <span class="hidden-badge">
+                  <svg width="12" height="12"><use href="#icon-eye-off"/></svg>
+                  <span>Hidden from capture</span>
+                </span>
+              </div>
+            </div>
+            <div class="quick-capture-wrap">
+              <img class="spot-capture" src="assets/feature-quick.png" width="840" height="1000" alt="Piron floating quick window showing a chat thread, per-turn diff badge, and composer">
+            </div>
+          </div>
+
+          <div class="spot-copy">
+            <h2>Work over any window, even while screen sharing.</h2>
+            <p>
+              Press <kbd>⌃⌥Space</kbd> to summon Piron's floating quick window over any app or full-screen space. On macOS and Windows, it stays excluded from screen capture and screen sharing, so you can steer agents during meetings without showing your chat.
+            </p>
+          </div>
+        </div>
+
+        <div class="spotlight reverse">
+          <div class="spot-copy">
+            <h2>Second opinions, plus browser and Mac control.</h2>
+            <p>
+              Turn on built-in agent tools right from Settings. Let your agent ask a model from another family to review plans and diffs, drive your open Chrome tabs, or control macOS apps directly.
+            </p>
+          </div>
+
+          <div class="spot-stage tools-stage">
+            <img class="spot-capture" src="assets/feature-tools.png" alt="Piron Agent tools settings showing Tool routing, Second opinion reviewers, Browser use, and Computer use" width="1160" height="1330" loading="lazy">
           </div>
         </div>
       </div>
@@ -780,40 +922,11 @@
       </div>
     </section>
 
-    <section id="how-it-works" class="section">
-      <div class="wrap">
-        <h2>Up and running in a minute</h2>
-        <ol class="steps">
-          <li>
-            <span class="step-num">01</span>
-            <h3>Install and open Piron</h3>
-            <p>Download Piron on Mac, Windows, or Linux. On first launch, the guided tour installs <a href="https://pi.dev">pi</a>, signs in to your model provider, and lets you pick optional tools.</p>
-          </li>
-          <li>
-            <span class="step-num">02</span>
-            <h3>Work from any window</h3>
-            <p>Pick a project in the main window or press <kbd>⌃⌥Space</kbd> for the floating quick window to check on or steer a running chat.</p>
-          </li>
-          <li>
-            <span class="step-num">03</span>
-            <h3>Link your phone</h3>
-            <p>Open <strong>Settings → Link new phone</strong>, scan the QR code, and sign in with a passkey to follow and steer chats from anywhere.</p>
-          </li>
-        </ol>
-      </div>
-    </section>
-
     <section id="install" class="install-band">
       <div class="wrap">
         <div class="install-head">
-          <div>
-            <h2 class="install-title">Download Piron. <span>Free and open source for macOS, Windows, and Linux.</span></h2>
-            <p id="install-release" class="install-release">Built from source by GitHub Actions.</p>
-          </div>
-          <a id="install-primary" class="install-primary" href="https://github.com/iyazerski/piron/releases/latest/download/Piron.dmg">
-            <svg width="17" height="17" aria-hidden="true"><use href="#os-mac"/></svg>
-            <span>Download for macOS</span>
-          </a>
+          <h2 class="install-title">Download Piron. <span>Free and open source for macOS, Windows, and Linux.</span></h2>
+          <p id="install-release" class="install-release">Built from source by GitHub Actions.</p>
         </div>
 
         <div class="install-group">
@@ -976,25 +1089,22 @@
       var base = 'https://github.com/iyazerski/piron/releases/latest/download/';
       var links = {
         mac: {
-          name: 'Download for Mac',
-          installName: 'Download for macOS',
+          name: 'Download for macOS',
           href: base + 'Piron.dmg',
           icon: '#os-mac',
-          note: 'macOS 13+ on Apple silicon · Ready right after install · Unsigned app. <a href="#first-launch">First-launch steps</a>.'
+          note: 'macOS 13+ on Apple silicon · Unsigned app. <a href="#first-launch">First-launch steps</a>.'
         },
         win: {
           name: 'Download for Windows',
-          installName: 'Download for Windows',
           href: base + 'Piron-Setup.exe',
           icon: '#os-win',
           note: 'Windows 10/11 with WSL · Unsigned installer. <a href="#first-launch">First-launch steps</a>.'
         },
         linux: {
           name: 'Install on Linux',
-          installName: 'Download for Linux',
           href: '#install-linux',
           icon: '#os-linux',
-          note: 'x86_64 &amp; ARM64 · Ready right after install · Installs to <code>~/.local/bin</code>.'
+          note: 'x86_64 &amp; ARM64 · Installs to <code>~/.local/bin</code>.'
         }
       };
 
@@ -1002,24 +1112,18 @@
       var mobile = /Android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
       var os = /Windows/i.test(ua) ? 'win' : (!/Android/i.test(ua) && /Linux/i.test(ua)) ? 'linux' : 'mac';
 
-      var primary = document.getElementById('install-primary');
       if (mobile) {
         var note = document.getElementById('mobile-note');
-        note.innerHTML = 'Install Piron on <a href="#install-mac">Mac</a>, <a href="#install-win">Windows</a>, or <a href="#install-linux">Linux</a> first, then scan the QR code in Settings to open the phone app.';
+        note.innerHTML = 'Install Piron on <a href="#install-mac">macOS</a>, <a href="#install-win">Windows</a>, or <a href="#install-linux">Linux</a> first, then scan the QR code in Settings to open the phone app.';
         note.hidden = false;
         document.getElementById('hero-actions').hidden = true;
         document.getElementById('dl-note').hidden = true;
-        primary.hidden = true;
       } else {
         var dl = document.getElementById('download');
         dl.href = links[os].href;
         dl.querySelector('use').setAttribute('href', links[os].icon);
         dl.querySelector('span').textContent = links[os].name;
         document.getElementById('dl-note').innerHTML = links[os].note;
-
-        primary.href = links[os].href;
-        primary.querySelector('use').setAttribute('href', links[os].icon);
-        primary.querySelector('span').textContent = links[os].installName;
       }
 
       document.querySelectorAll('.copy').forEach(function (btn) {
