@@ -1,4 +1,4 @@
-use rune::{Color, El, Icon, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, El, Icon, Link, LinkPaint, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::shell::{Sidebar, SidebarRow};
 use rune_kit::{
     Button, ButtonVariant, Combobox, ComboboxOption, ControlSize, IconButton, IconButtonVariant,
@@ -37,32 +37,42 @@ const COMPUTER_USE: bool = cfg!(target_os = "macos");
 const LOGIN_ITEM: bool = cfg!(target_os = "macos");
 
 pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
+    let mut header_action = None;
     let content = match page.section {
-        Section::General => col()
-            .w_full()
-            .gap(12.0)
-            .child(loaded(page, k, || group(k, general(s, page, k))))
-            .child(group(k, vec![quit(k)])),
+        Section::General => loaded(page, k, || group(k, general(s, page, k, layer))),
         Section::Appearance => group(k, vec![accents(s, k), text_size(s, k)]),
-        Section::Providers => loaded(page, k, || providers(s, page, k, layer)),
+        Section::Providers => loaded(page, k, || {
+            let (body, add) = providers(s, page, k, layer);
+            header_action = add;
+            body
+        }),
         Section::AgentTools => loaded(page, k, || agent_tools(page, k, Some((s, layer)))),
         Section::Resources => resources(page, k),
         Section::Mcp => mcp(page, k),
         Section::Phone => loaded(page, k, || phone(page, k)),
         Section::About => about(s, page, k),
     };
+    let heading = (page.section != Section::About).then(|| {
+        let mut head = row().w_full().center_y().child(
+            text(title(page.section))
+                .font(k.ty.body_medium)
+                .color(k.c.text_base)
+                .pl(4.0)
+                .grow(1.0),
+        );
+        if page.section == Section::Providers {
+            // The button's height, so the heading holds still while the button hides.
+            head = head.min_h(32.0).children(header_action);
+        }
+        head
+    });
     let body = col()
         .w_full()
         .max_w(MAX_WIDTH)
         .gap(12.0)
         .px(24.0)
         .py(20.0)
-        .child(
-            text(title(page.section))
-                .font(k.ty.body_medium)
-                .color(k.c.text_base)
-                .pl(4.0),
-        )
+        .children(heading)
         .child(content);
     // Keyed by section so each one swaps cleanly and opens scrolled to its top.
     widgets::page(
@@ -211,42 +221,33 @@ fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
         .child(add_provider(page, list, empty, k, layer))
 }
 
-fn providers(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
-    let out = col()
-        .w_full()
-        .gap(12.0)
-        .child(group(k, vec![background_model(s, page, k, layer)]));
+fn providers(
+    s: &State,
+    page: &SettingsPage,
+    k: &'static Kit,
+    layer: &mut Vec<El>,
+) -> (El, Option<El>) {
     let list = match &page.accounts.list {
-        None => return out.child(group(k, vec![loading(k)])),
+        None => return (loading(k), None),
         Some(Err(why)) => {
-            return out.child(failed(k, format!("Couldn't list pi's providers: {why}")));
+            return (
+                failed(k, format!("Couldn't list pi's providers: {why}")),
+                None,
+            );
         }
         Some(Ok(list)) => list,
     };
     let cards = provider_cards(s, page, list, k);
     if cards.is_empty() {
-        return out.child(add_provider(page, list, true, k, layer));
+        return (add_provider(page, list, true, k, layer), None);
     }
     // Cards with their models run long, so adding one starts at the top of the list.
     let pending = page.accounts.chosen().map(|c| pending_provider(page, c, k));
     let add = pending
         .is_none()
         .then(|| provider_picker(page, list, Placement::BottomEnd, k, layer));
-    let heading = row()
-        .w_full()
-        .pt(4.0)
-        // The button's height, so the heading holds still while the button hides.
-        .min_h(32.0)
-        .center_y()
-        .child(
-            text("Your providers")
-                .font(k.ty.text_small_medium)
-                .color(k.c.text_muted)
-                .pl(4.0)
-                .grow(1.0),
-        )
-        .children(add);
-    out.child(heading).children(pending).children(cards)
+    let body = col().w_full().gap(12.0).children(pending).children(cards);
+    (body, add)
 }
 
 /// One card per provider that has credentials or models: its account, then which of its models
@@ -1151,7 +1152,7 @@ fn text_size(s: &State, k: &Kit) -> El {
     wide(k, "Text size", picker)
 }
 
-fn general(s: &State, page: &SettingsPage, k: &Kit) -> Vec<El> {
+fn general(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> Vec<El> {
     let at_login = page.settings.as_ref().is_some_and(|s| s.open_at_login);
     let expanded = page.settings.as_ref().is_some_and(|s| s.expand_tools);
     let tools = wide(
@@ -1191,47 +1192,32 @@ fn general(s: &State, page: &SettingsPage, k: &Kit) -> Vec<El> {
         .width(CONTROL)
         .build(k),
     );
-    std::iter::once(shortcut)
-        .chain(login)
-        .chain([
-            tools,
-            wide(
-                k,
-                "Send while working",
-                SegmentedControl::new(
-                    &["Queue", "Steer"],
-                    Some(usize::from(page.settings.as_ref().is_some_and(
-                        |settings| settings.send_behavior == SendBehavior::Steer,
-                    ))),
-                )
-                .width(Some(CONTROL))
-                .on_pick(|s: &mut State, index, _| {
-                    s.change_settings(|settings| {
-                        settings.send_behavior = if index == 0 {
-                            SendBehavior::Queue
-                        } else {
-                            SendBehavior::Steer
-                        };
-                    })
-                })
-                .build(k),
-            ),
-        ])
-        .chain(unregistered(s, page, k))
-        .collect()
-}
-
-fn quit(k: &Kit) -> El {
-    compact(
+    let send = wide(
         k,
-        "Quit Piron",
-        Some("Closes the windows. The engine keeps running for the phone until you log out."),
-        Button::new("Quit")
-            .variant(ButtonVariant::Outline)
-            .shortcut("⌘Q")
-            .on_press_tx(|_: &mut State, tx| tx.quit())
-            .build(k),
-    )
+        "Send while working",
+        SegmentedControl::new(
+            &["Queue", "Steer"],
+            Some(usize::from(page.settings.as_ref().is_some_and(
+                |settings| settings.send_behavior == SendBehavior::Steer,
+            ))),
+        )
+        .width(Some(CONTROL))
+        .on_pick(|s: &mut State, index, _| {
+            s.change_settings(|settings| {
+                settings.send_behavior = if index == 0 {
+                    SendBehavior::Queue
+                } else {
+                    SendBehavior::Steer
+                };
+            })
+        })
+        .build(k),
+    );
+    std::iter::once(shortcut)
+        .chain(unregistered(s, page, k))
+        .chain(login)
+        .chain([tools, send, background_model(s, page, k, layer)])
+        .collect()
 }
 
 fn unregistered(s: &State, page: &SettingsPage, k: &Kit) -> Option<El> {
@@ -1629,11 +1615,11 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
     let (label, about, install, done) = match tool {
         GuiTool::Browser => (
             "Browser use",
-            "Lets the agent use Chrome.",
+            "Lets the agent use Chrome, Brave, Opera, and other Chromium browsers.",
             if COMPUTER_USE {
-                "Install browse from opencode.ai? It then opens Chrome to add its extension."
+                "Install browse from opencode.ai? It then opens your browser to add its extension."
             } else {
-                "Install browse from opencode.ai? You then add its Chrome extension and enter a code."
+                "Install browse from opencode.ai? You then add its browser extension and enter a code."
             },
             "browse is connected to your browser.",
         ),
@@ -1649,7 +1635,7 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
     let status = tools.status.and_then(|all| all.get(tool));
     let hint = match status {
         Some(ToolStatus::NeedsPermissions) => "Needs Accessibility and Screen Recording.",
-        Some(ToolStatus::Unpaired) => "Needs its Chrome extension.",
+        Some(ToolStatus::Unpaired) => "Needs its browser extension.",
         _ => about,
     };
     let control = if tools.running == Some(tool) {
@@ -2030,11 +2016,8 @@ fn about(s: &State, page: &SettingsPage, k: &Kit) -> El {
         .gap(12.0)
         .child(about_hero(k))
         .child(caption(k, "Software update"))
-        .child(group(k, vec![piron_update(page, k)]))
-        .child(caption(k, "pi"))
-        .child(group(k, pi_about(s, k)))
-        .child(caption(k, "Help"))
-        .child(group(k, help(k)))
+        .child(group(k, vec![piron_update(page, k), pi_about(s, k)]))
+        .child(help(k))
 }
 
 fn about_hero(k: &Kit) -> El {
@@ -2111,7 +2094,7 @@ fn piron_update(page: &SettingsPage, k: &Kit) -> El {
     state_row(k, title, hint, actions)
 }
 
-fn pi_about(s: &State, k: &Kit) -> Vec<El> {
+fn pi_about(s: &State, k: &Kit) -> El {
     let check_again = || {
         Button::new("Check again")
             .variant(ButtonVariant::Outline)
@@ -2133,12 +2116,12 @@ fn pi_about(s: &State, k: &Kit) -> Vec<El> {
         })
     };
     match &s.setup.pi {
-        PiState::Unknown | PiState::Checking => vec![state_row(
+        PiState::Unknown | PiState::Checking => state_row(
             k,
             "Checking pi…".to_owned(),
             None,
             row().child(busy(16.0, k)),
-        )],
+        ),
         PiState::Installed(info) => {
             let (hint, actions) = match &s.setup.pi_update {
                 None => (None, row()),
@@ -2170,23 +2153,23 @@ fn pi_about(s: &State, k: &Kit) -> Vec<El> {
                     ),
                 ),
             };
-            vec![state_row(k, format!("pi {}", info.version), hint, actions)]
+            state_row(k, format!("pi {}", info.version), hint, actions)
         }
-        PiState::Missing => vec![state_row(
+        PiState::Missing => state_row(
             k,
             "pi isn't installed".to_owned(),
             Some(Hint::Plain("Piron needs pi to run agents.".to_owned())),
             row().gap(8.0).child(check_again()).child(install()),
-        )],
-        PiState::Installing => vec![state_row(
+        ),
+        PiState::Installing => state_row(
             k,
             "Installing pi…".to_owned(),
             Some(Hint::Plain(
                 "Piron also installs Node.js if needed. This may take a minute.".to_owned(),
             )),
             row().child(busy(16.0, k)),
-        )],
-        PiState::Failed { message, log } => vec![state_row(
+        ),
+        PiState::Failed { message, log } => state_row(
             k,
             "pi".to_owned(),
             Some(Hint::Error(message.clone())),
@@ -2195,42 +2178,56 @@ fn pi_about(s: &State, k: &Kit) -> Vec<El> {
                 .children(copy_log(log))
                 .child(check_again())
                 .child(install()),
-        )],
+        ),
     }
 }
 
-fn help(k: &Kit) -> Vec<El> {
-    vec![
-        compact(
+fn help(k: &Kit) -> El {
+    let sep = || text("·").font(k.ty.ui).color(k.c.text_faint);
+    row()
+        .w_full()
+        .justify_center()
+        .center_y()
+        .gap(8.0)
+        .pt(4.0)
+        .child(help_link(
             k,
             "Setup guide",
-            Some("Install pi, sign in to a provider, and enable agent tools."),
-            Button::new("Open setup")
-                .variant(ButtonVariant::Outline)
-                .on_press(State::open_setup_tour)
-                .build(k),
-        ),
-        compact(
+            "Install pi, sign in to a provider, and enable agent tools.",
+            |s, _| s.open_setup_tour(),
+        ))
+        .child(sep())
+        .child(help_link(
             k,
             "Release notes",
-            Some(&format!("See what's new in Piron {}.", crate::VERSION)),
-            Button::new("View on GitHub")
-                .variant(ButtonVariant::Outline)
-                .on_press_tx(|s: &mut State, tx: &mut Tx| {
-                    s.open_release_notes(crate::VERSION, tx);
-                })
-                .build(k),
-        ),
-        compact(
+            format!("See what's new in Piron {}.", crate::VERSION),
+            |s, tx| {
+                s.open_release_notes(crate::VERSION, tx);
+            },
+        ))
+        .child(sep())
+        .child(help_link(
             k,
             "Report a bug",
-            Some("Opens a bug report with your Piron and pi versions filled in."),
-            Button::new("Report on GitHub")
-                .variant(ButtonVariant::Outline)
-                .on_press_tx(State::report_bug)
-                .build(k),
-        ),
-    ]
+            "Opens a bug report with your Piron and pi versions filled in.",
+            State::report_bug,
+        ))
+}
+
+fn help_link(
+    k: &Kit,
+    label: &'static str,
+    help: impl Into<String>,
+    on_press: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    let hover = LinkPaint::new()
+        .color(k.c.text_base)
+        .underline(k.c.text_base);
+    text(label)
+        .font(k.ty.ui)
+        .color(k.c.text_muted)
+        .link(Link::new(0..label.len(), label).hover(hover).help(help))
+        .on_link(move |s: &mut State, _, tx| on_press(s, tx))
 }
 
 enum Hint {

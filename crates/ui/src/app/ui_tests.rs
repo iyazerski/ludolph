@@ -232,14 +232,42 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
     });
     settle(&mut ui);
     let elements = ui.elements();
-    let has_text = |text: &str| elements.iter().any(|e| e.text.as_deref() == Some(text));
-    assert!(has_text("Piron is up to date"));
-    assert!(has_text("pi 1.7.0"));
-    assert!(has_text("Version 1.8.0 is available."));
+    let page = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("settings-about-page"))
+        .unwrap();
+    let in_page = |text: &str| {
+        elements
+            .iter()
+            .any(|e| e.path.starts_with(&page.path) && e.text.as_deref() == Some(text))
+    };
+    assert!(in_page("Piron is up to date"));
+    assert!(in_page("pi 1.7.0"));
+    assert!(in_page("Version 1.8.0 is available."));
+    assert!(!in_page("About"), "About omits the top section title");
     assert!(
-        !elements.iter().any(|e| e.label.as_deref() == Some("Quit")),
-        "Quit lives in General"
+        !in_page("pi"),
+        "Piron and pi share the Software update group"
     );
+    assert!(!in_page("Help"));
+
+    let setup_link = elements
+        .iter()
+        .find(|e| e.text.as_deref() == Some("Setup guide"))
+        .unwrap()
+        .clone();
+    let notes_link = elements
+        .iter()
+        .find(|e| e.text.as_deref() == Some("Release notes"))
+        .unwrap()
+        .clone();
+    let report_link = elements
+        .iter()
+        .find(|e| e.text.as_deref() == Some("Report a bug"))
+        .unwrap()
+        .clone();
+    assert!((setup_link.rect[1] - notes_link.rect[1]).abs() < 1.0);
+    assert!((notes_link.rect[1] - report_link.rect[1]).abs() < 1.0);
 
     let update = elements
         .iter()
@@ -252,15 +280,16 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
         Some(Update::Installing(ref version)) if version == "1.8.0"
     ));
 
-    let [x, y, w, h] = update.rect;
-    ui.wheel(x + w / 2.0, y + h / 2.0, -600.0);
-    settle(&mut ui);
-    let report = ui
-        .elements()
-        .into_iter()
-        .find(|e| e.label.as_deref() == Some("Report on GitHub"))
-        .unwrap();
-    click(&mut ui, &report);
+    click(&mut ui, &notes_link);
+    assert_eq!(
+        ui.take_url_requests(),
+        [format!(
+            "https://github.com/iyazerski/piron/releases/tag/v{}",
+            crate::VERSION
+        )]
+    );
+
+    click(&mut ui, &report_link);
     let urls = ui.take_url_requests();
     assert!(
         urls.first().is_some_and(|url| url.starts_with(&format!(
@@ -281,7 +310,7 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
 
     let open_setup = elements
         .iter()
-        .find(|e| e.label.as_deref() == Some("Open setup"))
+        .find(|e| e.text.as_deref() == Some("Setup guide"))
         .unwrap()
         .clone();
     click(&mut ui, &open_setup);
@@ -1442,13 +1471,23 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
     });
     settle(&mut ui);
 
-    let elements = ui.elements();
+    ui.update(|s, _| s.show_settings_section(Section::General));
+    settle(&mut ui);
+    let general = ui.elements();
     assert!(
-        elements
+        general
             .iter()
             .any(|e| e.text.as_deref() == Some("openai-codex/gone (unavailable)")),
-        "a saved model pi no longer offers stays visible"
+        "a saved background model pi no longer offers stays visible in General"
     );
+    assert!(
+        !general.iter().any(|e| e.label.as_deref() == Some("Quit")),
+        "General no longer shows Quit Piron"
+    );
+
+    ui.update(|s, _| s.show_settings_section(Section::Providers));
+    settle(&mut ui);
+    let elements = ui.elements();
     let anthropic_card = elements
         .iter()
         .find(|e| e.key.as_deref() == Some("provider-anthropic"))
