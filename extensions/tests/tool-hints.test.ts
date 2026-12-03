@@ -76,11 +76,6 @@ test("hints on oversized unchanged edit context and truncated bash or codemode o
 			expect(JSON.stringify(result?.content ?? []).includes(`Hint [${kind}]`), JSON.stringify(event.input)).toBe(expected);
 		});
 	}
-});
-
-test("hints at every cut codemode output and suppresses redundant output hint", async () => {
-	const truncation = { content: "", truncated: true, truncatedBy: "lines", totalLines: 5000, totalBytes: 1, outputLines: 2000,
-		outputBytes: 1, lastLinePartial: false, firstLineExceedsLimit: false, maxLines: 2000, maxBytes: 51200 } as const;
 	await withTestSession([hints], async (session) => {
 		for (const id of ["a", "b"]) {
 			await session.extensionRunner.emitToolResult({ type: "tool_result", toolName: "bash", toolCallId: `${id}/1`, parentToolCallId: id,
@@ -128,13 +123,11 @@ test("blocks same-turn read beside edit or write, and hints parallel on direct r
 		]));
 		const readEvent = { type: "tool_call", toolName: "read", toolCallId: "read", input: { path: file } } as const;
 		expect((await runner.emitToolCall(readEvent))?.block).toBe(true);
-		// Nested codemode read beside a sibling write is blocked too.
 		session.sessionManager.appendMessage(assistant([
 			{ type: "toolCall", id: "write", name: "write", arguments: { path: file } },
 			{ type: "toolCall", id: "script", name: "codemode", arguments: { code: "" } },
 		]));
 		expect((await runner.emitToolCall({ type: "tool_call", toolName: "read", toolCallId: "script/1", parentToolCallId: "script", input: { path: file } }))?.block).toBe(true);
-		// Direct read ENOENT with a sibling non-read call hints parallel; codemode ENOENT does not.
 		await runner.emit({ type: "turn_start", turnIndex: 0, timestamp: 0 });
 		await runner.emitToolCall({ type: "tool_call", toolName: "bash", toolCallId: "shot", input: { command: "/tmp/shot.sh" } });
 		await runner.emitToolCall({ type: "tool_call", toolName: "read", toolCallId: "read2", input: { path: "/tmp/out.png" } });
@@ -175,7 +168,6 @@ test("counts consecutive single read turns for batch hints", async () => {
 			await endTurn(index);
 			expect(JSON.stringify(res?.content ?? []).includes("Hint [batch]"), "turn " + index).toBe(index === 2);
 		}
-		// Parallel reads in one turn are already batched and reset the streak.
 		for (let index = 3; index < 6; index++) {
 			await runner.emit({ type: "turn_start", turnIndex: index, timestamp: index });
 			await runner.emitToolCall({ type: "tool_call", toolName: "read", toolCallId: "a" + index, input: { path: "a.ts" } });

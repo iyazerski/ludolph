@@ -129,7 +129,6 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
         );
     }
 
-    // Once pi is installed and the engine connects, the tour moves to Accounts.
     ui.update(|s, _| {
         s.setup.pi = PiState::Installed(PiInfo {
             version: "1.7.0".into(),
@@ -556,37 +555,7 @@ fn skill_selector_matches_the_composer_width_after_resizing() {
 }
 
 #[test]
-fn pasted_web_link_opens_in_the_composer_without_rewriting_text() {
-    let url = "https://example.com/a_(b)?one=1&two=2";
-    let (_rt, mut ui) = runtime(1120.0, Window::Main);
-    let mut chat = Existing::new("test".into(), None);
-    chat.page = Some(vec![]);
-    ui.state.page = Page::Chat(Box::new(ChatPage::new(
-        0,
-        Target::Existing(chat),
-        TextEdit::default(),
-    )));
-    settle(&mut ui);
-    let composer = ui
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("composer"))
-        .unwrap();
-    click(&mut ui, &composer);
-    ui.paste(url);
-    settle(&mut ui);
-    let open = ui
-        .elements()
-        .into_iter()
-        .find(|e| e.label.as_deref() == Some("Open link"))
-        .expect("a pasted URL can be opened from the composer");
-    click(&mut ui, &open);
-    assert_eq!(ui.take_url_requests(), [url]);
-    assert_eq!(ui.state.chat().unwrap().composer.text, url);
-}
-
-#[test]
-fn user_message_opens_bare_url_without_prose_punctuation() {
+fn web_links_open_in_composer_and_sent_messages_without_rewriting() {
     let url = "https://example.com/a_(b)?one=1&two=2";
     let source = format!("See ({url}). Or run `curl https://example.org`.");
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
@@ -607,6 +576,7 @@ fn user_message_opens_bare_url_without_prose_punctuation() {
         TextEdit::default(),
     )));
     settle(&mut ui);
+
     let (x, y) = ui.find(url).expect("the sent URL is linked in place");
     ui.pointer_down(x, y);
     ui.pointer_up(x, y);
@@ -618,6 +588,23 @@ fn user_message_opens_bare_url_without_prose_punctuation() {
     );
     let chat = ui.state.chat().unwrap().existing().unwrap();
     assert_eq!(chat.messages().next().unwrap().text(), source);
+
+    let composer = ui
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("composer"))
+        .unwrap();
+    click(&mut ui, &composer);
+    ui.paste(url);
+    settle(&mut ui);
+    let open = ui
+        .elements()
+        .into_iter()
+        .find(|e| e.label.as_deref() == Some("Open link"))
+        .expect("a pasted URL can be opened from the composer");
+    click(&mut ui, &open);
+    assert_eq!(ui.take_url_requests(), [url]);
+    assert_eq!(ui.state.chat().unwrap().composer.text, url);
 }
 
 #[test]
@@ -652,7 +639,6 @@ fn model_selector_unifies_model_and_reasoning_in_main_and_quick_windows() {
         ui.state.page = Page::Chat(Box::new(page));
         settle(&mut ui);
 
-        // Closed state: single trigger shows model + reasoning, no separate inline slider.
         let elements = ui.elements();
         assert!(
             elements.iter().all(|e| e.role != "slider"),
@@ -671,7 +657,6 @@ fn model_selector_unifies_model_and_reasoning_in_main_and_quick_windows() {
             "trigger shows active reasoning effort: width={width}"
         );
 
-        // Open the unified selector: shows compact effort card with header + pill slider.
         click(&mut ui, trigger);
         let elements = ui.elements();
         let slider = elements
@@ -698,7 +683,6 @@ fn model_selector_unifies_model_and_reasoning_in_main_and_quick_windows() {
         settle(&mut ui);
         assert_eq!(ui.state.config().reasoning, Some("xhigh"));
 
-        // Clicking the card header drills into the searchable model list.
         let header = ui
             .elements()
             .into_iter()
@@ -719,7 +703,6 @@ fn model_selector_unifies_model_and_reasoning_in_main_and_quick_windows() {
             "picking a reasoning model returns to the effort card"
         );
 
-        // Escape closes the open selector without hiding the quick window.
         let esc = rune::KeyEvent {
             key: rune::Key::Escape,
             mods: rune::Mods::default(),
@@ -844,7 +827,8 @@ fn sent_messages_start_at_the_top_then_follow_the_reply_unless_scrolled_up() {
 }
 
 #[test]
-fn release_notice_is_one_line_dismissible_and_updates_on_about() {
+fn release_and_updated_notices_fit_one_line_and_dismiss() {
+    let center_y = |e: &ElementInfo| e.rect[1] + e.rect[3] / 2.0;
     let (_rt, mut ui) = runtime(420.0, Window::Quick);
     ui.state.release_notice = Some("9.9.9".into());
     settle(&mut ui);
@@ -873,7 +857,6 @@ fn release_notice_is_one_line_dismissible_and_updates_on_about() {
         .iter()
         .find(|e| e.label.as_deref() == Some("Close"))
         .unwrap();
-    let center_y = |e: &ElementInfo| e.rect[1] + e.rect[3] / 2.0;
     assert!(
         (center_y(update) - center_y(close)).abs() < 1.0
             && (center_y(update) - center_y(release)).abs() < 1.0,
@@ -889,27 +872,7 @@ fn release_notice_is_one_line_dismissible_and_updates_on_about() {
         Some("9.9.9")
     );
 
-    let (_rt, mut main) = runtime(1120.0, Window::Main);
-    main.state.prefs.borrow_mut().release_checked = Some(chrono::Utc::now());
-    main.state.release_notice = Some("0.0.1".into());
-    settle(&mut main);
-    let update = main
-        .elements()
-        .into_iter()
-        .find(|e| e.label.as_deref() == Some("Update"))
-        .unwrap();
-    click(&mut main, &update);
-    assert!(main.state.release_notice.is_none());
-    assert_eq!(
-        main.state.settings_page().map(|p| p.section),
-        Some(Section::About)
-    );
-}
-
-#[test]
-fn updated_notice_opens_github_release_notes_and_dismisses() {
-    let (_rt, mut ui) = runtime(420.0, Window::Quick);
-    ui.state.updated_notice = Some("0.2.19".into());
+    ui.update(|s, _| s.updated_notice = Some("0.2.19".into()));
     settle(&mut ui);
     let elements = ui.elements();
     let notice = elements
@@ -930,14 +893,12 @@ fn updated_notice_opens_github_release_notes_and_dismisses() {
         .iter()
         .find(|e| e.label.as_deref() == Some("Close"))
         .unwrap();
-    let center_y = |e: &ElementInfo| e.rect[1] + e.rect[3] / 2.0;
     assert!((center_y(notes) - center_y(close)).abs() < 1.0);
     assert!(
         notice.rect[0] >= 15.0 && notice.rect[0] + notice.rect[2] <= 405.0,
         "updated notice fits inside the quick window: {:?}",
         notice.rect
     );
-
     click(&mut ui, notes);
     assert_eq!(
         ui.take_url_requests(),
@@ -955,6 +916,22 @@ fn updated_notice_opens_github_release_notes_and_dismisses() {
     click(&mut ui, &close);
     assert!(ui.state.updated_notice.is_none());
     assert!(ui.take_url_requests().is_empty());
+
+    let (_rt, mut main) = runtime(1120.0, Window::Main);
+    main.state.prefs.borrow_mut().release_checked = Some(chrono::Utc::now());
+    main.state.release_notice = Some("0.0.1".into());
+    settle(&mut main);
+    let update = main
+        .elements()
+        .into_iter()
+        .find(|e| e.label.as_deref() == Some("Update"))
+        .unwrap();
+    click(&mut main, &update);
+    assert!(main.state.release_notice.is_none());
+    assert_eq!(
+        main.state.settings_page().map(|p| p.section),
+        Some(Section::About)
+    );
 }
 
 #[test]
@@ -1023,7 +1000,6 @@ fn sent_prompts_rise_into_place_and_keep_their_bubble_once_written() {
         path[35].0
     );
 
-    // A second send with a prior sent-turn also glides smoothly up from below.
     ui.update(|s, tx| {
         s.chat_mut().unwrap().composer = TextEdit::new("Follow-up question");
         s.send(tx);
@@ -1118,7 +1094,6 @@ fn reasoning_rows_expand_and_collapse_smoothly_without_jumping_the_icon() {
     )));
     settle(&mut ui);
 
-    // 1. Reasoning row inside a tool group (with icons::THOUGHT).
     let find_key = |ui: &Runtime<State>, key: &str| {
         ui.elements()
             .into_iter()
@@ -1208,7 +1183,6 @@ fn reasoning_rows_expand_and_collapse_smoothly_without_jumping_the_icon() {
         "header stays under the cursor while expanding: head_y={head_y}, frames={expand:?}"
     );
 
-    // Click again to collapse: icon stays 14x14 and height/opacity reverse expand.
     let head = ui
         .elements()
         .into_iter()
@@ -1246,7 +1220,6 @@ fn reasoning_rows_expand_and_collapse_smoothly_without_jumping_the_icon() {
         }
     }
 
-    // 2. Standalone thinking row also expands and collapses symmetrically.
     let solo = find_key(&ui, "thinking-solo#0");
     let solo_closed = solo.rect[3];
     let solo_head = ui
@@ -1564,7 +1537,6 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
         })
     );
 
-    // Scroll the settings page down so the anthropic list is in view, then wheel inside it.
     let page_scroll = elements
         .iter()
         .find(|e| e.key.as_deref() == Some("settings-providers-page"))
@@ -1617,7 +1589,6 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
         "scrolling moves the visible scrollbar thumb down: {thumb_before} -> {thumb_after}"
     );
 
-    // A tool's model pickers show while it's on.
     ui.update(|s, _| s.show_settings_section(Section::AgentTools));
     settle(&mut ui);
     assert!(
@@ -1687,7 +1658,6 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
             .is_empty()
     );
 
-    // Skills and extensions group by source.
     ui.update(|s, _| {
         s.show_settings_section(Section::Resources);
         s.settings_page_mut().unwrap().resources = Some(Ok(vec![
@@ -1846,7 +1816,6 @@ fn mcp_settings_shows_tool_counts_toggles_and_auth_controls() {
             && matches!(e.label.as_deref(), Some("Sign in" | "Re-auth" | "Sign out"))
     }));
 
-    // Active sign-in shows browser status and transitions to the redirect URL field on Paste URL.
     ui.update(|s, _| {
         let mcp = &mut s.settings_page_mut().unwrap().mcp;
         mcp.sign_in.state = crate::data::SignIn {
@@ -1878,7 +1847,6 @@ fn mcp_settings_shows_tool_counts_toggles_and_auth_controls() {
             .is_some_and(|l| l.contains("Paste the redirect URL"))
     }));
 
-    // While a list refresh is running, toggles are ignored so stale refreshes can't race mutations.
     ui.update(|s, _| {
         s.settings_page_mut().unwrap().mcp.sign_in = Default::default();
         s.load_mcp_servers();
@@ -1899,8 +1867,6 @@ fn mcp_settings_shows_tool_counts_toggles_and_auth_controls() {
         assert!(local.enabled, "toggle during loading must be ignored");
     });
 
-    // Older sign-in snapshots within the same attempt can't resurrect a finished prompt,
-    // and any terminal MCP sign-in result refreshes the list (even on post-auth failure).
     ui.update(|s, tx| {
         s.settings_page_mut().unwrap().mcp.op = super::settings::McpOp::Idle;
         s.start_mcp_sign_in("linear", false);
@@ -1930,7 +1896,6 @@ fn mcp_settings_shows_tool_counts_toggles_and_auth_controls() {
             },
             tx,
         );
-        // Late revision 2 carrying the prompt arrives after completion (revision 3).
         s.show_sign_in_flow(
             super::settings::SignInTarget::Mcp,
             crate::data::SignIn {
@@ -2047,7 +2012,6 @@ fn multiline_user_messages_preserve_line_breaks_and_list_exits() {
         Some("First line\nSecond line")
     );
 
-    // Unindented and under-indented lines exit a user list instead of attaching to the last item.
     for source in [
         "1. First\n2. Second\nAfter list",
         "1. First\n2. Second\n  After list",
@@ -2088,7 +2052,6 @@ fn multiline_user_messages_preserve_line_breaks_and_list_exits() {
         );
     }
 
-    // Assistant messages preserve standard CommonMark lazy wrapping inside list items.
     let (_rt3, ui) = single_message_ui(Role::Assistant, "1. Long item\nwrapped line");
     let elements = ui.elements();
     let message = elements
@@ -2161,7 +2124,6 @@ fn copying_lists_preserves_markers_for_button_and_selection() {
     let r0 = first.rect;
     let r1 = second.rect;
 
-    // Single whole list item keeps its marker and Markdown formatting.
     let clipboard = rune::clipboard::memory();
     ui.use_clipboard(&clipboard);
     drag_and_copy(
@@ -2174,7 +2136,6 @@ fn copying_lists_preserves_markers_for_button_and_selection() {
         Some("1. **First** item")
     );
 
-    // Selecting just a single word inside an item does not prepend a marker.
     let clipboard = rune::clipboard::memory();
     ui.use_clipboard(&clipboard);
     drag_and_copy(
@@ -2189,7 +2150,6 @@ fn copying_lists_preserves_markers_for_button_and_selection() {
         "copied={copied:?}"
     );
 
-    // Dragging from start of item 1 into the middle of item 2 keeps list markers.
     let clipboard = rune::clipboard::memory();
     ui.use_clipboard(&clipboard);
     drag_and_copy(
@@ -2204,7 +2164,6 @@ fn copying_lists_preserves_markers_for_button_and_selection() {
         "partial multi-item selection keeps list markers: {partial:?}"
     );
 
-    // Both whole items copy with markers and Markdown formatting.
     let clipboard = rune::clipboard::memory();
     ui.use_clipboard(&clipboard);
     drag_and_copy(
@@ -2217,7 +2176,6 @@ fn copying_lists_preserves_markers_for_button_and_selection() {
         Some("1. **First** item\n2. `Second` item")
     );
 
-    // Bullet lists and nested items keep markers too.
     let (_rt2, mut ui) = single_message_ui(
         Role::User,
         "1. Outer\n   - Inner A\n   - Inner B\n2. Second",
@@ -2285,7 +2243,6 @@ fn copying_lists_preserves_markers_for_button_and_selection() {
         Some("   - Inner A\n   - Inner B")
     );
 
-    // Dragging from a list marker anchors selection at the item's start.
     let marker_x = outer_li.rect[0] + (outer.rect[0] - outer_li.rect[0]) * 0.5;
     assert!(marker_x < outer.rect[0] - 1.0);
     let clipboard = rune::clipboard::memory();
@@ -2355,7 +2312,6 @@ fn switching_windows_keeps_reading_position_when_scrolled_up() {
             .find(|e| e.key.as_deref() == Some("transcript"))
             .unwrap();
         let [x, y, w, h] = viewport.rect;
-        // Scroll up into the beginning of the reply.
         for _ in 0..8 {
             ui.wheel(x + w / 2.0, y + h / 2.0, 220.0);
             ui.frame(1.0 / 60.0);
@@ -2375,7 +2331,6 @@ fn switching_windows_keeps_reading_position_when_scrolled_up() {
         };
         let before_switch = opening_y(&ui);
 
-        // Switching to another window occludes Piron; switching back uncovers and refocuses.
         ui.window_focus(false);
         ui.set_live_visible(false);
         ui.update(|s, _| s.visibility_changed(false));
@@ -2397,7 +2352,6 @@ fn switching_windows_keeps_reading_position_when_scrolled_up() {
             opening_y(&ui)
         );
 
-        // Re-subscribing after uncover sends an initial `reset: true` frame.
         ui.update(|s, tx| {
             s.frame(
                 0,
@@ -2438,7 +2392,6 @@ fn switching_windows_keeps_reading_position_when_scrolled_up() {
             opening_y(&ui)
         );
 
-        // Returning to the bottom (by button or wheel) resumes sticking to new content across uncover.
         if window == Window::Quick {
             let jump = ui
                 .elements()
@@ -2522,7 +2475,6 @@ fn chat_changes_shows_refresh_button_and_keeps_diff_visible_while_refreshing() {
         "refresh keeps the current diff visible while reloading"
     );
 
-    // Finished turn changes don't show the refresh button when loaded.
     ui.update(|s, _| {
         let chat = s.chat_mut().unwrap().existing_mut().unwrap();
         chat.changes_of = ChangeTarget::Turn("1".into());
