@@ -324,7 +324,7 @@ fn provider_cards(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) -> 
                             .disabled(on && total_offered == 1)
                             .on_toggle(move |s: &mut State| s.toggle_chat_model(&id))
                             .build(k);
-                        compact(k, &name, None, pick).key(m.id.clone())
+                        compact(k, name, None, pick).key(m.id.clone())
                     })
                     .collect();
                 let list = divided(k, rows);
@@ -678,7 +678,7 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
             .child(
                 Button::new("Copy code")
                     .variant(ButtonVariant::Neutral)
-                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(code.clone()))
+                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&code))
                     .build(k),
             );
         rows.push(status_row(info, buttons));
@@ -877,7 +877,7 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
         .center_y()
         .gap(8.0)
         .child(
-            text(server.name.clone())
+            text(server.name.as_str())
                 .font(k.ty.ui)
                 .color(k.c.text_base)
                 .truncate(),
@@ -906,11 +906,11 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
     {
         let first = err.lines().next().unwrap_or(err).trim();
         info = info.child(
-            text(first.to_owned())
+            text(first)
                 .font(k.ty.text_small)
                 .color(k.c.danger.fg)
                 .wrap()
-                .help(err.to_owned()),
+                .help(err),
         );
     }
 
@@ -1332,19 +1332,18 @@ fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El
     .placement(Placement::BottomEnd)
     .on_choose_model(|s: &mut State, id, _| {
         let model = (id != DEFAULT_MODEL).then(|| id.to_owned());
-        let effective = model
-            .as_deref()
-            .or_else(|| s.catalog.default_model())
-            .map(str::to_owned);
-        let supported: Vec<String> = effective
-            .as_deref()
-            .and_then(|m| s.catalog.ready().map(|all| levels_of(all, m).to_vec()))
-            .unwrap_or_default();
+        let effective = model.as_deref().or_else(|| s.catalog.default_model());
+        let clear_thinking = s
+            .settings_page()
+            .and_then(|p| p.settings.as_ref()?.gui_thinking.as_deref())
+            .is_some_and(|thinking| {
+                !effective
+                    .zip(s.catalog.ready())
+                    .is_some_and(|(m, all)| levels_of(all, m).iter().any(|l| l == thinking))
+            });
         s.change_settings(|v| {
             v.gui_model = model;
-            if let Some(thinking) = v.gui_thinking.as_deref()
-                && !supported.iter().any(|l| l == thinking)
-            {
+            if clear_thinking {
                 v.gui_thinking = None;
             }
         });
@@ -1600,7 +1599,7 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
         gui.push(gui_model(s, page, k, layer));
     }
     if let Some(why) = &page.tools.failed {
-        gui.push(error_line(k, format!("Couldn't check the tools: {why}")));
+        gui.push(error_line(k, &format!("Couldn't check the tools: {why}")));
     }
 
     col()
@@ -1665,7 +1664,7 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
                     .on_press(move |s: &mut State| s.set_up_gui_tool(tool))
                     .build(k),
             );
-        let question = text(install.to_owned())
+        let question = text(install)
             .font(k.ty.ui)
             .color(k.c.text_base)
             .wrap()
@@ -1686,7 +1685,7 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
             .child(
                 Button::new("Copy code")
                     .variant(ButtonVariant::Neutral)
-                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(code.clone()))
+                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&code))
                     .build(k),
             );
         let code = text(format!("Code: {}", pairing.code))
@@ -1704,7 +1703,7 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
     match &tools.outcome {
         Some((ended, Outcome::Done)) if *ended == tool => rows.push(
             row().w_full().px(PAD).py(8.0).child(
-                text(done.to_owned())
+                text(done)
                     .font(k.ty.text_small)
                     .color(k.c.success.fg)
                     .wrap(),
@@ -1720,7 +1719,7 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
             let copy = log.clone().map(|log| {
                 Button::new("Copy log")
                     .variant(ButtonVariant::Outline)
-                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(log.clone()))
+                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&log))
                     .build(k)
             });
             rows.push(status_row(why, row().children(copy)));
@@ -1730,7 +1729,7 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
     rows
 }
 
-fn error_line(k: &Kit, why: String) -> El {
+fn error_line(k: &Kit, why: &str) -> El {
     row()
         .w_full()
         .px(PAD)
@@ -1759,7 +1758,7 @@ fn phone(page: &SettingsPage, k: &Kit) -> El {
         None => {
             out = out.child(group(k, vec![loading(k)]));
             if let Some(why) = &page.phone.error {
-                out = out.child(error_line(k, why.clone()));
+                out = out.child(error_line(k, why));
             }
         }
         Some(state) => {
@@ -1770,7 +1769,7 @@ fn phone(page: &SettingsPage, k: &Kit) -> El {
             };
             out = out.child(group(k, vec![connection]));
             if let Some(why) = &page.phone.error {
-                out = out.child(error_line(k, why.clone()));
+                out = out.child(error_line(k, why));
             }
             let mut header = row().w_full().center_y().pl(4.0).pt(8.0).gap(6.0).child(
                 text("Linked phones")
@@ -2111,7 +2110,7 @@ fn pi_about(s: &State, k: &Kit) -> El {
         log.clone().map(|log| {
             Button::new("Copy log")
                 .variant(ButtonVariant::Outline)
-                .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(log.clone()))
+                .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&log))
                 .build(k)
         })
     };

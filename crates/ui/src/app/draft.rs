@@ -1,13 +1,11 @@
 use std::path::PathBuf;
 
-use rune::{FileDialogOptions, TextEdit, Tx};
-use serde_json::json;
-
-use super::attach::Payload;
 use super::{MessageDraft, Page, Pending, State, Target, Top};
 use crate::data::{Created, Model, Models, Picked, Project, Projects};
 use crate::labels::short_model;
 use crate::prefs::{NewChat, ProjectPick};
+use rune::{FileDialogOptions, Image, TextEdit, Tx};
+use serde_json::{Value, json};
 
 pub struct Draft {
     pub projects: Vec<Project>,
@@ -87,11 +85,11 @@ impl Catalog {
         }
     }
 
-    pub fn label(&self, id: &str) -> String {
+    pub fn label<'a>(&'a self, id: &'a str) -> &'a str {
         self.ready()
             .and_then(|models| models.iter().find(|m| m.id == id))
-            .and_then(|m| m.label.clone())
-            .unwrap_or_else(|| short_model(id).to_owned())
+            .and_then(|m| m.label.as_deref())
+            .unwrap_or_else(|| short_model(id))
     }
 
     pub fn default_model(&self) -> Option<&str> {
@@ -159,10 +157,14 @@ impl State {
         );
     }
 
-    pub(super) fn create(&mut self, text: String, images: Vec<Payload>) {
+    pub(super) fn create(
+        &mut self,
+        text: String,
+        images: Option<Value>,
+        thumbs: Vec<Option<Image>>,
+    ) {
         let Some(page) = self.chat_mut() else { return };
         let nav = page.nav;
-        let thumbs: Vec<_> = page.attached.iter().map(|a| a.thumb.clone()).collect();
         let Some(draft) = page.draft_mut() else {
             return;
         };
@@ -177,8 +179,8 @@ impl State {
                 args[key] = json!(value);
             }
         }
-        if !images.is_empty() {
-            args["images"] = json!(images);
+        if let Some(images) = images {
+            args["images"] = images;
         }
         let pick = NewChat {
             project: ProjectPick::from(draft.project.clone()),

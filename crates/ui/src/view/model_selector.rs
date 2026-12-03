@@ -197,9 +197,9 @@ impl<'a> ModelSelector<'a> {
             .current_model
             .and_then(|id| self.options.iter().find(|o| o.id == id));
         let model_label = selected
-            .map(|o| o.label.clone())
+            .map(|o| o.label.as_str())
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| self.placeholder.clone());
+            .unwrap_or(&self.placeholder);
         let has_slider = self.on_choose_reasoning.is_some() && self.reasoning_levels.len() > 1;
         let committed = self
             .current_reasoning
@@ -232,78 +232,82 @@ impl<'a> ModelSelector<'a> {
             }
         };
 
-        let mut trigger_content = row().gap(6.0).center_y().min_w(0.0).shrink();
-        if let Some(mark_id) = self.mark_model {
-            trigger_content = trigger_content.child(
-                icon(icons::mark(mark_id), 13.0)
-                    .color(k.c.icon_muted)
-                    .group_color(k.c.text_base),
-            );
-        }
-        trigger_content = trigger_content.child(
-            text(model_label.clone())
-                .font(k.ty.text_xsmall_medium)
-                .color(if muted_trigger {
-                    k.c.text_muted
-                } else {
-                    k.c.text_base
-                })
-                .truncate(),
-        );
-        if has_slider && let Some(ref effort) = effort_label {
-            trigger_content = trigger_content.child(
-                text(effort.clone())
-                    .key(format!("{}-trigger-effort", self.key))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            );
-        }
-
-        let mut trigger = row()
-            .key(format!("{}-trigger", self.key))
-            .role("combobox")
-            .label(self.label.clone())
-            .expanded(open)
-            .disabled(self.disabled)
-            .h(TRIGGER_H)
-            .px(10.0)
-            .gap(6.0)
-            .radius(TRIGGER_H / 2.0)
-            .center_y()
-            .min_w(0.0)
-            .fill(if open { k.c.layer_03 } else { k.c.layer_02 })
-            .border(
-                1.0,
-                if open {
-                    k.c.border_muted
-                } else {
-                    k.c.border_weak
-                },
-            )
-            .hover_group()
-            .child(trigger_content)
-            .child(
-                icon(k.glyph.chevron_down, 11.0)
-                    .color(k.c.icon_muted)
-                    .group_color(k.c.text_base),
-            );
-        trigger = trigger.max_w(260.0).shrink();
-        if self.disabled {
-            trigger = trigger.layer_opacity(0.5);
-        } else if let Some(glyph) = self.action {
-            trigger = Button::new(model_label.clone())
+        let trigger = if let Some(glyph) = self.action
+            && !self.disabled
+        {
+            Button::new(model_label)
                 .icon(glyph)
                 .variant(ButtonVariant::Ghost)
                 .expanded(open)
                 .on_press_tx(toggle)
                 .build(k)
-                .key(format!("{}-trigger", self.key));
+                .key(format!("{}-trigger", self.key))
         } else {
-            trigger = trigger
-                .hover(k.c.layer_03)
-                .focus_ring(2.0, 1.0, k.c.border_focus)
-                .on_press_tx(toggle);
-        }
+            let mut trigger_content = row().gap(6.0).center_y().min_w(0.0).shrink();
+            if let Some(mark_id) = self.mark_model {
+                trigger_content = trigger_content.child(
+                    icon(icons::mark(mark_id), 13.0)
+                        .color(k.c.icon_muted)
+                        .group_color(k.c.text_base),
+                );
+            }
+            trigger_content = trigger_content.child(
+                text(model_label)
+                    .font(k.ty.text_xsmall_medium)
+                    .color(if muted_trigger {
+                        k.c.text_muted
+                    } else {
+                        k.c.text_base
+                    })
+                    .truncate(),
+            );
+            if has_slider && let Some(ref effort) = effort_label {
+                trigger_content = trigger_content.child(
+                    text(effort.as_str())
+                        .key(format!("{}-trigger-effort", self.key))
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_muted),
+                );
+            }
+            let trigger = row()
+                .key(format!("{}-trigger", self.key))
+                .role("combobox")
+                .label(self.label.clone())
+                .expanded(open)
+                .disabled(self.disabled)
+                .h(TRIGGER_H)
+                .px(10.0)
+                .gap(6.0)
+                .radius(TRIGGER_H / 2.0)
+                .center_y()
+                .min_w(0.0)
+                .max_w(260.0)
+                .shrink()
+                .fill(if open { k.c.layer_03 } else { k.c.layer_02 })
+                .border(
+                    1.0,
+                    if open {
+                        k.c.border_muted
+                    } else {
+                        k.c.border_weak
+                    },
+                )
+                .hover_group()
+                .child(trigger_content)
+                .child(
+                    icon(k.glyph.chevron_down, 11.0)
+                        .color(k.c.icon_muted)
+                        .group_color(k.c.text_base),
+                );
+            if self.disabled {
+                trigger.layer_opacity(0.5)
+            } else {
+                trigger
+                    .hover(k.c.layer_03)
+                    .focus_ring(2.0, 1.0, k.c.border_focus)
+                    .on_press_tx(toggle)
+            }
+        };
 
         let anchor = row()
             .key(anchor_key.clone())
@@ -336,7 +340,7 @@ impl<'a> ModelSelector<'a> {
                 model_label,
                 committed,
                 active,
-                effort_label.unwrap_or_else(|| "—".to_owned()),
+                effort_label.as_deref().unwrap_or("—"),
             ),
             ModelSelectorStep::Models => self.build_model_list(k, has_slider),
         };
@@ -355,10 +359,10 @@ impl<'a> ModelSelector<'a> {
     fn build_effort_card(
         &self,
         k: &Kit,
-        model_label: String,
+        model_label: &str,
         committed: Option<usize>,
         active: Option<usize>,
-        effort_label: String,
+        effort_label: &str,
     ) -> El {
         let access_models = self.access.clone();
         let current = self.current_model.map(str::to_owned);
@@ -397,7 +401,7 @@ impl<'a> ModelSelector<'a> {
                         .truncate(),
                 )
                 .child(
-                    text(effort_label.clone())
+                    text(effort_label)
                         .key(format!("{}-effort", self.key))
                         .font(k.ty.text_xsmall)
                         .color(k.c.text_muted),
@@ -437,7 +441,7 @@ impl<'a> ModelSelector<'a> {
         k: &Kit,
         committed: Option<usize>,
         active: Option<usize>,
-        display: String,
+        display: &str,
     ) -> El {
         let count = self.reasoning_levels.len();
         let track_w = (self.popover_width - 2.0 * CARD_PAD).max(PILL_H);

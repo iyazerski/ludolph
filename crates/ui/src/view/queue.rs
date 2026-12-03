@@ -19,7 +19,7 @@ pub fn view(page: &ChatPage, k: &Kit) -> Option<El> {
                 .color(k.c.text_muted),
         )
         .child(rune::spacer());
-    if !page.is_working() && !chat.queued.is_empty() {
+    if !page.is_working() {
         header = header.child(
             Button::new("Send next")
                 .variant(ButtonVariant::Ghost)
@@ -82,7 +82,7 @@ pub fn view(page: &ChatPage, k: &Kit) -> Option<El> {
         );
         if let Some(error) = &message.error {
             entry = entry.child(
-                text(error.clone())
+                text(error.as_str())
                     .font(k.ty.small)
                     .color(k.c.danger.fg)
                     .wrap(),

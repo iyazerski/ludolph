@@ -1,6 +1,5 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -21,7 +20,7 @@ const MAX_EDGE: u32 = 1600;
 const KEEP_BYTES: usize = 1 << 20;
 const MAX_FILE: u64 = 64 << 20;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Payload {
     pub mime_type: String,
@@ -30,7 +29,7 @@ pub struct Payload {
     pub file: Option<Upload>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 pub struct Upload {
     pub id: String,
     pub original: ChatImage,
@@ -51,7 +50,7 @@ pub enum Prep {
 }
 
 enum Source {
-    Pasted(Arc<[u8]>, String),
+    Pasted(Vec<u8>, String),
     File(PathBuf),
 }
 
@@ -63,10 +62,10 @@ impl State {
         let files = content.files();
         if !files.is_empty() {
             // A copy in Finder also carries the file's icon as its image.
-            let images: Vec<PathBuf> = files.iter().filter(|p| is_image(p)).cloned().collect();
-            let any = !images.is_empty();
-            for path in images {
-                self.attach(Source::File(path));
+            let mut any = false;
+            for path in files.iter().filter(|p| is_image(p)) {
+                self.attach(Source::File(path.clone()));
+                any = true;
             }
             return any;
         }
@@ -74,7 +73,7 @@ impl State {
         match content.image() {
             Some(image) if content.text().trim().is_empty() => {
                 self.attach(Source::Pasted(
-                    image.png().into(),
+                    image.png().to_vec(),
                     uuid::Uuid::new_v4().to_string(),
                 ));
                 true
@@ -102,23 +101,21 @@ impl State {
             link,
         });
         self.api.run(
-            move |_| async move { tokio::task::spawn_blocking(move || prepare(&source)).await },
-            move |s, prepared, _| {
-                let prepared = prepared.map_err(|e| e.to_string()).and_then(|p| p);
-                let thumb = match &prepared {
-                    Ok((_, thumb)) => s.images.as_ref().map(|cache| {
+            move |_| async move { tokio::task::spawn_blocking(move || prepare(source)).await },
+            move |s, prepared, _| match prepared.map_err(|e| e.to_string()).and_then(|p| p) {
+                Ok((payload, thumb)) => {
+                    let thumb = s.images.as_ref().map(|cache| {
                         let (width, height) = thumb.dimensions();
-                        cache.rgba(width, height, thumb.as_raw().clone())
-                    }),
-                    Err(_) => None,
-                };
-                let Some(attached) = s.attachment_mut(id) else {
-                    return;
-                };
-                attached.thumb = thumb;
-                match prepared {
-                    Ok((payload, _)) => attached.image = Prep::Ready(payload),
-                    Err(e) => {
+                        cache.rgba(width, height, thumb.into_raw())
+                    });
+                    if let Some(attached) = s.attachment_mut(id) {
+                        attached.thumb = thumb;
+                        attached.image = Prep::Ready(payload);
+                    }
+                }
+                Err(e) => {
+                    if let Some(attached) = s.attachment_mut(id) {
+                        attached.thumb = None;
                         attached.image = Prep::Failed(e.clone());
                         s.fail("Couldn't attach the image", e);
                     }
@@ -195,8 +192,8 @@ impl State {
                         .map_err(|e| format!("unexpected chat_image answer: {e}"))?;
                     tokio::task::spawn_blocking(move || {
                         let bytes = BASE64.decode(&image.data).map_err(|e| e.to_string())?;
-                        thumbnail(&image::load_from_memory(&bytes).map_err(|e| e.to_string())?)
-                            .map_err(|e| e.to_string())
+                        let decoded = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
+                        Ok(thumbnail(&decoded))
                     })
                     .await
                     .map_err(|e| e.to_string())?
@@ -240,38 +237,36 @@ impl State {
     }
 }
 
-fn prepare(source: &Source) -> Result<(Payload, RgbaImage), String> {
-    let (mut payload, thumb) = prepare_image(source)?;
-    if let Source::Pasted(bytes, id) = source {
-        payload.file = Some(Upload {
-            id: id.clone(),
-            original: ChatImage {
-                mime_type: "image/png".to_owned(),
-                data: BASE64.encode(bytes),
-            },
-        });
-    }
-    Ok((payload, thumb))
-}
-
-fn prepare_image(source: &Source) -> Result<(Payload, RgbaImage), String> {
-    let bytes: Arc<[u8]> = match source {
-        Source::Pasted(bytes, _) => bytes.clone(),
+fn prepare(source: Source) -> Result<(Payload, RgbaImage), String> {
+    match source {
+        Source::Pasted(bytes, id) => {
+            let (mut payload, thumb) = prepare_image(&bytes)?;
+            payload.file = Some(Upload {
+                id,
+                original: ChatImage {
+                    mime_type: "image/png".to_owned(),
+                    data: BASE64.encode(&bytes),
+                },
+            });
+            Ok((payload, thumb))
+        }
         Source::File(path) => {
             let shown = path.display();
-            let size = std::fs::metadata(path)
+            let size = std::fs::metadata(&path)
                 .map_err(|e| format!("reading {shown}: {e}"))?
                 .len();
             if size > MAX_FILE {
                 return Err(format!("{shown} is too large"));
             }
-            std::fs::read(path)
-                .map_err(|e| format!("reading {shown}: {e}"))?
-                .into()
+            let bytes = std::fs::read(&path).map_err(|e| format!("reading {shown}: {e}"))?;
+            prepare_image(&bytes)
         }
-    };
-    let format = image::guess_format(&bytes).map_err(|_| "that isn't an image".to_owned())?;
-    let decoded = image::load_from_memory_with_format(&bytes, format).map_err(|e| match format {
+    }
+}
+
+fn prepare_image(bytes: &[u8]) -> Result<(Payload, RgbaImage), String> {
+    let format = image::guess_format(bytes).map_err(|_| "that isn't an image".to_owned())?;
+    let decoded = image::load_from_memory_with_format(bytes, format).map_err(|e| match format {
         // Only PNG and JPEG decode here; the others go as they are when small.
         ImageFormat::Gif | ImageFormat::WebP => "this image is too large to send".to_owned(),
         _ => e.to_string(),
@@ -289,11 +284,11 @@ fn prepare_image(source: &Source) -> Result<(Payload, RgbaImage), String> {
     {
         let keep = Payload {
             mime_type: mime.to_owned(),
-            data: BASE64.encode(&bytes),
+            data: BASE64.encode(bytes),
             file: None,
         };
         match decoded {
-            Ok(image) if small(&image) => return Ok((keep, thumbnail(&image)?)),
+            Ok(image) if small(&image) => return Ok((keep, thumbnail(&image))),
             Ok(_) => {}
             Err(_) => return Ok((keep, RgbaImage::new(1, 1))),
         }
@@ -304,7 +299,7 @@ fn prepare_image(source: &Source) -> Result<(Payload, RgbaImage), String> {
     } else {
         image.resize(MAX_EDGE, MAX_EDGE, FilterType::Triangle)
     };
-    let thumb = thumbnail(&fitted)?;
+    let thumb = thumbnail(&fitted);
     let mut white = RgbaImage::from_pixel(fitted.width(), fitted.height(), [255; 4].into());
     image::imageops::overlay(&mut white, &fitted.to_rgba8(), 0, 0);
     let mut jpeg = Vec::new();
@@ -321,10 +316,10 @@ fn prepare_image(source: &Source) -> Result<(Payload, RgbaImage), String> {
     ))
 }
 
-fn thumbnail(image: &DynamicImage) -> Result<RgbaImage, String> {
-    Ok(image
+fn thumbnail(image: &DynamicImage) -> RgbaImage {
+    image
         .resize_to_fill(THUMB_PX, THUMB_PX, FilterType::Triangle)
-        .into_rgba8())
+        .into_rgba8()
 }
 
 fn is_image(path: &Path) -> bool {
@@ -362,13 +357,21 @@ impl ChatPage {
     }
 }
 
-pub fn ready(page: &ChatPage) -> Result<Vec<(Payload, Option<Image>)>, &'static str> {
-    page.attached
-        .iter()
-        .map(|a| match &a.image {
-            Prep::Ready(payload) => Ok((payload.clone(), a.thumb.clone())),
-            Prep::Reading => Err("The images are still loading."),
-            Prep::Failed(_) => Err("An image didn't attach. Remove it to send."),
-        })
-        .collect()
+pub fn ready(
+    page: &ChatPage,
+) -> Result<(Option<serde_json::Value>, Vec<Option<Image>>), &'static str> {
+    let mut payloads = Vec::with_capacity(page.attached.len());
+    let mut thumbs = Vec::with_capacity(page.attached.len());
+    for a in &page.attached {
+        match &a.image {
+            Prep::Ready(payload) => {
+                payloads.push(payload);
+                thumbs.push(a.thumb.clone());
+            }
+            Prep::Reading => return Err("The images are still loading."),
+            Prep::Failed(_) => return Err("An image didn't attach. Remove it to send."),
+        }
+    }
+    let images = (!payloads.is_empty()).then(|| json!(payloads));
+    Ok((images, thumbs))
 }
