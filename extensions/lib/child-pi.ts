@@ -51,16 +51,43 @@ export async function runPi(options: ChildOptions): Promise<ChildResult> {
 	const { command, args } = piInvocation(["--mode", "json", "-p", ...options.args]);
 	const exitCode = await new Promise<number>((resolve, reject) => {
 		const { signal, name } = options;
-		const child = spawn(command, args, { cwd: options.cwd, env: options.env ?? process.env, stdio: ["pipe", "pipe", "pipe"] });
+		const detached = process.platform !== "win32";
+		const child = spawn(command, args, {
+			cwd: options.cwd,
+			env: options.env ?? process.env,
+			stdio: ["pipe", "pipe", "pipe"],
+			detached,
+		});
 		// A child stopped or failed before reading its input closes the pipe: its exit reports that.
 		child.stdin.on("error", () => {});
 		child.stdin.end(options.input);
 		let buffer = "";
 		let timedOut = false;
 		let parseError: Error | undefined;
+		let killTimer: ReturnType<typeof setTimeout> | undefined;
+		let stopping = false;
+		const signalChild = (sig: NodeJS.Signals): void => {
+			if (detached && child.pid) {
+				try {
+					process.kill(-child.pid, sig);
+					return;
+				} catch {
+					// The process group already exited.
+				}
+			}
+			child.kill(sig);
+		};
 		const stop = (): void => {
-			child.kill("SIGTERM");
-			setTimeout(() => child.kill("SIGKILL"), 5000).unref();
+			if (stopping) return;
+			stopping = true;
+			signalChild("SIGTERM");
+			killTimer = setTimeout(() => signalChild("SIGKILL"), 5000);
+			killTimer.unref();
+		};
+		const cleanup = (): void => {
+			clearTimeout(timer);
+			if (killTimer) clearTimeout(killTimer);
+			signal?.removeEventListener("abort", stop);
 		};
 		const timer = setTimeout(() => {
 			timedOut = true;
@@ -102,10 +129,12 @@ export async function runPi(options: ChildOptions): Promise<ChildResult> {
 		child.stderr.on("data", (chunk: string) => {
 			stderr = (stderr + chunk).slice(-STDERR_TAIL);
 		});
-		child.on("error", reject);
+		child.on("error", (err) => {
+			cleanup();
+			reject(err);
+		});
 		child.on("close", (code) => {
-			clearTimeout(timer);
-			signal?.removeEventListener("abort", stop);
+			cleanup();
 			if (parseError) reject(parseError);
 			else if (signal?.aborted) reject(new Error(`${name} was aborted`));
 			else if (timedOut) reject(new Error(`${name} timed out after ${options.timeoutMs / 60_000} minutes`));
