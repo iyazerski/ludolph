@@ -2684,6 +2684,7 @@ Used by:
 ## Apache License 2.0
 
 Used by:
+- anstream 1.0.1
 - clap 4.6.10
 - clap_builder 4.6.10
 - clap_derive 4.6.9
@@ -2901,12 +2902,11 @@ Used by:
 ## Apache License 2.0
 
 Used by:
-- anstream 1.0.0
-- anstyle-parse 1.0.0
-- anstyle-query 1.1.5
-- anstyle-wincon 3.0.11
-- anstyle 1.0.14
-- colorchoice 1.0.5
+- anstyle-parse 1.0.1
+- anstyle-query 1.1.6
+- anstyle-wincon 3.0.12
+- anstyle 1.0.15
+- colorchoice 1.0.6
 - crc32fast 1.5.6
 - foreign-types-macros 0.2.4
 - foreign-types-shared 0.3.1
@@ -4369,7 +4369,7 @@ limitations under the License.
 ## Apache License 2.0
 
 Used by:
-- http 1.5.0
+- http 1.6.0
 
 ```text
                               Apache License
@@ -6511,7 +6511,7 @@ Used by:
 - flate2 1.1.11
 - fontique 0.12.0
 - form_urlencoded 1.2.3
-- futures-lite 2.6.1
+- futures-lite 2.7.0
 - gethostname 1.1.0
 - group 0.13.0
 - group 0.14.0
@@ -6541,7 +6541,7 @@ Used by:
 - parking 2.2.1
 - parking_lot 0.12.5
 - parking_lot_core 0.9.12
-- parlance 0.1.1
+- parlance 0.1.2
 - parley 0.12.0
 - parley_data 0.12.0
 - percent-encoding 2.3.2
@@ -6560,7 +6560,7 @@ Used by:
 - rustix 0.38.44
 - rustix 1.1.6
 - rustls-native-certs 0.8.5
-- rustls 0.23.46
+- rustls 0.23.47
 - scoped-tls 1.0.1
 - scopeguard 1.2.0
 - security-framework-sys 2.17.0
@@ -6576,7 +6576,6 @@ Used by:
 - stable_deref_trait 1.2.1
 - stacker 0.1.25
 - svgtypes 0.15.3
-- swash 0.2.10
 - tempfile 3.27.0
 - ttf-parser 0.25.1
 - tungstenite 0.29.0
@@ -8761,7 +8760,6 @@ limitations under the License.
 ## Apache License 2.0
 
 Used by:
-- yazi 0.2.2
 - zeno 0.3.3
 
 ```text
@@ -10217,7 +10215,7 @@ Used by:
 - fdeflate 0.3.7
 - half 2.7.1
 - ident_case 1.0.1
-- image-webp 0.2.4
+- image-webp 0.2.5
 - image 0.25.10
 - itoa 1.0.19
 - kbkdf 0.1.0-rc.1
@@ -10244,7 +10242,7 @@ Used by:
 - objc2-quartz-core 0.3.2
 - objc2-speech 0.3.2
 - owned_ttf_parser 0.25.1
-- pin-project-lite 0.2.18
+- pin-project-lite 0.2.19
 - portable-atomic 1.15.0
 - proc-macro2 1.0.107
 - profiling 1.0.18
@@ -13122,7 +13120,7 @@ SOFTWARE.
 ## MIT License
 
 Used by:
-- xcursor 0.3.11
+- xcursor 0.3.12
 
 ```text
 MIT License
@@ -13853,7 +13851,7 @@ SOFTWARE.
 ## MIT License
 
 Used by:
-- os_pipe 1.2.3
+- os_pipe 1.2.4
 
 ```text
 The MIT License (MIT)
