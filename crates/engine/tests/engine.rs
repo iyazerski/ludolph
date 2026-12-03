@@ -1259,7 +1259,6 @@ async fn chat_changes_and_details_show_live_edits_during_a_running_turn() {
     let engine = engine(dir.path(), Duration::from_secs(60)).await;
     let id = engine.create(&repo).await.unwrap();
 
-    // First turn running: paused on a question before any edits.
     engine.send(&id, "ask", Vec::new()).await.unwrap();
     view_until(&engine, &id, |view| {
         view.chat.status == Status::AwaitingInput
@@ -1273,7 +1272,6 @@ async fn chat_changes_and_details_show_live_edits_during_a_running_turn() {
         json!({"files": 0, "additions": 0, "deletions": 0})
     );
 
-    // Agent edits files mid-turn before settling.
     std::fs::write(repo.join("a.txt"), "one\nturn1\n").unwrap();
     std::fs::write(repo.join("new.txt"), "hello\n").unwrap();
     std::fs::write(repo.join("secret.env"), "secret\n").unwrap();
@@ -1307,7 +1305,6 @@ async fn chat_changes_and_details_show_live_edits_during_a_running_turn() {
         "live preview must not write objects into the user's repo"
     );
 
-    // Finish turn 1 and commit its work so turn 2 exercises folding saved + live.
     tool(
         &engine,
         "respond_to_input",
@@ -1319,7 +1316,6 @@ async fn chat_changes_and_details_show_live_edits_during_a_running_turn() {
     git(&repo, &["add", "a.txt", "new.txt"]);
     git(&repo, &["commit", "-qm", "turn 1"]);
 
-    // Second turn running: edit a.txt further, delete new.txt (reverting turn 1's addition), add second.txt.
     engine.send(&id, "ask", Vec::new()).await.unwrap();
     view_until(&engine, &id, |view| {
         view.chat.status == Status::AwaitingInput
@@ -2970,7 +2966,6 @@ async fn mcp_servers_toggle_sign_in_reauth_and_sign_out() {
     assert_eq!(servers[1]["oauth"], true);
     assert_eq!(servers[1]["hasStoredAuth"], false);
 
-    // Disable and re-enable a server.
     let disabled = tool(
         &engine,
         "set_mcp_server",
@@ -2993,7 +2988,6 @@ async fn mcp_servers_toggle_sign_in_reauth_and_sign_out() {
     assert_eq!(enabled["servers"][0]["state"], "connected");
     assert_eq!(enabled["servers"][0]["tools"].as_array().unwrap().len(), 3);
 
-    // Sign in to an OAuth MCP server, then re-authenticate, then sign out.
     let state_until = |check: fn(&Value) -> bool| {
         let engine = engine.clone();
         async move {
@@ -3047,7 +3041,6 @@ async fn mcp_servers_toggle_sign_in_reauth_and_sign_out() {
     );
     assert_eq!(signed_in["servers"][1]["hasStoredAuth"], true);
 
-    // Re-auth clears stored credentials and runs the browser flow again.
     tool(
         &engine,
         "mcp_sign_in",
@@ -3066,7 +3059,6 @@ async fn mcp_servers_toggle_sign_in_reauth_and_sign_out() {
     let reauth_done = state_until(ended).await;
     assert_eq!(reauth_done["result"]["signedIn"], true, "{reauth_done}");
 
-    // Sign out removes stored credentials.
     let after_out = tool(&engine, "mcp_sign_out", json!({"server": "sentry"}))
         .await
         .unwrap();
@@ -3074,7 +3066,6 @@ async fn mcp_servers_toggle_sign_in_reauth_and_sign_out() {
     assert_eq!(after_out["servers"][1]["hasStoredAuth"], false);
     assert_eq!(after_out["servers"][1]["tools"], json!([]));
 
-    // Cancel clears an active MCP sign-in.
     let started = tool(&engine, "mcp_sign_in", json!({"server": "sentry"}))
         .await
         .unwrap();

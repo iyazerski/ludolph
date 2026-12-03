@@ -312,7 +312,6 @@ test("model selector opens the effort card, drills into searchable models, and u
     runInContext("links.set('mac', link); store.machines = [{id: 'mac', name: 'Mac', status: {online: true}}]; route()", context);
     await chipReady;
 
-    // Clicking the pill chip opens the compact effort card with model header + pill slider.
     const cardReady = new Promise(resolve => {
       const observer = new window.MutationObserver(() => {
         if (document.querySelector('#sheet-root input[type="range"]')) {
@@ -332,7 +331,6 @@ test("model selector opens the effort card, drills into searchable models, and u
     const slider = document.querySelector('#sheet-root input[type="range"]');
     expect(slider.value).toBe("2");
 
-    // Dragging previews without calling the engine until released.
     slider.value = "4";
     slider.dispatchEvent(new window.Event("input"));
     expect(document.querySelector("#sheet-root .model-card-effort").textContent).toBe("X-High");
@@ -351,7 +349,6 @@ test("model selector opens the effort card, drills into searchable models, and u
     await saved;
     expect(modelCalls).toEqual([{ chat: "test", reasoning: "xhigh" }]);
 
-    // Clicking the card header drills into the searchable model list.
     document.querySelector("#sheet-root .model-card-head").click();
     const rows = [...document.querySelectorAll("#sheet-root .item-row")];
     expect(rows.map(r => [r.querySelector(".label").firstChild.textContent, r.querySelector(".sub")?.textContent])).toEqual([
@@ -370,7 +367,6 @@ test("model selector opens the effort card, drills into searchable models, and u
     expect(document.querySelector("#sheet-root .item-row")).toBeNull();
     expect(document.querySelector("#sheet-root .note")?.textContent).toBe("No matching models");
 
-    // Picking a reasoning model returns to the effort card for that model.
     search.value = "openai";
     search.dispatchEvent(new window.Event("input"));
     const switched = new Promise(resolve => {
