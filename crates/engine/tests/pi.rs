@@ -80,18 +80,7 @@ async fn a_crashed_pi_takes_its_tools_but_a_stopped_one_leaves_its_jobs() {
 #[tokio::test]
 async fn stop_kills_a_pi_blocking_stdin() {
     let dir = tempfile::tempdir().unwrap();
-    let script = dir.path().join("hang.sh");
-    std::fs::write(&script, "#!/bin/sh\nexec sleep 60\n").unwrap();
-    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    let opts = Options {
-        program: script,
-        cwd: dir.path().to_owned(),
-        session: Session::None,
-        extensions: Vec::new(),
-        env: Vec::new(),
-        no_mcp: false,
-    };
-    let (pi, _events) = Pi::start(&opts).unwrap();
+    let (pi, _events) = Pi::start(&options(dir.path(), &[("FAKE_PI_BLOCK_STDIN", "1")])).unwrap();
     let pi = std::sync::Arc::new(pi);
     let writer = {
         let pi = pi.clone();
