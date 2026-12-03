@@ -79,7 +79,7 @@ jobs:
         run: PIRON_VERSION="$VERSION" cargo build --release --locked --target "$TARGET" -p piron
       - name: Check version
         run: strings "target/$TARGET/release/piron" | grep -q "<string>$VERSION</string>"
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: false
       - uses: oven-sh/setup-bun@v2

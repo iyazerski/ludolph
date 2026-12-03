@@ -47,21 +47,31 @@ pub fn markdown_style(k: &Kit) -> MarkdownStyle {
 }
 
 pub fn frames(md: Markdown, page: &Existing, k: &Kit, key: &str) -> Markdown {
+    let prefix = format!("{key}#code-");
+    let mut wrapped: Vec<String> = page
+        .wrapped_code
+        .iter()
+        .filter(|k| k.starts_with(&prefix))
+        .cloned()
+        .collect();
+    wrapped.sort_unstable();
+    let copied = page
+        .copied_key()
+        .filter(|c| c.starts_with(&prefix))
+        .map(str::to_owned);
     let k = k.clone();
-    let key = key.to_owned();
-    let wrapped = page.wrapped_code.clone();
-    let copied = page.copied_key().map(str::to_owned);
-    md.code_frame(move |_, frame| {
-        let key = format!("{key}#code-{}", frame.index);
-        card(
-            &k,
-            &key,
-            frame.language,
-            frame.source,
-            wrapped.contains(&key),
-            copied.as_deref() == Some(&key),
-        )
-    })
+    md.code_frame_key((&prefix, &wrapped, &copied))
+        .code_frame(move |_, frame| {
+            let key = format!("{prefix}{}", frame.index);
+            card(
+                &k,
+                &key,
+                frame.language,
+                frame.source,
+                wrapped.binary_search(&key).is_ok(),
+                copied.as_deref() == Some(&key),
+            )
+        })
 }
 
 fn card(k: &Kit, key: &str, language: Option<&str>, source: &str, wrap: bool, copied: bool) -> El {
