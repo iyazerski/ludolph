@@ -20,11 +20,8 @@ pub struct Prefs {
     pub accent: Accent,
     pub text_size: TextSize,
     pub release_checked: Option<DateTime<Utc>>,
-    /// The release whose notice was closed, so it isn't offered again.
     pub dismissed_release: Option<String>,
-    /// The last version launched, so an update can be announced when Piron re-opens.
     pub last_version: Option<String>,
-    /// Whether the guided first-run setup has been finished or skipped.
     pub onboarding_done: Option<bool>,
     #[cfg(windows)]
     pub managed_wsl: Option<String>,
@@ -165,8 +162,6 @@ impl Prefs {
         }
     }
 
-    /// Updates `last_version` on first launch or upgrade and reports whether this launch
-    /// updated from an earlier installed version.
     pub fn note_launch_version(&mut self, current: &str, existed: bool) -> bool {
         match self.last_version.as_deref() {
             Some(previous) => {

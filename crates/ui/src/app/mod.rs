@@ -123,9 +123,7 @@ pub struct State {
     pub sidebar: PaneState,
     pub list: ListState,
     pub toast: Option<Toast>,
-    /// A newer release to offer; it stays until updated or closed.
     pub release_notice: Option<String>,
-    /// The version Piron just updated to; stays until release notes are opened or closed.
     pub updated_notice: Option<String>,
     release_check_scheduled: bool,
     pub chat_dialog: Option<ChatDialog>,

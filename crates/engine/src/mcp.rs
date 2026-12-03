@@ -5,7 +5,7 @@
 //! Piron's UI opens the browser and handles pasted redirect URLs.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -75,7 +75,6 @@ struct PiMcpServer {
     error: Option<String>,
 }
 
-/// Lists global MCP servers with their live connection state, tool counts, and OAuth metadata.
 pub async fn list(program: &Path, agent_dir: &Path) -> Result<McpList> {
     let output = run(program, &["mcp", "list", "--json"], LIST_TIMEOUT).await?;
     // `pi mcp list --json` exits 1 whenever an enabled server isn't connected or a config entry is
@@ -130,7 +129,6 @@ pub async fn list(program: &Path, agent_dir: &Path) -> Result<McpList> {
     })
 }
 
-/// Deletes stored OAuth credentials for `server` via `pi mcp logout`.
 pub async fn sign_out(program: &Path, server: &str) -> Result<()> {
     let output = run(program, &["mcp", "logout", "--", server], LOGOUT_TIMEOUT).await?;
     if !output.status.success() {
@@ -170,16 +168,15 @@ fn command_error(stderr: &[u8], stdout: &[u8], status: std::process::ExitStatus)
     format!("pi mcp exited with {status}")
 }
 
-/// Maps each server in `mcp.json` to `(uses_oauth, has_stored_auth)`.
 fn read_auth_info(agent_dir: &Path) -> HashMap<String, (bool, bool)> {
-    let Some(servers) = read_json_object(&agent_dir.join("mcp.json"))
-        .and_then(|root| root.get("mcpServers")?.as_object().cloned())
+    let Some(Value::Object(servers)) = read_json_object(&agent_dir.join("mcp.json"))
+        .and_then(|mut root| root.remove("mcpServers"))
     else {
         return HashMap::new();
     };
     let auth_states = read_json_object(&agent_dir.join("mcp-auth.json"));
     let mut info = HashMap::with_capacity(servers.len());
-    for (name, config) in &servers {
+    for (name, config) in servers {
         let Some(config) = config.as_object() else {
             continue;
         };
@@ -187,20 +184,17 @@ fn read_auth_info(agent_dir: &Path) -> HashMap<String, (bool, bool)> {
         let has_stored_auth = oauth_url.is_some_and(|url| {
             auth_states
                 .as_ref()
-                .is_some_and(|states| has_stored_tokens(states, name, url))
+                .is_some_and(|states| has_stored_tokens(states, &name, url))
         });
-        info.insert(name.clone(), (oauth_url.is_some(), has_stored_auth));
+        info.insert(name, (oauth_url.is_some(), has_stored_auth));
     }
     info
 }
 
-fn read_json_object(path: &PathBuf) -> Option<serde_json::Map<String, Value>> {
+fn read_json_object(path: &Path) -> Option<serde_json::Map<String, Value>> {
     let text = std::fs::read_to_string(path).ok()?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    serde_json::from_str::<Value>(text)
-        .ok()?
-        .as_object()
-        .cloned()
+    serde_json::from_str(text).ok()
 }
 
 /// HTTP servers authenticate with OAuth unless `auth` or an `Authorization` header is configured.

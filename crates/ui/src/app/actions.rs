@@ -104,7 +104,20 @@ impl State {
             .iter()
             .filter_map(|id| fresh.remove(id).or_else(|| kept.remove(id)))
             .collect();
-        chat.confirm_pending(&page, frame.run.as_ref());
+        // A snapshot taken while its tool ran misses the end, often the error or summary.
+        let partials: Vec<_> = chat
+            .tool_outputs
+            .iter_mut()
+            .filter(|(call, output)| {
+                matches!(output, Some(Ok(output)) if output.running) && finished_in(&page, call)
+            })
+            .filter_map(|(call, output)| match output.take() {
+                Some(Ok(partial)) => Some((call.clone(), partial)),
+                _ => None,
+            })
+            .collect();
+        chat.page = Some(page);
+        chat.confirm_pending(frame.run.as_ref());
         if chat.question.as_ref().map(|q| &q.dialog.id)
             != frame.pending_input.as_ref().map(|d| &d.id)
         {
@@ -120,19 +133,6 @@ impl State {
         chat.turn_changes = frame.turn_changes;
         chat.run = frame.run;
         chat.queued = frame.queued;
-        // A snapshot taken while its tool ran misses the end, often the error or summary.
-        let partials: Vec<_> = chat
-            .tool_outputs
-            .iter_mut()
-            .filter(|(call, output)| {
-                matches!(output, Some(Ok(output)) if output.running) && finished_in(&page, call)
-            })
-            .filter_map(|(call, output)| match output.take() {
-                Some(Ok(partial)) => Some((call.clone(), partial)),
-                _ => None,
-            })
-            .collect();
-        chat.page = Some(page);
         chat.file_links.borrow_mut().clear();
         for (call, partial) in partials {
             self.fetch_tool_output(nav, call, Some(partial));
@@ -408,14 +408,13 @@ impl State {
         if typed.is_empty() && page.attached.is_empty() || creating || !page.can_send() {
             return;
         }
-        let images = match attach::ready(page) {
-            Ok(images) => images,
+        let (images, thumbs) = match attach::ready(page) {
+            Ok(ready) => ready,
             Err(why) => return self.fail(why, ""),
         };
         let nav = page.nav;
-        let (payloads, thumbs): (Vec<_>, Vec<_>) = images.into_iter().unzip();
         let Target::Existing(chat) = &mut page.target else {
-            self.create(typed, payloads);
+            self.create(typed, images, thumbs);
             return;
         };
         let id = chat.id.clone();
@@ -433,8 +432,8 @@ impl State {
         let attached = std::mem::take(&mut page.attached);
         tx.scroll_to_bottom("transcript");
         let mut args = json!({ "chat": id, "text": typed });
-        if !payloads.is_empty() {
-            args["images"] = json!(payloads);
+        if let Some(images) = images {
+            args["images"] = images;
         }
         self.sync_tick();
         self.api.call(
@@ -467,9 +466,7 @@ impl State {
                         }
                         true
                     });
-                    let written = chat.page.take();
-                    chat.confirm_pending(written.as_deref().unwrap_or_default(), None);
-                    chat.page = written;
+                    chat.confirm_pending(None);
                 }
                 let Err(e) = result else { return };
                 if page.composer.text.trim().is_empty() && page.attached.is_empty() {
@@ -493,7 +490,7 @@ impl State {
         let args = match action {
             ChatAction::Stop => json!({ "chat": chat.id }),
             ChatAction::Respond(answer) => {
-                let id = chat.question.as_ref().map(|q| q.dialog.id.clone());
+                let id = chat.question.as_ref().map(|q| q.dialog.id.as_str());
                 match answer {
                     Answer::Value(value) => json!({ "chat": chat.id, "id": id, "value": value }),
                     Answer::Confirmed(yes) => {

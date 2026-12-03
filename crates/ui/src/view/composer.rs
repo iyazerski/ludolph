@@ -408,7 +408,7 @@ fn skill_menu(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) {
 fn model_picker(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     let Config { model, reasoning } = s.config();
     let model = model.or(s.catalog.default_model());
-    let label = model.map_or("Default model".to_owned(), |id| s.catalog.label(id));
+    let label = model.map_or("Default model", |id| s.catalog.label(id));
     let models = s.catalog.ready().unwrap_or_default();
     let options = model_options(
         models

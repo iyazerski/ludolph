@@ -43,10 +43,7 @@ function usesOAuth(config: Record<string, unknown>): boolean {
 	return !Object.keys(headers).some(header => header.toLowerCase() === "authorization");
 }
 
-/**
- * Mirrors pi's `updateMcpServerConfig` for global `~/.pi/agent/mcp.json`: keeps unrelated content,
- * key order, and file indentation, and deletes `enabled` when turning a server back on.
- */
+/** Mirrors pi's `updateMcpServerConfig`: preserves formatting and deletes `enabled` when re-enabling. */
 export function setMcpEnabled(agentDir: string, name: string, enabled: boolean): void {
 	const { path, text, parsed, servers } = readGlobalConfig(agentDir);
 	const server = servers[name];
@@ -68,12 +65,8 @@ export function setMcpEnabled(agentDir: string, name: string, enabled: boolean):
 }
 
 /**
- * Runs pi's built-in MCP OAuth sign-in for one global server, forwarding the authorization URL and
- * pasted redirect URL prompt through Piron's sign-in protocol so the app opens the browser.
- *
- * When `reauth` is true, stored credentials are cleared and the server is probed unauthenticated
- * first so pi captures a fresh `WWW-Authenticate` challenge and runs the browser flow instead of
- * reusing a stored refresh token.
+ * When `reauth` is true, clear stored credentials and probe unauthenticated first so pi captures a
+ * fresh `WWW-Authenticate` challenge instead of reusing a stored refresh token.
  */
 export async function signInMcp(
 	ctx: ExtensionCommandContext,

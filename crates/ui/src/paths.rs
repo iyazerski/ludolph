@@ -48,10 +48,12 @@ pub async fn to_wsl(path: &Path) -> Result<String, String> {
 /// The WSL distribution whose files a Windows path is in: `\\wsl.localhost\<name>\...`.
 #[cfg(windows)]
 fn distribution_of(path: &str) -> Option<&str> {
-    let lower = path.to_ascii_lowercase();
     let prefix = [r"\\wsl.localhost\", r"\\wsl$\"]
         .into_iter()
-        .find(|prefix| lower.starts_with(prefix))?;
+        .find(|prefix| {
+            path.get(..prefix.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+        })?;
     path[prefix.len()..].split('\\').next()
 }
 

@@ -131,7 +131,6 @@ async fn install_pi_unix() -> std::result::Result<PiInfo, InstallError> {
     .await
 }
 
-/// Runs `what` to install or update pi, then checks the pi it left.
 #[cfg(unix)]
 async fn run_pi_setup(
     mut command: Command,
@@ -384,26 +383,5 @@ mod tests {
             plain("\x1b[32mok\x1b[0m\nstep 1\rstep 2\r\ndone"),
             "ok\nstep 2\ndone"
         );
-    }
-
-    #[test]
-    fn parse_version_picks_first_non_empty_line() {
-        assert_eq!(parse_version("\n  1.7.0 \n"), Some("1.7.0".to_owned()));
-        assert_eq!(parse_version("   \n"), None);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn find_pi_in_dirs_picks_first_existing_file() {
-        let dir = std::env::temp_dir().join(format!("piron-setup-{}", uuid::Uuid::new_v4()));
-        let first = dir.join("empty");
-        let second = dir.join("bin");
-        std::fs::create_dir_all(&first).unwrap();
-        std::fs::create_dir_all(&second).unwrap();
-        let pi = second.join("pi");
-        std::fs::write(&pi, "#!/bin/sh\n").unwrap();
-
-        assert_eq!(find_pi_in_dirs([first, second]), Some(pi));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

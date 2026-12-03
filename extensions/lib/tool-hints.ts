@@ -3,12 +3,8 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 
 /**
- * Add a one-line hint to a tool result on runtime events that a static system prompt can't see:
- * failed edits, oversized unchanged edit context, truncated output, GitHub auth failures,
- * repeated single-read turns, same-turn read/edit races, and blocking foreground CI watches.
- *
- * Hints for calls made inside a codemode script are added to the script's result, since the script,
- * not the model, receives the nested result.
+ * Runtime hints on tool results. Hints for nested codemode calls attach to the script's result,
+ * since the script, not the model, receives the nested result.
  */
 
 export type HintKind = "unchanged" | "batch" | "parallel" | "recovery" | "output" | "truncated" | "github";

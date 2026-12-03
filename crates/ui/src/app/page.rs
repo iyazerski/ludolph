@@ -356,39 +356,35 @@ impl Existing {
         self.info_at.is_none_or(|t| t.elapsed() >= INFO_EVERY)
     }
 
-    pub fn confirm_pending(&mut self, page: &[Message], run: Option<&Run>) {
-        let queued: Vec<&str> = run
-            .iter()
-            .flat_map(|r| r.steering.iter().chain(&r.follow_up))
-            .map(|t| t.trim())
-            .collect();
+    pub fn confirm_pending(&mut self, run: Option<&Run>) {
+        let page = self.page.as_deref().unwrap_or_default();
+        let queued = |text: &str| {
+            run.into_iter()
+                .flat_map(|r| r.steering.iter().chain(&r.follow_up))
+                .any(|t| t.trim() == text)
+        };
         if let Some(top) = &mut self.top
             && let Some(pending) = self.pending.iter().find(|p| p.at == top.at)
         {
-            if let Some(message) = page
-                .iter()
-                .find(|m| pending.written(std::slice::from_ref(m)))
-            {
+            if let Some(message) = page.iter().find(|m| pending.matches(m)) {
                 top.at = message.created_at;
-            } else if pending.images.is_empty() && queued.contains(&pending.text.as_str()) {
+            } else if pending.images.is_empty() && queued(&pending.text) {
                 self.top = None;
             }
         }
         self.pending.retain(|p| {
-            let arrived = p.written(page);
-            !arrived && !(p.images.is_empty() && queued.contains(&p.text.as_str()))
+            let arrived = page.iter().any(|m| p.matches(m));
+            !arrived && !(p.images.is_empty() && queued(&p.text))
         });
     }
 }
 
 impl Pending {
-    pub(super) fn written(&self, page: &[Message]) -> bool {
-        page.iter().any(|m| {
-            m.role == Role::User
-                && m.created_at >= self.at - CLOCK_SLACK_MS
-                && m.text().trim() == self.text
-                && m.images().count() == self.images.len()
-        })
+    fn matches(&self, m: &Message) -> bool {
+        m.role == Role::User
+            && m.created_at >= self.at - CLOCK_SLACK_MS
+            && m.text().trim() == self.text
+            && m.images().count() == self.images.len()
     }
 }
 
@@ -430,21 +426,25 @@ mod tests {
             parts: vec![Part::Text { text: typed.into() }, Part::Image { index: 0 }],
         };
         message.created_at = 1;
-        chat.confirm_pending(std::slice::from_ref(&message), None);
+        chat.page = Some(vec![message]);
+        chat.confirm_pending(None);
         assert_eq!(chat.pending.len(), 1, "an old message is not this send");
 
-        message.created_at = 10_100;
-        message.parts.pop();
-        chat.confirm_pending(std::slice::from_ref(&message), None);
+        let m = &mut chat.page.as_mut().unwrap()[0];
+        m.created_at = 10_100;
+        m.parts.pop();
+        chat.confirm_pending(None);
         assert_eq!(chat.pending.len(), 1, "the attachment has not arrived");
 
-        message.parts.push(Part::Image { index: 0 });
-        chat.confirm_pending(std::slice::from_ref(&message), None);
+        chat.page.as_mut().unwrap()[0]
+            .parts
+            .push(Part::Image { index: 0 });
+        chat.confirm_pending(None);
         assert!(
             chat.pending.is_empty(),
             "the delivered skill still has a preview"
         );
-        chat.confirm_pending(&[message], None);
+        chat.confirm_pending(None);
         assert!(
             chat.pending.is_empty(),
             "later frames keep the preview cleared"
@@ -455,15 +455,13 @@ mod tests {
             images: Vec::new(),
             at: 10_000,
         });
-        chat.confirm_pending(&[], None);
+        chat.page = Some(Vec::new());
+        chat.confirm_pending(None);
         assert_eq!(chat.pending.len(), 1, "keep the preview until delivery");
-        chat.confirm_pending(
-            &[],
-            Some(&Run {
-                steering: vec!["please $commit".into()],
-                ..Run::default()
-            }),
-        );
+        chat.confirm_pending(Some(&Run {
+            steering: vec!["please $commit".into()],
+            ..Run::default()
+        }));
         assert!(chat.pending.is_empty(), "pi already shows the queued send");
     }
 }

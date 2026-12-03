@@ -132,7 +132,6 @@ struct State {
     index: Index,
     runtime: Runtime,
     chats: HashMap<String, Chat>,
-    /// The latest subscription quota by provider, for every chat on it.
     quotas: HashMap<String, Vec<quota::Window>>,
     stopping: bool,
 }
@@ -428,11 +427,12 @@ impl Engine {
             .chats()
             .map(|(_, summary)| info(&state, summary))
             .collect();
-        let drafts = state
-            .chats
-            .iter()
-            .filter_map(|(id, chat)| draft_info(&state, id, chat));
-        chats.extend(drafts.collect::<Vec<_>>());
+        chats.extend(
+            state
+                .chats
+                .iter()
+                .filter_map(|(id, chat)| draft_info(&state, id, chat)),
+        );
         chats.sort_by_key(|chat| {
             let active = chat.summary.as_ref().and_then(|s| s.last_activity);
             std::cmp::Reverse(active.unwrap_or(chat.created))
@@ -1199,7 +1199,6 @@ impl Engine {
         mcp::list(&config.pi, &config.agent_dir()).await
     }
 
-    /// Toggles a global MCP server in `mcp.json` and returns the refreshed server list.
     pub async fn set_mcp_server(&self, server: &str, enabled: bool) -> Result<mcp::McpList> {
         let _one = self.0.mcp_servers.lock().await;
         self.pi_setup(json!({"topic": "setMcpEnabled", "server": server, "enabled": enabled}))
@@ -1217,7 +1216,6 @@ impl Engine {
         )
     }
 
-    /// Removes stored OAuth credentials for `server` and returns the refreshed server list.
     pub async fn mcp_sign_out(&self, server: &str) -> Result<mcp::McpList> {
         mcp::sign_out(&self.0.config.pi, server).await?;
         self.mcp_servers().await

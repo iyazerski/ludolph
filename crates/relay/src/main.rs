@@ -287,10 +287,10 @@ async fn pairing(State(app): State<App>, jar: CookieJar, Json(body): Json<PairCo
 }
 
 async fn claim_pairing(State(app): State<App>, Json(body): Json<PairCode>) -> Response {
-    let Some(claim) = app.pairings.claim(&body.code) else {
+    let Some(mut claim) = app.pairings.claim(&body.code) else {
         return failure(StatusCode::NOT_FOUND, "this code expired");
     };
-    let (machine, token) = match claim.machine.clone() {
+    let (machine, token) = match claim.machine.take() {
         Some(machine) => (machine, None),
         None => match app.store.add_machine(&claim.name) {
             Ok((machine, token)) => (machine, Some(token)),

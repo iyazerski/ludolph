@@ -260,24 +260,44 @@ fn choose(s: &mut State, id: &str, tx: &mut Tx) {
 }
 
 fn keys(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
-    let Some(draft) = s.chat_mut().and_then(|p| p.draft_mut()) else {
-        return false;
-    };
-    let mut ids: Vec<String> = matching(draft).iter().map(|p| p.id.clone()).collect();
-    ids.extend([NEW.to_owned(), NONE.to_owned()]);
-    let active = draft.project_menu.active.min(ids.len() - 1);
     match event.key {
-        Key::Escape => close(s),
-        Key::Down | Key::Up => {
-            let next = if event.key == Key::Down {
-                (active + 1) % ids.len()
-            } else {
-                (active + ids.len() - 1) % ids.len()
-            };
-            draft.project_menu.active = next;
-            tx.scroll_into_view(format!("project-options-option-{}", ids[next]));
+        Key::Escape => {
+            if s.chat().and_then(|p| p.draft()).is_none() {
+                return false;
+            }
+            close(s);
         }
-        Key::Enter if !event.mods.shift => choose(s, &ids[active], tx),
+        Key::Down | Key::Up => {
+            let Some(draft) = s.chat_mut().and_then(|p| p.draft_mut()) else {
+                return false;
+            };
+            let matches = matching(draft);
+            let count = matches.len() + 2;
+            let active = draft.project_menu.active.min(count - 1);
+            let next = if event.key == Key::Down {
+                (active + 1) % count
+            } else {
+                (active + count - 1) % count
+            };
+            let target = matches
+                .get(next)
+                .map(|p| p.id.as_str())
+                .unwrap_or(if next == matches.len() { NEW } else { NONE });
+            tx.scroll_into_view(format!("project-options-option-{target}"));
+            draft.project_menu.active = next;
+        }
+        Key::Enter if !event.mods.shift => {
+            let Some(draft) = s.chat().and_then(|p| p.draft()) else {
+                return false;
+            };
+            let matches = matching(draft);
+            let active = draft.project_menu.active.min(matches.len() + 1);
+            let chosen = matches
+                .get(active)
+                .map(|p| p.id.clone())
+                .unwrap_or_else(|| if active == matches.len() { NEW } else { NONE }.to_owned());
+            choose(s, &chosen, tx);
+        }
         _ => return false,
     }
     true

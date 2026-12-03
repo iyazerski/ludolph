@@ -10,7 +10,6 @@ export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhig
 export type Thinking = typeof THINKING_LEVELS[number];
 
 export interface ChildOptions {
-	/** Names the tool in errors. */
 	name: string;
 	args: string[];
 	/** Goes through stdin, so pi never reads a leading `-` as an option or `@path` as a file. */

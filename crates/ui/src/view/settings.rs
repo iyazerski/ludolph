@@ -22,7 +22,6 @@ const PAD: f32 = 12.0;
 const LABEL: f32 = 170.0;
 const CONTROL: f32 = 300.0;
 const GROUP_LIST_VISIBLE: usize = 5;
-/// The width of a reviewer's number and the gap after it.
 const ORDER_W: f32 = 12.0;
 const ORDER_GAP: f32 = 10.0;
 /// Five 44 pt rows with their dividers, plus half of the sixth row so the list
@@ -192,7 +191,6 @@ pub(super) fn agent_tools_section(page: &SettingsPage, k: &Kit) -> El {
     loaded(page, k, || agent_tools(page, k, None))
 }
 
-/// The setup tour's sign-in step: the providers with credentials, then a way to add one.
 fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
     let list = match &page.accounts.list {
         None => return loading(k),
@@ -250,8 +248,6 @@ fn providers(
     (body, add)
 }
 
-/// One card per provider that has credentials or models: its account, then which of its models
-/// the chat model picker offers.
 fn provider_cards(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) -> Vec<El> {
     let models = s.catalog.ready();
     let by_provider = models.map_or_else(Vec::new, |models| group_by(models, provider_of));
@@ -324,7 +320,7 @@ fn provider_cards(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) -> 
                             .disabled(on && total_offered == 1)
                             .on_toggle(move |s: &mut State| s.toggle_chat_model(&id))
                             .build(k);
-                        compact(k, &name, None, pick).key(m.id.clone())
+                        compact(k, name, None, pick).key(m.id.clone())
                     })
                     .collect();
                 let list = divided(k, rows);
@@ -345,7 +341,6 @@ fn provider_cards(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) -> 
         .collect()
 }
 
-/// The provider's name with a hint and a control, then its usage limits.
 fn provider_head(
     page: &SettingsPage,
     provider: &str,
@@ -428,8 +423,6 @@ fn limits(page: &SettingsPage, provider: &str, k: &Kit) -> Option<El> {
     )
 }
 
-/// The card of the provider being added, or a button that adds one below the providers. With no
-/// providers yet, the button sits in a card that says so.
 fn add_provider(
     page: &SettingsPage,
     list: &[Account],
@@ -507,13 +500,11 @@ fn provider_picker(
     .build(k, layer)
 }
 
-/// Starts signing in, and keeps the card in view as its steps grow it.
 fn start_sign_in(s: &mut State, tx: &mut Tx, api_key: bool) {
     s.start_sign_in(api_key);
     tx.scroll_into_view("provider-pending");
 }
 
-/// The provider being added: how to sign in, then the sign-in's steps.
 fn pending_provider(page: &SettingsPage, chosen: &Account, k: &Kit) -> El {
     let flow = &page.accounts.sign_in;
     let state = &flow.state;
@@ -678,7 +669,7 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
             .child(
                 Button::new("Copy code")
                     .variant(ButtonVariant::Neutral)
-                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(code.clone()))
+                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&code))
                     .build(k),
             );
         rows.push(status_row(info, buttons));
@@ -742,9 +733,8 @@ fn resources(page: &SettingsPage, k: &Kit) -> El {
                     compact(k, &r.name, None, pick).key(r.path.clone())
                 })
                 .collect();
-            let label = list_label(k, source, Some(format!("{enabled} of {}", items.len())))
-                // A long path truncates.
-                .help(source);
+            let label =
+                list_label(k, source, Some(format!("{enabled} of {}", items.len()))).help(source);
             out = out.child(
                 group(k, vec![label, divided(k, rows)]).key(format!("resource-{kind_id}-{source}")),
             );
@@ -877,7 +867,7 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
         .center_y()
         .gap(8.0)
         .child(
-            text(server.name.clone())
+            text(server.name.as_str())
                 .font(k.ty.ui)
                 .color(k.c.text_base)
                 .truncate(),
@@ -906,11 +896,11 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
     {
         let first = err.lines().next().unwrap_or(err).trim();
         info = info.child(
-            text(first.to_owned())
+            text(first)
                 .font(k.ty.text_small)
                 .color(k.c.danger.fg)
                 .wrap()
-                .help(err.to_owned()),
+                .help(err),
         );
     }
 
@@ -1270,7 +1260,6 @@ fn background_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>
     )
 }
 
-/// What a picker shows when its saved model isn't among the options, e.g. after a sign-out.
 fn missing_model(s: &State, model: Option<&str>) -> String {
     match (model, s.catalog.ready()) {
         (None, _) => String::new(),
@@ -1332,19 +1321,18 @@ fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El
     .placement(Placement::BottomEnd)
     .on_choose_model(|s: &mut State, id, _| {
         let model = (id != DEFAULT_MODEL).then(|| id.to_owned());
-        let effective = model
-            .as_deref()
-            .or_else(|| s.catalog.default_model())
-            .map(str::to_owned);
-        let supported: Vec<String> = effective
-            .as_deref()
-            .and_then(|m| s.catalog.ready().map(|all| levels_of(all, m).to_vec()))
-            .unwrap_or_default();
+        let effective = model.as_deref().or_else(|| s.catalog.default_model());
+        let clear_thinking = s
+            .settings_page()
+            .and_then(|p| p.settings.as_ref()?.gui_thinking.as_deref())
+            .is_some_and(|thinking| {
+                !effective
+                    .zip(s.catalog.ready())
+                    .is_some_and(|(m, all)| levels_of(all, m).iter().any(|l| l == thinking))
+            });
         s.change_settings(|v| {
             v.gui_model = model;
-            if let Some(thinking) = v.gui_thinking.as_deref()
-                && !supported.iter().any(|l| l == thinking)
-            {
+            if clear_thinking {
                 v.gui_thinking = None;
             }
         });
@@ -1366,7 +1354,6 @@ fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El
     )
 }
 
-/// The saved reviewers in the order chats try them, then a button that adds one.
 fn reviewers(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
     let saved = page
         .settings
@@ -1513,7 +1500,6 @@ fn add_reviewer(
         .child(picker)
 }
 
-/// The picker state for the reviewer row at `index`; the add button's comes after the reviewers'.
 fn reviewer_state(index: usize) -> impl Fn(&mut State) -> Option<&mut ModelSelectorState> {
     move |s: &mut State| {
         let page = s.settings_page_mut()?;
@@ -1533,7 +1519,6 @@ fn set_thinking(s: &mut State, index: usize, level: &str) {
     });
 }
 
-/// `model` as a reviewer, at medium reasoning when it has that level.
 fn review_model(s: &State, model: &str) -> Option<ReviewModel> {
     let levels = levels_of(s.catalog.ready().unwrap_or_default(), model);
     let thinking = levels
@@ -1600,7 +1585,7 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
         gui.push(gui_model(s, page, k, layer));
     }
     if let Some(why) = &page.tools.failed {
-        gui.push(error_line(k, format!("Couldn't check the tools: {why}")));
+        gui.push(error_line(k, &format!("Couldn't check the tools: {why}")));
     }
 
     col()
@@ -1665,7 +1650,7 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
                     .on_press(move |s: &mut State| s.set_up_gui_tool(tool))
                     .build(k),
             );
-        let question = text(install.to_owned())
+        let question = text(install)
             .font(k.ty.ui)
             .color(k.c.text_base)
             .wrap()
@@ -1686,7 +1671,7 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
             .child(
                 Button::new("Copy code")
                     .variant(ButtonVariant::Neutral)
-                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(code.clone()))
+                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&code))
                     .build(k),
             );
         let code = text(format!("Code: {}", pairing.code))
@@ -1704,7 +1689,7 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
     match &tools.outcome {
         Some((ended, Outcome::Done)) if *ended == tool => rows.push(
             row().w_full().px(PAD).py(8.0).child(
-                text(done.to_owned())
+                text(done)
                     .font(k.ty.text_small)
                     .color(k.c.success.fg)
                     .wrap(),
@@ -1720,7 +1705,7 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
             let copy = log.clone().map(|log| {
                 Button::new("Copy log")
                     .variant(ButtonVariant::Outline)
-                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(log.clone()))
+                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&log))
                     .build(k)
             });
             rows.push(status_row(why, row().children(copy)));
@@ -1730,7 +1715,7 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
     rows
 }
 
-fn error_line(k: &Kit, why: String) -> El {
+fn error_line(k: &Kit, why: &str) -> El {
     row()
         .w_full()
         .px(PAD)
@@ -1759,7 +1744,7 @@ fn phone(page: &SettingsPage, k: &Kit) -> El {
         None => {
             out = out.child(group(k, vec![loading(k)]));
             if let Some(why) = &page.phone.error {
-                out = out.child(error_line(k, why.clone()));
+                out = out.child(error_line(k, why));
             }
         }
         Some(state) => {
@@ -1770,7 +1755,7 @@ fn phone(page: &SettingsPage, k: &Kit) -> El {
             };
             out = out.child(group(k, vec![connection]));
             if let Some(why) = &page.phone.error {
-                out = out.child(error_line(k, why.clone()));
+                out = out.child(error_line(k, why));
             }
             let mut header = row().w_full().center_y().pl(4.0).pt(8.0).gap(6.0).child(
                 text("Linked phones")
@@ -2111,7 +2096,7 @@ fn pi_about(s: &State, k: &Kit) -> El {
         log.clone().map(|log| {
             Button::new("Copy log")
                 .variant(ButtonVariant::Outline)
-                .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(log.clone()))
+                .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&log))
                 .build(k)
         })
     };
@@ -2281,7 +2266,6 @@ fn divided(k: &Kit, rows: Vec<El>) -> El {
     list
 }
 
-/// A card's label above a list of rows, with how many of them are on.
 fn list_label(k: &Kit, title: &str, detail: Option<String>) -> El {
     row()
         .w_full()
@@ -2289,9 +2273,8 @@ fn list_label(k: &Kit, title: &str, detail: Option<String>) -> El {
         .py(8.0)
         .center_y()
         .gap(8.0)
-        // Smaller and muted, so the label reads as one above the rows, not as one of them.
         .child(
-            text(title.to_owned())
+            text(title)
                 .font(k.ty.text_small_medium)
                 .color(k.c.text_muted)
                 .truncate()
