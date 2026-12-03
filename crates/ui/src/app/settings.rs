@@ -86,7 +86,6 @@ impl SignInTarget {
     }
 }
 
-/// Shared sign-in controller for pi account providers and MCP OAuth servers.
 #[derive(Default)]
 pub struct SignInFlow {
     pub state: SignIn,
@@ -107,13 +106,16 @@ impl SignInFlow {
 enum SignInPhase {
     #[default]
     Idle,
-    /// Waiting for the engine to accept a start request.
-    Starting { id: u64 },
-    /// Following one engine attempt; snapshots with an older revision are dropped.
-    Following { attempt: u64, revision: Option<u64> },
+    Starting {
+        id: u64,
+    },
+    /// Snapshots with an older revision are dropped.
+    Following {
+        attempt: u64,
+        revision: Option<u64>,
+    },
 }
 
-/// Page-level operation on MCP servers; only one list or mutation runs at a time.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub enum McpOp {
     #[default]
@@ -183,17 +185,13 @@ impl Accounts {
     }
 }
 
-/// Browser and computer use need command-line tools and macOS permissions before they can run.
 #[derive(Default)]
 pub struct Tools {
     pub status: Option<ToolStatuses>,
     pub failed: Option<String>,
-    /// The tool whose install waits for the user's go-ahead.
     pub confirm: Option<GuiTool>,
     pub running: Option<GuiTool>,
-    /// The code to enter in browse's extension, shown until a browser redeems it.
     pub pairing: Option<BrowserPairing>,
-    /// How the last setup ended, shown under its tool until the next toggle.
     pub outcome: Option<(GuiTool, Outcome)>,
 }
 
@@ -318,7 +316,6 @@ impl State {
         }
     }
 
-    /// Settings state for either the Settings page or the active guided setup tour.
     pub fn settings_state(&self) -> Option<&SettingsPage> {
         self.settings_page()
             .or_else(|| self.setup.tour.as_ref().map(|t| t.settings.as_ref()))
@@ -444,7 +441,6 @@ impl State {
         }
     }
 
-    /// Drops the provider being added, and cancels its sign-in.
     pub fn dismiss_provider(&mut self) {
         self.close_sign_in();
         if let Some(page) = self.settings_state_mut() {

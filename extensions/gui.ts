@@ -7,23 +7,9 @@ import { resolveModel, runPi, THINKING_LEVELS } from "./lib/child-pi.ts";
 import { GuiArtifacts } from "./lib/gui-artifacts.ts";
 
 /**
- * Run desktop and browser automation in subagents instead of the main agent.
- *
- * Screenshots, accessibility trees, and DOM snapshots fill the context fast, and the main agent
- * only needs the outcome. So the cua-driver and browse MCP servers are not connected in the main
- * session at all. Instead, `computer_use` and `browser_use` hand a task to a child pi
- * process that sees only its own server's tools and returns a short report. Each tool keeps one
- * child session per main session, so follow-up calls continue on the same app or page.
- *
- * The child loads only this extension, MCP support, and codemode when its role uses it, with
- * PI_GUI_SUBAGENT naming its role. There it registers its MCP server and sets the role prompt.
- * Codemode suits cua-driver: requests leave out its 62 tool schemas, and scripts batch steps and
- * filter large snapshots. browse already runs scripts in its `execute` tool, and was faster and
- * cheaper with direct tools. The servers must not also be in mcp.json, or the main agent would
- * reach them too.
- *
- * Piron sets PIRON_GUI_TOOLS to the roles turned on in its settings, and PIRON_GUI_MODEL and
- * PIRON_GUI_THINKING to the model picked for them. Without a model, the child uses pi's default.
+ * Isolate cua-driver and browse in child pi processes so screenshots and DOM/a11y snapshots stay
+ * out of the main context. Keep both servers out of mcp.json so the main agent never connects to
+ * them directly. Codemode fits cua-driver (62 tool schemas); browse is cheaper with direct tools.
  */
 
 const ROLE_ENV = "PI_GUI_SUBAGENT";

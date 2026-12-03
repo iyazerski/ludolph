@@ -131,7 +131,6 @@ async fn install_pi_unix() -> std::result::Result<PiInfo, InstallError> {
     .await
 }
 
-/// Runs `what` to install or update pi, then checks the pi it left.
 #[cfg(unix)]
 async fn run_pi_setup(
     mut command: Command,

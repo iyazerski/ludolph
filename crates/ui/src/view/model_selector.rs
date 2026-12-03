@@ -84,8 +84,6 @@ pub fn model_options<'a>(
         .collect()
 }
 
-/// Unified model and reasoning effort selector: one trigger pill that opens a compact card with
-/// the model header and pill reasoning slider, or drills into a searchable model list.
 pub struct ModelSelector<'a> {
     key: String,
     label: String,

@@ -225,7 +225,6 @@ const SCROLL_THUMB_W: f32 = 5.0;
 const SCROLL_INSET: f32 = 4.0;
 const SCROLL_MIN_THUMB: f32 = 24.0;
 
-/// Vertical scroll container with an always-visible scrollbar in a right gutter.
 pub fn visible_scroll_bar(k: &Kit, scroll_key: String, max_h: f32, content: El) -> El {
     let style = ScrollBarStyle::native(k.c.border_strong, k.c.text_muted)
         .webkit_parts(

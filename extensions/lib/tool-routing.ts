@@ -1,14 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 /**
- * Tell the model which tool to use for each kind of work, in one decision list.
- *
- * Tool definitions own how to call each tool; this section owns when to choose one tool over
- * another, plus discovery for deferred external tools (pi-web-access) that pi doesn't list.
- * A model turn takes seconds, while starting rg, jq, python, or bun takes milliseconds, so the
- * list routes work by turns and output, not by runtime. It strips pi's overlapping built-in
- * routing guidelines and rewrites bash's "(ls, grep, find, etc.)" snippet.
- * tool-hints.ts nudges the model when it drifts from the list anyway.
+ * Routes work by turns and output rather than tool runtime, since a model turn takes seconds while
+ * rg/jq/bun take milliseconds. Strips overlapping built-in guidelines and exposes deferred web tools.
  */
 
 const TOOL_ROUTING = `Minimize tool turns and returned output.
