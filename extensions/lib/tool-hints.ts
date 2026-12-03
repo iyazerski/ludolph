@@ -2,7 +2,7 @@ import { type ExtensionAPI, isBashToolResult } from "@earendil-works/pi-coding-a
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { checkRisk, executable, producesFile, shellCommands, shellEdits, waitsInForeground, watchesCi } from "./shell.ts";
+import { checkRisk, executable, heredocWrites, producesFile, shellCommands, shellEdits, TEMP_DIR, waitsInForeground, watchesCi } from "./shell.ts";
 
 /**
  * Add a one-line hint to a tool result when the call drifts from tool-routing.ts's list.
@@ -14,7 +14,7 @@ import { checkRisk, executable, producesFile, shellCommands, shellEdits, waitsIn
  * not the model, receives the nested result.
  */
 
-export type HintKind = "edit" | "unchanged" | "write" | "read" | "jq" | "sleep" | "background" | "batch" | "parallel" | "uv" | "checks" | "recovery" | "output" | "truncated" | "github" | "lspyx" | "gopls";
+export type HintKind = "edit" | "unchanged" | "write" | "read" | "sleep" | "background" | "batch" | "parallel" | "uv" | "checks" | "recovery" | "output" | "truncated" | "github" | "lspyx" | "gopls";
 
 const HINTS: Record<HintKind, string> = {
 	github: "This may be the wrong GitHub account. You may run `gh auth switch` and retry without asking.",
@@ -22,7 +22,6 @@ const HINTS: Record<HintKind, string> = {
 	unchanged: "This edit repeated unchanged lines in `oldText` and `newText`. Use one small `edits[]` entry per changed spot, with just enough context to be unique.",
 	write: "Create files with the `write` tool, not heredocs.",
 	read: "Read files with the `read` tool (offset/limit), or parallel `tools.read` calls in codemode.",
-	jq: "Use `jq` to read JSON, not a Python script.",
 	sleep: "Don't sleep across turns. Keep short prerequisite waits bounded in one command.",
 	background: "Use `background_job` for long waits or detached work.",
 	parallel: "Calls in one message run in parallel. Chain dependent steps in one codemode script.",
@@ -30,7 +29,7 @@ const HINTS: Record<HintKind, string> = {
 	checks: "A pipe filter hides the check's exit code. Log the check to a file, save `$?`, then filter the log.",
 	recovery: "Reread the failed region. Retry `edit` with exact, unique, non-overlapping `oldText`; don't rewrite the whole file.",
 	output: "Bound output in the command or script (filters, `head`, `rg -m`, or `read` `offset`/`limit`) before returning it.",
-	truncated: "The middle of this output was cut. Read what you need from the full output file, not by rerunning. Return fewer whole files per script.",
+	truncated: "The middle of this output was cut. Read what you need from the full output file, not by rerunning. Project or filter fields in JS and return fewer whole files or raw payloads per script.",
 	uv: "Use `uv run <tool>`, not venv activation or `.venv/bin/`. Each bash call starts fresh.",
 	lspyx: "For Python symbols, call `tools.mcp__lspyx__explore` in codemode: `query` + `workspace` finds definitions, `file` outlines a file, and `file` + `line` + `column` lists usages. Keep `rg` for plain text.",
 	gopls: "For Go symbols, use gopls in codemode: `tools.mcp__gopls__go_search` finds definitions, `go_symbol_references` lists usages, and `go_package_api` shows a package's API. Keep `rg` for plain text.",
@@ -39,16 +38,15 @@ const CHECKS_BEFORE_PUBLISH = "A failed check would not stop the commit or push 
 const CI_WATCH_IN_BACKGROUND = "Watch CI or workflow runs with `background_job` (using `on_success`/`on_failure` hooks or `resume_chat`) instead of blocking in Bash.";
 
 const RUNS_SCRIPT = /\b(python3?|bun\s+-e|node\s+-e)\b/;
-const TEMP_SCRIPT_WRITE = /\b(?:Bun\.write|writeFileSync)\(\s*["'`]\/(?:private\/)?tmp\/|\bopen\(\s*["'`]\/(?:private\/)?tmp\/[^)]*\)(?:\.write\()?|\bPath\(\s*["'`]\/(?:private\/)?tmp\/[^)]*\)\.write_text\(/g;
+const TEMP_SCRIPT_WRITE = /\b(?:Bun\.write|writeFileSync)\(\s*[fr]?["'`]\/(?:private\/)?tmp\/|\bopen\(\s*[fr]?["'`]\/(?:private\/)?tmp\/[^)]*\)(?:\.write\()?|\bPath\(\s*[fr]?["'`]\/(?:private\/)?tmp\/[^)]*\)\.write_text\(/g;
 const WRITES_FROM_SCRIPT = /\bwrite_text\(|(?<!\bsys\.std(out|err))\.write\(|\bopen\([^)]*,\s*["'][wa]|writeFileSync|Bun\.write\(/;
 const READS_FROM_SCRIPT = /\bread_text\(|\.read\(\)|readFileSync|Bun\.file\(/;
 const CHANGES_TEXT = /\.replace\(|\.subn?\(|\.index\(/;
-const HEREDOC_WRITE = /\b(cat\s*>>?\s*(?!\/dev\/)\S+\s*<<|cat\s+<<-?\s*\S+\s*>>?\s*(?!\/dev\/)\S|tee\s+(-a\s+)?(?!\/dev\/)\S+\s*<<)/;
-const PARSES_JSON = /\bjson\.loads?\(|-m\s+json\.tool\b/;
 const USES_VENV = /(?:^|[\s;&|(])(?:(?:source|\.)\s+)?((?:[^\s;&|()'"]*\/)?)\.?venv\/bin\/\w/;
 const LEADING_CD = /^\s*cd\s+([^\s;&|]+)\s*(?:&&|;)/;
-const DOES_MORE = /\b(requests|urllib|http|subprocess|sqlite3|import\s+(?!json\b|sys\b)\w+)/;
-const READS_FILE = /^(cat\s+(?!<<)[^\s|<>-]|head\s|tail\s(?!(.*\s)?(-[a-zA-Z]*[fF]|--follow))|sed\s+-n\s|nl\s)/;
+const READS_FILE = /^(cat\s+(?!<<)[^\s|<>-]|head\s|sed\s+-n\s|nl\s)/;
+const SED_SUBST = /^sed\s+-n\s+(?:-[eE]\s+)?["']?[^"'\s]*s([^\w\s]).*\1.*p/;
+const HAS_GLOB = /[*?[]/;
 const REMOTE = /\b(ssh|docker\s+(exec|run)|kubectl\s+exec|adb\s+shell)\b/;
 const CONTROL_FLOW = /\b(while|until|for|then|else)\b/;
 const LOOKUP_COMMANDS = new Set([
@@ -56,9 +54,8 @@ const LOOKUP_COMMANDS = new Set([
 	"uniq", "cut", "tr", "awk", "file", "stat", "which", "command", "grep", "find", "du", "basename", "dirname",
 	"readlink", "realpath", "cd", "true", "diff",
 ]);
-// Text dumps and scratch clones aren't indexed by the session's language server.
-const TEMP_DIR = /^\/(?:private\/)?tmp(?:\/|$)/;
-const OUTSIDE_WORKSPACE = /(?:^|\s)\/(?:tmp|private)(?:\/|\s|$)|\.txt\b/;
+// Text dumps, scratch clones, and dependency/stdlib caches aren't indexed by the session's language server.
+const OUTSIDE_WORKSPACE = /(?:^|\s|["'(])(?:\/(?:tmp|private|opt\/homebrew)\b|[^\s"']*\/(?:pkg\/mod|site-packages|\.cargo|\.bun)\b)|(?:^|\s|["'(\/])(?:\.venv|node_modules)\b|\b(?:GOMODCACHE|GOROOT)\b|\.txt\b/;
 const SPACE = String.raw`(?:\s|\\s)`;
 const PYTHON_DEF = new RegExp(String.raw`\bdef${SPACE}`);
 const PYTHON_DEFINITION = new RegExp(String.raw`\b(?:def|class)${SPACE}`);
@@ -111,8 +108,27 @@ export function usesVenvInUvProject(command: string, cwd: string): boolean {
 	return inUvProject(resolvePath(base, venv[1] || "."));
 }
 
+function stripTempScriptWrites(local: string): string {
+	const tempVars = new Set<string>();
+	for (const match of local.matchAll(/\b(\w+)\s*=\s*(?:Path\s*\(\s*)?[fr]?["'`]\/(?:private\/)?tmp\/|\bwith\s+open\(\s*[fr]?["'`]\/(?:private\/)?tmp\/[^)]*\)\s+as\s+(\w+)|\b(\w+)\s*=\s*open\(\s*[fr]?["'`]\/(?:private\/)?tmp\//g)) {
+		tempVars.add(match[1] ?? match[2] ?? match[3]);
+	}
+	if (tempVars.size > 0) {
+		const names = [...tempVars].join("|");
+		for (const match of local.matchAll(new RegExp(String.raw`\bwith\s+open\(\s*(?:${names})\b[^)]*\)\s+as\s+(\w+)|\b(\w+)\s*=\s*(?:${names})\s*\/`, "g"))) {
+			tempVars.add(match[1] ?? match[2]);
+		}
+	}
+	let stripped = local.replace(TEMP_SCRIPT_WRITE, "");
+	if (tempVars.size > 0) {
+		const names = [...tempVars].join("|");
+		stripped = stripped.replace(new RegExp(String.raw`\b(?:${names})\.(?:write|write_text)\(|\b(?:open|writeFileSync|Bun\.write)\(\s*(?:${names})\b`, "g"), "");
+	}
+	return stripped;
+}
+
 function rewritesFile(local: string): boolean {
-	return RUNS_SCRIPT.test(local) && WRITES_FROM_SCRIPT.test(local.replace(TEMP_SCRIPT_WRITE, ""))
+	return RUNS_SCRIPT.test(local) && WRITES_FROM_SCRIPT.test(stripTempScriptWrites(local))
 		&& READS_FROM_SCRIPT.test(local) && CHANGES_TEXT.test(local);
 }
 
@@ -120,7 +136,8 @@ function readsIntoContext(part: string, inTemp: boolean): boolean {
 	const cleaned = part.replace(/\d?>&\d|\d?>\s*\/dev\/null/g, "");
 	if (/>/.test(cleaned)) return false;
 	const [first, next] = cleaned.split("|").map((piece) => piece.trim());
-	if (!READS_FILE.test(first) || /\.log\b|\/(?:private\/)?tmp\/|\$\(/.test(first)) return false;
+	if (!READS_FILE.test(first) || SED_SUBST.test(first) || /\.log\b|\/(?:private\/)?tmp\/|\$\(/.test(first)) return false;
+	if (!/^sed\s/.test(first) && HAS_GLOB.test(first)) return false;
 	if (inTemp && !/(?:^|\s)(?:~\/|\/(?!private\/tmp\/|tmp\/))/.test(first)) return false;
 	return next === undefined || /^(head|tail|sed|nl|cat)\b/.test(next);
 }
@@ -130,12 +147,8 @@ export function commandHints(command: string): HintKind[] {
 	if (waitsInForeground(command)) hints.push("sleep");
 	if (checkRisk(command)) hints.push("checks");
 	const local = localPart(command);
-	const script = RUNS_SCRIPT.test(local);
-	const writes = script && WRITES_FROM_SCRIPT.test(local);
 	if (rewritesFile(local) || shellEdits(local)) hints.push("edit");
-	else if (HEREDOC_WRITE.test(local)
-		&& shellCommands(local).some(({ words, loop }) => !loop && ["cat", "tee"].includes(executable(words)[0]))) hints.push("write");
-	if (script && !writes && PARSES_JSON.test(local) && !DOES_MORE.test(local)) hints.push("jq");
+	else if (heredocWrites(local)) hints.push("write");
 	// A read batched with other lookups in one call already saves turns, and agents kept batching after the hint.
 	const parts = segments(local, false);
 	if (!CONTROL_FLOW.test(local) && parts.filter((part) => !/^cd\s/.test(part)).length === 1) {
@@ -192,16 +205,18 @@ export function symbolLookup(command: string): "lspyx" | "gopls" | undefined {
 		const joined = searchArgs.join(" ");
 		const python = /(?:^|\s)(?:-t\s*|--type[= ])py\b|\.py\b/.test(joined);
 		const go = /(?:^|\s)(?:-t\s*|--type[= ])go\b|\.go\b/.test(joined);
-		const word = searchArgs.some((arg) => /^-[a-zA-Z]*w/.test(arg) || arg === "--word-regexp") || /\\b\w+\\b/.test(pattern);
+		const dd = searchArgs.indexOf("--");
+		const flagArgs = dd < 0 ? searchArgs : searchArgs.slice(0, dd);
+		const word = flagArgs.some((arg) => /^-[a-zA-Z]*w[a-zA-Z]*$/.test(arg) || arg === "--word-regexp") || /\\b\w+\\b/.test(pattern);
 		if (go ? GO_DEFINITION.test(pattern) || word : !python && GO_DEFINITION.test(pattern)) return "gopls";
 		if (python ? PYTHON_DEFINITION.test(pattern) || word : PYTHON_DEF.test(pattern)) return "lspyx";
 	}
 }
 
 export function codemodeHints(code: string): HintKind[] {
-	const writeCalls = [...code.matchAll(/tools\.write\s*\(\s*\{([^}]*)\}/g)];
-	const hasNonTempWrite = /tools\.write\s*\(/.test(code) && (writeCalls.length === 0
-		|| writeCalls.some((match) => !/\bpath\s*:\s*["'`]\/(?:private\/)?tmp\//.test(match[1])));
+	const writeParts = code.split(/tools\.write\s*\(\s*\{/).slice(1);
+	const hasNonTempWrite = /tools\.write\s*\(/.test(code) && (writeParts.length === 0
+		|| writeParts.some((part) => !/^\s*path\s*:\s*["'`]\/(?:private\/)?tmp\//.test(part)));
 	const reads = /tools\.read\s*\(|tools\.bash\s*\(\{\s*command:\s*[`"']cat\s/.test(code);
 	return hasNonTempWrite && reads && /\.(replace(?:All)?|splice)\s*\(/.test(code) ? ["edit"] : [];
 }
@@ -211,15 +226,24 @@ export function editHints(args: Record<string, unknown>): HintKind[] {
 	return edits.some(({ oldText, newText }) => {
 		if (typeof oldText !== "string" || typeof newText !== "string") return false;
 		const added = new Map<string, number>();
-		for (const line of newText.split("\n")) if (line.trim()) added.set(line, (added.get(line) ?? 0) + 1);
+		let newNonEmpty = 0;
+		for (const line of newText.split("\n")) {
+			if (!line.trim()) continue;
+			newNonEmpty++;
+			added.set(line, (added.get(line) ?? 0) + 1);
+		}
+		let oldNonEmpty = 0;
 		let unchanged = 0;
 		for (const line of oldText.split("\n")) {
+			if (!line.trim()) continue;
+			oldNonEmpty++;
 			const count = added.get(line) ?? 0;
 			if (count === 0) continue;
 			added.set(line, count - 1);
-			if (++unchanged >= MAX_UNCHANGED_LINES) return true;
+			unchanged++;
 		}
-		return false;
+		const changed = (oldNonEmpty - unchanged) + (newNonEmpty - unchanged);
+		return unchanged >= MAX_UNCHANGED_LINES && unchanged >= changed;
 	}) ? ["unchanged"] : [];
 }
 
@@ -232,7 +256,7 @@ export default function (pi: ExtensionAPI) {
 	const scriptedPatches = new Set<string>();
 	let lookupTurns = 0;
 	let turn: "none" | "lookup" | "other" = "none";
-	const turnCalls = new Map<string, string>();
+	const turnCalls = new Map<string, boolean>();
 	let results = 0;
 	const shown = new Map<HintKind, { result: number; count: number }>();
 
@@ -246,7 +270,11 @@ export default function (pi: ExtensionAPI) {
 		turnCalls.clear();
 	});
 	pi.on("tool_call", (event, ctx) => {
-		if (!event.parentToolCallId) turnCalls.set(event.toolCallId, event.toolName);
+		if (!event.parentToolCallId) {
+			const mayProduce = event.toolName !== "read"
+				&& !(event.toolName === "bash" && typeof event.input.command === "string" && isLookup(event.input.command));
+			turnCalls.set(event.toolCallId, mayProduce);
+		}
 		if (event.toolName === "codemode" && typeof event.input.code === "string" && codemodeHints(event.input.code).includes("edit")) scriptedPatches.add(event.toolCallId);
 		if (event.toolName === "write" && event.parentToolCallId && scriptedPatches.has(event.parentToolCallId)
 			&& typeof event.input.path === "string") {
@@ -284,8 +312,7 @@ export default function (pi: ExtensionAPI) {
 		const command = event.toolName === "bash" && typeof event.input.command === "string" ? event.input.command : "";
 		if (command) {
 			for (const kind of commandHints(command)) hints.add(kind);
-			if (pi.getActiveTools().includes("background_job") && (hints.has("sleep")
-				|| shellCommands(localPart(command)).some(({ words }) => ["nohup", "disown", "setsid"].includes(executable(words)[0])))) {
+			if (pi.getActiveTools().includes("background_job") && hints.has("sleep")) {
 				hints.delete("sleep");
 				hints.add("background");
 			}
@@ -293,22 +320,20 @@ export default function (pi: ExtensionAPI) {
 		const server = command ? symbolLookup(command) : undefined;
 		// The server's tools are listed once it connects, well before most searches.
 		if (server && pi.getAllTools().some((tool) => tool.name.startsWith(`mcp__${server}__`))) hints.add(server);
-		if (event.toolName === "codemode" && typeof event.input.code === "string") {
-			for (const kind of codemodeHints(event.input.code)) hints.add(kind);
-		}
 		if (event.toolName === "edit") {
 			if (event.isError) hints.add("recovery");
 			for (const kind of editHints(event.input)) hints.add(kind);
 		}
 		const output = event.content.map((part) => part.type === "text" ? part.text : "").join("\n");
-		if (event.isError && /\bgh\s/.test(localPart(command))
-			&& !/\bevent[- ]subscriptions\b/i.test(output)
+		const local = localPart(command);
+		if (event.isError && /\bgh\s/.test(local) && !/\b(?:GH|GITHUB)_TOKEN=/.test(local)
+			&& !/\b(?:event[- ]subscriptions|protected branch|admin access|fine-grained permission)\b/i.test(output)
 			&& /HTTP (?:401|403|404)\b|Could not resolve to a Repository|Resource not accessible|Bad credentials|authentication failed|repository[^\n]*not found/i.test(output)) hints.add("github");
 		if (isBashToolResult(event) && event.details?.truncation) hints.add("output");
 		if (event.toolName === "codemode" && (Boolean((event.details as { fullOutputPath?: string } | undefined)?.fullOutputPath)
 			|| event.content.some((part) => part.type === "text" && /^Warning: truncated output \(original token count:/m.test(part.text)))) hints.add("truncated");
 		if (command && usesVenvInUvProject(command, ctx.cwd)) hints.add("uv");
-		const siblings = [...turnCalls].filter(([id, name]) => id !== event.toolCallId && name !== "read");
+		const siblings = [...turnCalls].filter(([id, mayProduce]) => id !== event.toolCallId && mayProduce);
 		if ((event.toolName === "read" || event.toolName === "codemode") && !event.parentToolCallId && event.isError && siblings.length > 0 && output.includes("ENOENT")) {
 			hints.add("parallel");
 		}
@@ -323,6 +348,7 @@ export default function (pi: ExtensionAPI) {
 
 		for (const kind of nested.get(event.toolCallId) ?? []) hints.add(kind);
 		nested.delete(event.toolCallId);
+		if (hints.has("truncated")) hints.delete("output");
 		results++;
 
 		const lookup = turnCalls.size <= 1 && (event.toolName === "read" || (command !== "" && isLookup(command)));

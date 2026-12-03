@@ -15,6 +15,9 @@ test("hints account switching only for failed gh auth and access commands", asyn
 		["gh api repos/owner/repo", "gh: Forbidden (HTTP 403)", true, true],
 		["gh repo clone owner/repo", "remote: Repository not found.", true, true],
 		["gh event listen --resource https://github.com/o/r/pull/1", "event subscriptions are in preview and not enabled for this account: HTTP 403", true, false],
+		["gh api --method POST repos/o/r/branches/main/rename", "gh: Must have admin access to rename protected branches. (HTTP 403)", true, false],
+		["gh api repos/o/r/actions/runners", "gh: You must have the repository runners fine-grained permission. (HTTP 403)", true, false],
+		["GH_TOKEN=$T gh run rerun \"$run_id\" -R o/r", "HTTP 404: Not Found", true, false],
 		["gh api user", "HTTP 500: Internal Server Error", true, false],
 		["gh api user", "HTTP 404", false, false],
 		["curl --fail https://example.com", "HTTP 403", true, false],
@@ -47,16 +50,24 @@ test("guards shell edits, inline patch scripts, and commits that a failed check 
 			["sd -F old new file.rs", true],
 			["cd repo\nsd 'old\\nvalue' new file.rs", true],
 			["sed -i 's/old/new/' file", true],
+			["sed -i '' 's/old/new/' /tmp/scratch.sql", false],
+			["cd /tmp/work && sed -i '' 's/old/new/' scratch.sql", false],
+			["perl -0pi -e 's/old/new/' src/lib.rs", true],
+			["xargs -0 perl -pi -e 's/old/new/' < /tmp/files.txt", true],
 			["sd -F old new", false],
+			["sd -F old new /tmp/out.txt", false],
 			["printf old | sd old new > /tmp/out", false],
 			["sd -n 1 -F old new file", true],
 			["python3 - <<'EOF'\np = 'a.rs'\ns = open(p).read()\nopen(p, 'w').write(s.replace('a', 'b'))\nEOF", true],
+			["python3 - <<'EOF'\nwith open('/tmp/in.html') as i: s = i.read().replace('a', 'b')\nwith open(f'/tmp/out-{1}.txt', 'w') as f:\n  f.write(s)\nEOF", false],
+			["python3 -c 'p = Path(\"/tmp/pr.md\"); t = p.read_text(); p.write_text(t.replace(\"a\", \"b\"))'", false],
 			["bun -e 'Bun.write(\"/tmp/out.txt\", (await Bun.file(\"a.rs\").text()).replace(\"a\", \"b\"))'", false],
 			["cat > /tmp/notes.sh <<'EOF'\nsed -i s/a/b/ file\nEOF", false],
 			["cargo clippy 2>&1 | tail -2 && cargo test && git commit -qm fix", true],
 			["set -o pipefail; cargo test 2>&1 | rg 'test result'; git commit -qm fix && git push", true],
 			["set -o pipefail; set +o pipefail; uv run pytest | head && git -C repo push", true],
 			["cargo test && gh pr merge 1", false],
+			["uv run pytest && git add -A && prek run --files $(git diff --cached --name-only) && git commit -qm fix", false],
 			["cargo test > t.log 2>&1; s=$?; tail t.log; [ \"$s\" -eq 0 ] && git commit -qm fix", false],
 			["prek run --files a.ts > /tmp/p.log 2>&1; s=$?; [ \"$s\" -eq 0 ] || exit \"$s\"; git commit -qm fix", false],
 			["prek run --files a.ts > /tmp/p.log 2>&1; s=$?; if [ \"$s\" -ne 0 ]; then tail /tmp/p.log; exit \"$s\"; fi; git commit -qm fix", false],
@@ -93,10 +104,13 @@ test("hints at foreground waits, hidden check status, file reads, and truncated 
 	const body = Array.from({ length: 12 }, (_, index) => "\tstep" + index + "();").join("\n");
 	const edit = (oldText: string, newText: string, expected: boolean): [ToolResultEvent, HintKind, boolean] =>
 		[{ type: "tool_result", toolName: "edit", toolCallId: "call", input: { path: "a.ts", edits: [{ oldText, newText }] }, content: [], isError: false, details: undefined }, "unchanged", expected];
+	const bigChange = Array.from({ length: 20 }, (_, index) => "\tnewStep" + index + "();").join("\n");
 	const cases: [ToolResultEvent, HintKind, boolean][] = [
 		edit("fn a() {\n" + body + "\n}", "fn b() {\n" + body + "\n}", true),
 		edit("fn a() {\n" + body + "\n}", "fn b() {\n" + body.replace("step0", "first").replace("step1", "second") + "\n}", false),
+		edit("fn a() {\n" + body + "\n}", "fn b() {\n" + body + "\n" + bigChange + "\n}", false),
 		bash("sleep 60; wc -c out.txt", "sleep", true),
+		bash("gh pr create --draft; sleep 20; gh run list", "sleep", false),
 		bash("gh run watch 1 --exit-status", "sleep", true),
 		bash("gh run watch --help | rg interval", "sleep", false),
 		bash("(cargo test > t.log 2>&1; echo done) </dev/null >/dev/null 2>&1 & sleep 55; cat t.log", "sleep", true),
@@ -107,6 +121,9 @@ test("hints at foreground waits, hidden check status, file reads, and truncated 
 		bash("cat > /tmp/w.sh <<'EOF'\ngh run watch 1\nEOF\nnohup sh /tmp/w.sh >/dev/null 2>&1 &", "sleep", false),
 		bash("cargo test 2>&1 | tail -20", "checks", true),
 		bash("sed -n 1,40p src/main.rs", "read", true),
+		bash("sed -n 's/^version = \"\([^\"]*\)\"$/\\1/p' Cargo.toml | head -n 1", "read", false),
+		bash("head -n 60 crates/relay/k8s/*", "read", false),
+		bash("tail -n 12 fixtures.json", "read", false),
 		bash("cat docs/design.md | wc -l", "read", false),
 		bash("tail -5 target/dev.log", "read", false),
 		bash("cat /tmp/t.code", "read", false),
@@ -116,6 +133,8 @@ test("hints at foreground waits, hidden check status, file reads, and truncated 
 		bash("head -c 1000 data/s.jsonl | sed '$d' > data/out.jsonl", "read", false),
 		bash("head -1 $(readlink -f ~/.bun/bin/pi)", "read", false),
 		bash("for n in a b; do cat > $n.xml <<EOF\n<x/>\nEOF\ndone", "write", false),
+		bash("cat > /tmp/query.sql <<'EOF'\nSELECT 1\nEOF", "write", false),
+		bash("tmpdir=$(mktemp -d)\ncat > \"$tmpdir/Cargo.toml\" <<'EOF'\n[package]\nEOF", "write", false),
 		bash("cat > script.py <<'EOF'\nfor x in [1]:\n  print(x)\nEOF", "write", true),
 		bash("timeout 1200 gh pr checks 1 --watch --interval 20", "sleep", true),
 		[{ type: "tool_result", toolName: "bash", toolCallId: "call", input: { command: "cargo build" }, content: [], isError: false, details: { truncation } }, "output", true],
@@ -130,23 +149,30 @@ test("hints at foreground waits, hidden check status, file reads, and truncated 
 	}
 });
 
-test("hints at every cut codemode output", async () => {
+test("hints at every cut codemode output and suppresses redundant output hint", async () => {
+	const truncation = { content: "", truncated: true, truncatedBy: "lines", totalLines: 5000, totalBytes: 1, outputLines: 2000,
+		outputBytes: 1, lastLinePartial: false, firstLineExceedsLimit: false, maxLines: 2000, maxBytes: 51200 } as const;
 	await withTestSession([hints], async (session) => {
 		for (const id of ["a", "b"]) {
+			await session.extensionRunner.emitToolResult({ type: "tool_result", toolName: "bash", toolCallId: `${id}/1`, parentToolCallId: id,
+				input: { command: "cargo build" }, content: [], isError: false, details: { truncation } });
 			const result = await session.extensionRunner.emitToolResult({ type: "tool_result", toolName: "codemode", toolCallId: id, input: { code: "" },
 				content: [{ type: "text", text: "Warning: truncated output (original token count: 14000)\n…" }], isError: false, details: undefined });
-			expect(JSON.stringify(result?.content ?? []), id).toContain("Hint [truncated]");
+			const text = JSON.stringify(result?.content ?? []);
+			expect(text, id).toContain("Hint [truncated]");
+			expect(text, id).not.toContain("Hint [output]");
 		}
 	});
 });
 
-test("prefers the job tool over a detached watcher or foreground CI wait", async () => {
+test("prefers the job tool over long foreground waits or CI watches, not local dev servers", async () => {
 	const jobs = (pi: ExtensionAPI) => pi.registerTool({
 		name: "background_job", label: "Background job", description: "",
 		parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }),
 	});
 	const cases: [string, boolean][] = [
-		["nohup sh /tmp/watch.sh >/dev/null 2>&1 &", true],
+		["nohup /tmp/dev-server >/tmp/dev.log 2>&1 &", false],
+		["sleep 45; echo done", true],
 		["gh run watch 1 --exit-status", true],
 		["bun dev > /tmp/dev.log 2>&1 & sleep 2; curl --fail http://localhost:3000", false],
 	];
@@ -176,27 +202,42 @@ test("prefers the job tool over a detached watcher or foreground CI wait", async
 });
 
 test("points symbol searches to the connected language server", async () => {
-	const lspyx = (pi: ExtensionAPI) => pi.registerTool({ name: "mcp__lspyx__explore", label: "explore", description: "",
-		parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) });
+	const servers = (pi: ExtensionAPI) => {
+		pi.registerTool({ name: "mcp__lspyx__explore", label: "explore", description: "",
+			parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) });
+		pi.registerTool({ name: "mcp__gopls__go_search", label: "go_search", description: "",
+			parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) });
+	};
 	const cases: [string, "lspyx" | "gopls", boolean][] = [
 		["rg -n 'def load_settings' src", "lspyx", true],
 		["cd repo && rg -n '\\bUserRepo\\b' -t py", "lspyx", true],
 		["rg -n 'class Settings' backend/config.py | head", "lspyx", true],
+		["rg -n -- '-pwl\"' voice_spec/params.py", "lspyx", false],
+		["rg -n 'def load' .venv/lib/python3.12/site-packages/pkg/a.py", "lspyx", false],
 		["rg -n 'TODO' -t py", "lspyx", false],
 		["rg -n 'class Settings' src", "lspyx", false],
 		["cat dump | rg 'def load'", "lspyx", false],
 		["rg -n 'def load' /tmp/site-packages.txt", "lspyx", false],
 		["cd /tmp && rg -n 'def load' repo/a.py", "lspyx", false],
 		["rg -n 'foo|def bar|baz' tests/fake.py", "lspyx", false],
-		["rg -n 'func New' internal", "gopls", false],
+		["rg -n 'func New' internal", "gopls", true],
+		["rg -n 'func Margin' ~/go/pkg/mod/github.com/egoist/mygo@v0.10.0/ui/api.go", "gopls", false],
+		["rg -n 'func Rename' $(go env GOROOT)/src/os/file.go", "gopls", false],
+		["cd $(go env GOMODCACHE) && rg -n 'func NetConn' mod/a.go", "gopls", false],
+		["rg -n 'func idleTimeout' /opt/homebrew/Cellar/go/1.27/libexec/src/net/http/server.go", "gopls", false],
 	];
 	for (const [command, kind, expected] of cases) {
-		await withTestSession([hints, lspyx], async (session) => {
+		await withTestSession([hints, servers], async (session) => {
 			const result = await session.extensionRunner.emitToolResult({ type: "tool_result", toolName: "bash", toolCallId: "call",
 				input: { command }, content: [], isError: false, details: undefined });
 			expect(JSON.stringify(result?.content ?? []).includes(`Hint [${kind}]`), command).toBe(expected);
 		});
 	}
+	await withTestSession([hints], async (session) => {
+		const result = await session.extensionRunner.emitToolResult({ type: "tool_result", toolName: "bash", toolCallId: "call",
+			input: { command: "rg -n 'func New' internal" }, content: [], isError: false, details: undefined });
+		expect(JSON.stringify(result?.content ?? [])).not.toContain("Hint [gopls]");
+	});
 });
 
 test("blocks reads beside a producer and permits the next chained read", async () => {
@@ -224,6 +265,15 @@ test("blocks reads beside a producer and permits the next chained read", async (
 			content: [{ type: "text", text: "Error: ENOENT: no such file or directory" }], isError: true, details: undefined,
 		});
 		expect(JSON.stringify(res?.content ?? [])).toContain("Hint [parallel]");
+		// Read-only sibling bash lookups do not trigger Hint [parallel] on ENOENT.
+		await runner.emit({ type: "turn_start", turnIndex: 1, timestamp: 1 });
+		await runner.emitToolCall({ type: "tool_call", toolName: "bash", toolCallId: "stat", input: { command: "git -C repo status && fd foo" } });
+		await runner.emitToolCall({ type: "tool_call", toolName: "codemode", toolCallId: "script2", input: { code: "" } });
+		const roRes = await runner.emitToolResult({
+			type: "tool_result", toolName: "codemode", toolCallId: "script2", input: { code: "" },
+			content: [{ type: "text", text: "Error: ENOENT: no such file or directory" }], isError: true, details: undefined,
+		});
+		expect(JSON.stringify(roRes?.content ?? [])).not.toContain("Hint [parallel]");
 		session.sessionManager.appendMessage(assistant([{ type: "toolCall", id: "read", name: "read", arguments: { path: image } }]));
 		expect(await runner.emitToolCall(event)).toBeUndefined();
 	});
@@ -245,9 +295,10 @@ test("blocks scripted patches, aggregates recovery hints, and preserves structur
 			content: [], structuredContent: { ok: true }, isError: false, details: undefined });
 		expect(result?.structuredContent).toEqual({ ok: true });
 		expect(JSON.stringify(result?.content)).toContain("Hint [recovery]");
-		expect(JSON.stringify(result?.content)).toContain("Hint [edit]");
-		const scratch = "const text = await tools.read({path: 'file'}); await tools.write({path: '/tmp/scratch.ts', content: text.replace('old', 'new')});";
+		expect(JSON.stringify(result?.content)).not.toContain("Hint [edit]");
+		const scratch = "const path = '/tmp/scratch.ts'; const text = await tools.read({path: 'file'}); await tools.write({path, content: text.replace('old', 'new')});";
 		await runner.emitToolCall({ type: "tool_call", toolName: "codemode", toolCallId: "scratch", input: { code: scratch } });
+		expect(await runner.emitToolCall({ type: "tool_call", toolName: "write", toolCallId: "scratch/2", parentToolCallId: "scratch", input: { path: "/tmp/scratch.ts", content: "new" } })).toBeUndefined();
 		const scratchRes = await runner.emitToolResult({ type: "tool_result", toolName: "codemode", toolCallId: "scratch",
 			input: { code: scratch }, content: [], isError: false, details: undefined });
 		expect(JSON.stringify(scratchRes?.content ?? [])).not.toContain("Hint [edit]");

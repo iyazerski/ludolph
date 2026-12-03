@@ -13,6 +13,26 @@ const CONTROL = ["&&", "||", ";", ";;", "|", "|&", "&", "(", ")"];
 // A heredoc body is data, not commands: keep only the line that starts it.
 const HEREDOC = /(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[\s\S]*?\n[\t ]*\3[\t ]*(?=\n|$)/g;
 
+export const TEMP_DIR = /^\/(?:private\/)?tmp(?:\/|$)/;
+
+function isOp(token: unknown, op: string): boolean {
+	return typeof token === "object" && token !== null && "op" in token && token.op === op;
+}
+
+function tempPathVars(command: string): Set<string> {
+	const vars = new Set<string>();
+	for (const match of command.matchAll(/\b(\w+)=\$\(\s*mktemp\b|\b(\w+)=["']?\/(?:private\/)?tmp(?:\/|["'\s;&|]|$)/g)) {
+		vars.add(match[1] ?? match[2]);
+	}
+	return vars;
+}
+
+function isTempPath(target: string, dir: string, tempVars: Set<string>): boolean {
+	const varMatch = /^\$\{?(\w+)\}?(?:\/|$)/.exec(target);
+	if (varMatch && (tempVars.has(varMatch[1]) || /^(?:tmp|TMP|TMPDIR|tmpdir)\w*$/.test(varMatch[1]))) return true;
+	return TEMP_DIR.test(resolve(dir, target.replace(/^~(?=\/|$)/, homedir())));
+}
+
 export function shellCommands(command: string): ShellCommand[] {
 	const commands: ShellCommand[] = [];
 	let words: string[] = [];
@@ -31,7 +51,28 @@ export function shellCommands(command: string): ShellCommand[] {
 	try {
 		// shell-quote treats bare newlines as whitespace; semicolons also preserve quoted arguments.
 		const source = command.replace(HEREDOC, "$1").replace(/\\\r?\n/g, "").replace(/\r?\n/g, ";");
-		for (const token of parse(source, (key) => `$${key}`)) {
+		const tokens = parse(source, (key) => `$${key}`);
+		for (let index = 0; index < tokens.length; index++) {
+			const token = tokens[index];
+			if (typeof token === "string" && token.endsWith("$") && isOp(tokens[index + 1], "(")) {
+				// Keep `$(...)` command substitutions inside the enclosing command instead of splitting on `(`.
+				let depth = 1;
+				const inner: string[] = [];
+				index += 2;
+				while (index < tokens.length && depth > 0) {
+					const part = tokens[index];
+					if (isOp(part, "(")) depth++;
+					else if (isOp(part, ")")) {
+						if (--depth === 0) break;
+					}
+					inner.push(typeof part === "string" ? part : "op" in part ? (part.op === "glob" ? part.pattern : part.op) : "");
+					index++;
+				}
+				if (!redirectTarget && !/^\d+$/.test(token)) closed = undefined;
+				redirectTarget = false;
+				words.push(`${token}(${inner.join(" ")})`);
+				continue;
+			}
 			if (typeof token === "string" || ("op" in token && token.op === "glob")) {
 				const word = typeof token === "string" ? token : token.pattern;
 				if (!redirectTarget && !/^\d+$/.test(word)) closed = undefined;
@@ -51,9 +92,9 @@ export function shellCommands(command: string): ShellCommand[] {
 				if (token.op === "(") groups.push(commands.length);
 				if (token.op === "&") {
 					// `&` starts the whole pipeline before it.
-					for (let index = commands.length - 1; index >= 0; index--) {
-						commands[index].background = true;
-						if (!["|", "|&"].includes(commands[index - 1]?.operator ?? "")) break;
+					for (let back = commands.length - 1; back >= 0; back--) {
+						commands[back].background = true;
+						if (!["|", "|&"].includes(commands[back - 1]?.operator ?? "")) break;
 					}
 				}
 			} else if ("op" in token) {
@@ -69,6 +110,10 @@ export function shellCommands(command: string): ShellCommand[] {
 }
 
 const TIMEOUT_VALUE_FLAGS = new Set(["-k", "--kill-after", "-s", "--signal"]);
+const XARGS_VALUE_FLAGS = new Set([
+	"-E", "-I", "-J", "-L", "-n", "-P", "-R", "-S", "-s", "-d", "-a",
+	"--arg-file", "--delimiter", "--eof", "--max-args", "--max-chars", "--max-lines", "--max-procs", "--replace", "--process-slot-var",
+]);
 
 export function executable(words: string[]): string[] {
 	const start = words.findIndex((word) => !/^\w+=/.test(word) && !["if", "elif", "do", "then", "else", "!"].includes(word));
@@ -85,6 +130,18 @@ export function executable(words: string[]): string[] {
 			break;
 		}
 		const wrapped = args.slice(index + 1);
+		if (wrapped.length) return executable(wrapped);
+	}
+	if (name === "xargs") {
+		let index = 0;
+		while (index < args.length) {
+			const arg = args[index];
+			if (arg === "--") { index++; break; }
+			if (XARGS_VALUE_FLAGS.has(arg)) { index += 2; continue; }
+			if (arg.startsWith("-")) { index++; continue; }
+			break;
+		}
+		const wrapped = args.slice(index);
 		if (wrapped.length) return executable(wrapped);
 	}
 	return [name, ...args];
@@ -115,23 +172,117 @@ export function producesFile(command: string, file: string, cwd: string): boolea
 	return false;
 }
 
+const REDIRECT_OPS = new Set([">", ">>", "<", ">&", "<<", "<<-"]);
+
+function sedTargets(args: string[]): string[] {
+	let hasScriptFlag = false;
+	const positional: string[] = [];
+	for (let index = 0; index < args.length; index++) {
+		const arg = args[index];
+		if (REDIRECT_OPS.has(arg)) {
+			if (/^\d+$/.test(positional.at(-1) ?? "")) positional.pop();
+			index++;
+		} else if (["-e", "-f", "--expression", "--file"].includes(arg)) {
+			hasScriptFlag = true;
+			index++;
+		} else if (arg === "--") {
+			positional.push(...args.slice(index + 1));
+			break;
+		} else if (/^-[a-zA-Z]*i$/.test(arg)) {
+			// BSD `sed -i ''` passes an empty backup suffix as its next argument.
+			if (args[index + 1] === "") index++;
+		} else if (arg.startsWith("-")) {
+			if (/^-[a-zA-Z]*[ef]/.test(arg) || arg.startsWith("--expression=") || arg.startsWith("--file=")) hasScriptFlag = true;
+		} else {
+			positional.push(arg);
+		}
+	}
+	return hasScriptFlag ? positional : positional.slice(1);
+}
+
+function perlTargets(args: string[]): string[] {
+	let hasScriptFlag = false;
+	const positional: string[] = [];
+	for (let index = 0; index < args.length; index++) {
+		const arg = args[index];
+		if (REDIRECT_OPS.has(arg)) {
+			if (/^\d+$/.test(positional.at(-1) ?? "")) positional.pop();
+			index++;
+		} else if (["-e", "-E"].includes(arg)) {
+			hasScriptFlag = true;
+			index++;
+		} else if (["-I", "-M", "-m", "-x"].includes(arg)) {
+			index++;
+		} else if (arg === "--") {
+			positional.push(...args.slice(index + 1));
+			break;
+		} else if (arg.startsWith("-")) {
+			if (/^-[0-9a-zA-Z]*[eE]/.test(arg)) hasScriptFlag = true;
+		} else {
+			positional.push(arg);
+		}
+	}
+	return hasScriptFlag ? positional : positional.slice(1);
+}
+
 export function shellEdits(command: string): boolean {
+	const tempVars = tempPathVars(command);
+	let dir = "/__cwd__";
 	for (const { words } of shellCommands(command)) {
 		const [name, ...args] = executable(words);
+		if (name === "cd" && args[0]) {
+			dir = resolve(dir, args[0].replace(/^~(?=\/|$)/, homedir()));
+			continue;
+		}
 		if (["ssh", "docker", "kubectl", "adb"].includes(name)) break;
 		if (name === "sd" && !args.some((arg) => ["-h", "--help", "-V", "--version", "-p", "--preview"].includes(arg))) {
 			const positional: string[] = [];
 			for (let index = 0; index < args.length; index++) {
-				if ([">", ">>", "<", ">&"].includes(args[index])) {
+				if (REDIRECT_OPS.has(args[index])) {
 					if (/^\d+$/.test(positional.at(-1) ?? "")) positional.pop();
 					index++;
 				} else if (["-n", "--max-replacements", "-f", "--flags"].includes(args[index])) index++;
 				else if (args[index] === "--") { positional.push(...args.slice(index + 1)); break; }
 				else if (!args[index].startsWith("-")) positional.push(args[index]);
 			}
-			if (positional.length >= 3) return true;
+			const targets = positional.slice(2);
+			if (targets.length > 0 && targets.some((target) => !isTempPath(target, dir, tempVars))) return true;
 		}
-		if (["sed", "perl"].includes(name) && args.some((arg) => /^-[a-zA-Z]*i/.test(arg) || arg.startsWith("--in-place"))) return true;
+		if (name === "sed" && args.some((arg) => /^-[a-zA-Z]*i/.test(arg) || arg.startsWith("--in-place"))) {
+			const targets = sedTargets(args);
+			if (targets.length === 0 ? !TEMP_DIR.test(dir) : targets.some((target) => !isTempPath(target, dir, tempVars))) return true;
+		}
+		if (name === "perl" && args.some((arg) => /^-[0-9a-zA-Z]*i/.test(arg))) {
+			const targets = perlTargets(args);
+			if (targets.length === 0 ? !TEMP_DIR.test(dir) : targets.some((target) => !isTempPath(target, dir, tempVars))) return true;
+		}
+	}
+	return false;
+}
+
+export function heredocWrites(command: string): boolean {
+	const tempVars = tempPathVars(command);
+	let dir = "/__cwd__";
+	for (const { words, loop } of shellCommands(command)) {
+		const [name = "", ...args] = executable(words);
+		if (name === "cd" && args[0]) {
+			dir = resolve(dir, args[0].replace(/^~(?=\/|$)/, homedir()));
+			continue;
+		}
+		if (loop || !["cat", "tee"].includes(name)) continue;
+		if (!args.includes("<<") && !args.includes("<<-")) continue;
+		const targets: string[] = [];
+		for (let index = 0; index < args.length; index++) {
+			const arg = args[index];
+			if (arg === ">" || arg === ">>") {
+				if (args[index + 1]) targets.push(args[++index]);
+			} else if (REDIRECT_OPS.has(arg)) {
+				index++;
+			} else if (name === "tee" && !arg.startsWith("-")) {
+				targets.push(arg);
+			}
+		}
+		if (targets.some((target) => !target.startsWith("/dev/") && !isTempPath(target, dir, tempVars))) return true;
 	}
 	return false;
 }
@@ -277,6 +428,6 @@ export function waitsInForeground(command: string): boolean {
 		if (background || loop) return false;
 		const [name, ...args] = executable(words);
 		const duration = name === "sleep" ? /^(\d+(?:\.\d+)?)([smhd]?)$/.exec(args[0] ?? "") : null;
-		return duration !== null && Number(duration[1]) * SECONDS[duration[2]] >= 10;
+		return duration !== null && Number(duration[1]) * SECONDS[duration[2]] >= 30;
 	});
 }
