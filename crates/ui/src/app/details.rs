@@ -5,7 +5,7 @@ use serde_json::json;
 use super::{ChatPage, State, Window};
 use crate::data::ChatDetails;
 
-const DETAILS_EVERY: Duration = Duration::from_secs(8);
+const DETAILS_EVERY: Duration = Duration::from_secs(15);
 
 impl State {
     pub fn toggle_details(&mut self) {

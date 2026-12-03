@@ -3,6 +3,7 @@
 // Icons from Zeron (MIT): [viewBox, svg attributes, body].
 const ICONS = {
   "back": ["0 0 24 24", "fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"", "<path d=\"M14.75 17.5 9.25 12 14.75 6.5\"/>"],
+  "refresh": ["0 0 24 24", "fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"", "<path d=\"M20 12a8 8 0 1 1-2.34-5.66L19.8 8.5M19.8 4.25V8.5h-4.25\"/>"],
   "chevDown": ["0 0 24 24", "fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"", "<path d=\"M17.5 9.25 12 14.75 6.5 9.25\"/>"],
   "chevRight": ["0 0 24 24", "fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"", "<path d=\"M9.25 6.5 14.75 12 9.25 17.5\"/>"],
   "image": ["0 0 24 24", "fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"", "<rect x=\"4.75\" y=\"4.75\" width=\"14.5\" height=\"14.5\" rx=\"3\"/><circle cx=\"9.5\" cy=\"9.5\" r=\"1.5\"/><path d=\"m19.25 15.5-4-4-8.5 7.75\"/>"],
@@ -2464,7 +2465,7 @@ function detailsView(machine, id, fromChat, chatFromList) {
       if (!gone) body.replaceChildren(h("div", { class: "dempty" }, `Couldn't load details: ${e.message}`));
       throw e;
     }
-  }, () => 8000);
+  }, () => 15000);
   return { kind: "details", chatFromList, el, destroy() { gone = true; poll.stop(); offline.stop(); } };
 }
 
@@ -2472,20 +2473,34 @@ function changesView(machine, id, turn, fromChat, chatFromList) {
   const whole = turn === "chat";
   const cached = store.chats?.find(c => c.id === id && c.machine === machine);
   const back = () => { haptic(5); fromChat ? history.back() : go(chatHash(machine, id)); };
+  let gone = false;
+  let loading = false;
+  const refreshBtn = whole ? h("button", { class: "circle", "aria-label": "Refresh changes", onclick: () => { haptic(5); load(); } }, icon("refresh")) : null;
   const bar = h("div", { class: "bar floating" }, h("div", { class: "bar-card glass" },
     h("button", { class: "circle", "aria-label": "Back", onclick: back }, icon("back")),
     h("div", { class: "grow" }, h("div", { class: "t" }, whole ? "Chat changes" : "Turn changes"), h("div", { class: "s" }, cached?.title || " ")),
-    h("div", { class: "circle" })));
+    refreshBtn || h("div", { class: "circle" })));
   const body = h("div", { class: "diff" }, h("div", { class: "skeleton", style: { height: "120px" } }));
   const offline = offlineBanner();
   const el = h("div", { class: "view" }, h("div", { class: "scroll" }, body), bar, offline.el);
-  let gone = false;
-  call(machine, whole ? "chat_changes" : "turn_changes", whole ? { chat: id } : { chat: id, turn }).then(d => {
-    if (gone) return;
-    const files = parsePatch(d.patch || "");
-    const notes = [!files.length && (whole ? "No changes in this chat" : "No changes this turn"), d.truncated && "The diff is too large to show whole."];
-    body.replaceChildren(...notes.filter(Boolean).map(n => h("div", { class: "dempty" }, n)), ...files.map(diffFile));
-  }, e => !gone && body.replaceChildren(h("div", { class: "dempty" }, `Couldn't load the changes: ${e.message}`)));
+  function load() {
+    if (loading) return;
+    loading = true;
+    if (refreshBtn) refreshBtn.disabled = true;
+    call(machine, whole ? "chat_changes" : "turn_changes", whole ? { chat: id } : { chat: id, turn }).then(d => {
+      loading = false;
+      if (refreshBtn) refreshBtn.disabled = false;
+      if (gone) return;
+      const files = parsePatch(d.patch || "");
+      const notes = [!files.length && (whole ? "No changes in this chat" : "No changes this turn"), d.truncated && "The diff is too large to show whole."];
+      body.replaceChildren(...notes.filter(Boolean).map(n => h("div", { class: "dempty" }, n)), ...files.map(diffFile));
+    }, e => {
+      loading = false;
+      if (refreshBtn) refreshBtn.disabled = false;
+      if (!gone) body.replaceChildren(h("div", { class: "dempty" }, `Couldn't load the changes: ${e.message}`));
+    });
+  }
+  load();
   return { kind: "changes", chatFromList: fromChat && chatFromList, el, destroy() { gone = true; offline.stop(); } };
 }
 

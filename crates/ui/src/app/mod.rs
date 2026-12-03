@@ -633,6 +633,8 @@ impl State {
         if let Some(chat) = self.chat_mut().and_then(ChatPage::existing_mut)
             && chat.changes.take().is_some()
         {
+            chat.changes_loading = false;
+            chat.changes_req += 1;
             self.load_details();
             self.sync_tick();
             return;

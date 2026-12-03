@@ -1243,6 +1243,132 @@ async fn each_run_keeps_what_it_changed_without_touching_the_repo() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn chat_changes_and_details_show_live_edits_during_a_running_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+    std::fs::write(repo.join("b.txt"), "one\n").unwrap();
+    std::fs::write(repo.join(".gitignore"), "secret.env\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-qm", "start"]);
+    std::fs::write(repo.join("b.txt"), "preexisting\n").unwrap();
+    let objects = git(&repo, &["count-objects"]);
+
+    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+    let id = engine.create(&repo).await.unwrap();
+
+    // First turn running: paused on a question before any edits.
+    engine.send(&id, "ask", Vec::new()).await.unwrap();
+    view_until(&engine, &id, |view| {
+        view.chat.status == Status::AwaitingInput
+    })
+    .await;
+    let empty = tool(&engine, "chat_details", json!({"chat": id}))
+        .await
+        .unwrap();
+    assert_eq!(
+        empty["changes"],
+        json!({"files": 0, "additions": 0, "deletions": 0})
+    );
+
+    // Agent edits files mid-turn before settling.
+    std::fs::write(repo.join("a.txt"), "one\nturn1\n").unwrap();
+    std::fs::write(repo.join("new.txt"), "hello\n").unwrap();
+    std::fs::write(repo.join("secret.env"), "secret\n").unwrap();
+
+    let live_details = tool(&engine, "chat_details", json!({"chat": id}))
+        .await
+        .unwrap();
+    assert_eq!(
+        live_details["changes"],
+        json!({"files": 2, "additions": 2, "deletions": 0}),
+        "first turn shows live edits while leaving out pre-existing and ignored files"
+    );
+    let live_diff = tool(&engine, "chat_changes", json!({"chat": id}))
+        .await
+        .unwrap();
+    assert_eq!(
+        live_diff["files"],
+        json!([{"path": "a.txt"}, {"path": "new.txt"}])
+    );
+    let patch = live_diff["patch"].as_str().unwrap();
+    assert!(
+        patch.contains("+turn1")
+            && patch.contains("+hello")
+            && !patch.contains("preexisting")
+            && !patch.contains("secret"),
+        "{patch}"
+    );
+    assert_eq!(
+        git(&repo, &["count-objects"]),
+        objects,
+        "live preview must not write objects into the user's repo"
+    );
+
+    // Finish turn 1 and commit its work so turn 2 exercises folding saved + live.
+    tool(
+        &engine,
+        "respond_to_input",
+        json!({"chat": id, "id": "d1", "value": "red"}),
+    )
+    .await
+    .unwrap();
+    turn_changes(&engine, &id, 1).await;
+    git(&repo, &["add", "a.txt", "new.txt"]);
+    git(&repo, &["commit", "-qm", "turn 1"]);
+
+    // Second turn running: edit a.txt further, delete new.txt (reverting turn 1's addition), add second.txt.
+    engine.send(&id, "ask", Vec::new()).await.unwrap();
+    view_until(&engine, &id, |view| {
+        view.chat.status == Status::AwaitingInput
+    })
+    .await;
+    std::fs::write(repo.join("a.txt"), "one\nturn1\nturn2\n").unwrap();
+    std::fs::remove_file(repo.join("new.txt")).unwrap();
+    std::fs::write(repo.join("second.txt"), "two\n").unwrap();
+
+    let combined_details = tool(&engine, "chat_details", json!({"chat": id}))
+        .await
+        .unwrap();
+    assert_eq!(
+        combined_details["changes"],
+        json!({"files": 2, "additions": 3, "deletions": 0}),
+        "second turn folds live edits onto saved runs and drops reverted files"
+    );
+    let combined_diff = tool(&engine, "chat_changes", json!({"chat": id}))
+        .await
+        .unwrap();
+    assert_eq!(
+        combined_diff["files"],
+        json!([{"path": "a.txt"}, {"path": "second.txt"}])
+    );
+    let patch = combined_diff["patch"].as_str().unwrap();
+    assert!(
+        patch.contains(" one\n+turn1\n+turn2\n")
+            && patch.contains("+two")
+            && !patch.contains("new.txt"),
+        "{patch}"
+    );
+
+    tool(
+        &engine,
+        "respond_to_input",
+        json!({"chat": id, "id": "d1", "value": "blue"}),
+    )
+    .await
+    .unwrap();
+    turn_changes(&engine, &id, 2).await;
+    let remaining: Vec<_> = std::fs::read_dir(state_runs(&engine)).unwrap().collect();
+    assert!(
+        remaining.is_empty(),
+        "live previews and finished runs must clean up scratch dirs: {remaining:?}"
+    );
+    engine.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn chats_are_titled_as_soon_as_they_start() {
     let dir = tempfile::tempdir().unwrap();
     let old = dir.path().join("sessions/--old--/old.jsonl");

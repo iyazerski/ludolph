@@ -93,6 +93,16 @@ pub fn page(s: &State, chat: &Existing, changes: &Changes, k: &Kit) -> El {
                 .truncate(),
         );
     let mut bar = head("changes-head").child(back).child(titles);
+    if matches!(chat.changes_of, ChangeTarget::Chat) || matches!(changes, Changes::Failed(_)) {
+        let refresh = IconButton::new(&icons::REFRESH)
+            .variant(IconButtonVariant::Ghost)
+            .label("Refresh changes")
+            .help("Refresh changes")
+            .disabled(chat.changes_loading)
+            .on_press(State::refresh_changes)
+            .build(k);
+        bar = bar.child(refresh);
+    }
     if s.window == Window::Quick {
         bar = bar.child(hide_button(k));
     }
