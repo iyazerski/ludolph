@@ -72,78 +72,105 @@ fn body(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
 
 fn chat_body(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     let wide = s.window == Window::Main;
-    let mut body = col().key("transcript").w_full().px(14.0).py(10.0).gap(32.0);
-    if wide {
-        body = body.max_w(READING_WIDTH);
-    }
-    let error = page.existing().and_then(|chat| {
-        let why = chat.error.as_deref().filter(|why| {
-            !chat.messages().any(|message| {
-                message
-                    .parts
-                    .iter()
-                    .any(|part| matches!(part, Part::Error { error, .. } if error == why))
-            })
-        })?;
-        Some((chat, why))
-    });
-    if let Some(note) = engine_note(s, k) {
-        body = body.child(note);
-    } else if let Some((chat, why)) = error {
-        body = body.child(error_row(
-            chat,
-            k,
-            "chat",
-            why,
-            Fate::Ended {
-                attempts: 1,
-                hint: false,
-            },
-        ));
-    }
-    if !page.can_send() {
-        body = body.child(row().w_full().gap(10.0).padding(10.0).center_y().radius(10.0).fill(k.c.warning.bg)
-            .child(text("Open in terminal pi. Stop it there before continuing here to send or change models.")
-                .font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).min_w(0.0))
-            .child(Button::new("Continue here").variant(ButtonVariant::Outline).on_press(State::take_over).build(k)));
-    }
-    body = match &page.target {
-        Target::New(_) => body.child(hero(k)),
-        Target::Existing(chat) => {
-            let expanded = s.expand_tools.get();
-            body.children(transcript(chat, k, expanded, page.transcript_height))
+    let measure_height = |s: &mut State, [_, _, _, height]: [f32; 4], tx: &mut Tx| {
+        if let Some(page) = s.chat_mut() {
+            if (page.transcript_height - height).abs() < 0.5 {
+                tx.live_only();
+            } else {
+                page.transcript_height = height;
+            }
         }
     };
-    // Hold off bottom-pinning on the send commit so `scroll_to_bottom` glides smoothly up to
-    // the new turn instead of snapping straight to the new max.
-    let stick_bottom = page
-        .existing()
-        .is_none_or(|chat| chat.top.as_ref().is_none_or(|top| top.shown));
-    let mut scroll = col()
-        .key("transcript")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec { stick_bottom })
-        .scroll_anchor()
-        .on_layout_tx(|s: &mut State, [_, _, _, height], tx| {
-            if let Some(page) = s.chat_mut() {
-                if (page.transcript_height - height).abs() < 0.5 {
-                    tx.live_only();
-                } else {
-                    page.transcript_height = height;
-                }
+    let mut stack = match &page.target {
+        Target::New(_) => {
+            let mut center = col()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .justify_center()
+                .items_center()
+                .child(hero(page, k, layer));
+            if wide {
+                center = center.max_w(READING_WIDTH);
             }
-        })
-        .on_far_from_bottom_if(160.0, None, |s: &mut State, far| {
-            s.chat_mut()
-                .is_some_and(|page| std::mem::replace(&mut page.far_from_bottom, far) != far)
-        })
-        .child(body.key("messages"));
-    if wide {
-        scroll = scroll.items_center();
-    }
-    let mut stack = rune::el().w_full().grow(1.0).min_h(0.0).child(scroll);
+            let mut area = col()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .px(14.0)
+                .py(10.0)
+                .on_layout_tx(measure_height)
+                .children(engine_note(s, k).map(|note| {
+                    if wide {
+                        note.max_w(READING_WIDTH)
+                    } else {
+                        note
+                    }
+                }))
+                .child(center);
+            if wide {
+                area = area.items_center();
+            }
+            rune::el().w_full().grow(1.0).min_h(0.0).child(area)
+        }
+        Target::Existing(chat) => {
+            let mut body = col().key("transcript").w_full().px(14.0).py(10.0).gap(32.0);
+            if wide {
+                body = body.max_w(READING_WIDTH);
+            }
+            let error = chat.error.as_deref().filter(|why| {
+                !chat.messages().any(|message| {
+                    message
+                        .parts
+                        .iter()
+                        .any(|part| matches!(part, Part::Error { error, .. } if error == why))
+                })
+            });
+            if let Some(note) = engine_note(s, k) {
+                body = body.child(note);
+            } else if let Some(why) = error {
+                body = body.child(error_row(
+                    chat,
+                    k,
+                    "chat",
+                    why,
+                    Fate::Ended {
+                        attempts: 1,
+                        hint: false,
+                    },
+                ));
+            }
+            if !page.can_send() {
+                body = body.child(row().w_full().gap(10.0).padding(10.0).center_y().radius(10.0).fill(k.c.warning.bg)
+                    .child(text("Open in terminal pi. Stop it there before continuing here to send or change models.")
+                        .font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).min_w(0.0))
+                    .child(Button::new("Continue here").variant(ButtonVariant::Outline).on_press(State::take_over).build(k)));
+            }
+            let expanded = s.expand_tools.get();
+            body = body.children(transcript(chat, k, expanded, page.transcript_height));
+            // Hold off bottom-pinning on the send commit so `scroll_to_bottom` glides smoothly up
+            // to the new turn instead of snapping straight to the new max.
+            let stick_bottom = chat.top.as_ref().is_none_or(|top| top.shown);
+            let mut scroll = col()
+                .key("transcript")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom })
+                .scroll_anchor()
+                .on_layout_tx(measure_height)
+                .on_far_from_bottom_if(160.0, None, |s: &mut State, far| {
+                    s.chat_mut().is_some_and(|page| {
+                        std::mem::replace(&mut page.far_from_bottom, far) != far
+                    })
+                })
+                .child(body.key("messages"));
+            if wide {
+                scroll = scroll.items_center();
+            }
+            rune::el().w_full().grow(1.0).min_h(0.0).child(scroll)
+        }
+    };
     if page.far_from_bottom {
         let jump = IconButton::new(&icons::CHEV_DOWN)
             .variant(IconButtonVariant::Neutral)
@@ -311,15 +338,20 @@ fn close_menu(s: &mut State) {
     }
 }
 
-fn hero(k: &Kit) -> El {
-    col().w_full().pt(80.0).items_center().child(
-        text("What are we building?")
-            .font(TextStyle {
-                size: 20.0,
-                ..k.ty.body_medium
-            })
-            .color(k.c.text_muted),
-    )
+fn hero(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
+    col()
+        .w_full()
+        .items_center()
+        .gap(12.0)
+        .child(
+            text("What are we building?")
+                .font(TextStyle {
+                    size: 20.0,
+                    ..k.ty.body_medium
+                })
+                .color(k.c.text_muted),
+        )
+        .child(super::project::picker(page, k, layer))
 }
 
 #[derive(Clone, Copy)]

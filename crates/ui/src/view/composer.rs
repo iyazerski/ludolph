@@ -189,7 +189,7 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         .gap(12.0)
         .px(6.0)
         .center_y()
-        .child(meta(page, k, layer))
+        .child(meta(page, k))
         .child(rune::spacer())
         .child(context(page, k));
     dock.child(footer)
@@ -459,11 +459,8 @@ fn model_picker(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El 
     out
 }
 
-fn meta(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
-    let mut out = row().gap(8.0).center_y().min_w(0.0).shrink();
-    if page.draft().is_some() {
-        out = out.child(super::project::picker(page, k, layer));
-    }
+fn meta(page: &ChatPage, k: &Kit) -> El {
+    let out = row().gap(8.0).center_y().min_w(0.0).shrink();
     let Some(info) = &page.info else { return out };
     if info.checkout.is_none() {
         return out;
