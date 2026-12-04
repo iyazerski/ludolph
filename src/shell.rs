@@ -14,7 +14,9 @@ const MARK: &str = "_PIRON_ENV_";
 const SKIP: [&str; 4] = ["PWD", "OLDPWD", "SHLVL", "_"];
 
 /// Add the login shell's environment to the engine's from now on, or keep
-/// the inherited one alone if it can't be read.
+/// the inherited one alone if it can't be read. Also ensures standard user bin
+/// folders (~/.local/bin, $XDG_BIN_HOME) are on PATH so tools installed by
+/// Piron (such as browse and cua-driver) work without restarting.
 ///
 /// # Safety
 ///
@@ -29,6 +31,41 @@ pub unsafe fn adopt_login_env() {
         }
         Err(e) => eprintln!("keeping the inherited environment: {e:#}"),
     }
+    if let Some(path) = augmented_path(
+        std::env::var_os("PATH").as_deref(),
+        std::env::var_os("XDG_BIN_HOME").as_deref(),
+        std::env::var_os("HOME").as_deref(),
+    ) {
+        // SAFETY: the caller promises there's only this thread.
+        unsafe { std::env::set_var("PATH", path) };
+    }
+}
+
+fn augmented_path(
+    current: Option<&std::ffi::OsStr>,
+    xdg_bin: Option<&std::ffi::OsStr>,
+    home: Option<&std::ffi::OsStr>,
+) -> Option<std::ffi::OsString> {
+    let mut dirs: Vec<PathBuf> = current
+        .map(std::env::split_paths)
+        .into_iter()
+        .flatten()
+        .collect();
+    let mut extras = Vec::new();
+    if let Some(dir) = xdg_bin.filter(|d| !d.is_empty()) {
+        extras.push(PathBuf::from(dir));
+    }
+    if let Some(home) = home.filter(|h| !h.is_empty()) {
+        extras.push(PathBuf::from(home).join(".local/bin"));
+    }
+    let mut changed = false;
+    for extra in extras {
+        if !dirs.iter().any(|d| d == &extra) {
+            dirs.push(extra);
+            changed = true;
+        }
+    }
+    changed.then(|| std::env::join_paths(dirs).ok()).flatten()
 }
 
 fn login_env() -> Result<Vec<(String, String)>> {
@@ -92,4 +129,32 @@ fn user_shell() -> Option<PathBuf> {
     // SAFETY: `pw_shell` is a NUL-terminated string in that record.
     let shell = unsafe { CStr::from_ptr(record.pw_shell) };
     Some(PathBuf::from(shell.to_str().ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+    use std::path::PathBuf;
+
+    use super::augmented_path;
+
+    #[test]
+    fn augmented_path_appends_missing_local_bin_without_duplicating() {
+        let out = augmented_path(
+            Some(OsStr::new("/usr/bin:/bin")),
+            None,
+            Some(OsStr::new("/Users/alice")),
+        )
+        .expect("appended ~/.local/bin");
+        let parts: Vec<PathBuf> = std::env::split_paths(&out).collect();
+        assert_eq!(
+            parts,
+            vec![
+                PathBuf::from("/usr/bin"),
+                PathBuf::from("/bin"),
+                PathBuf::from("/Users/alice/.local/bin"),
+            ]
+        );
+        assert!(augmented_path(Some(&out), None, Some(OsStr::new("/Users/alice"))).is_none());
+    }
 }
