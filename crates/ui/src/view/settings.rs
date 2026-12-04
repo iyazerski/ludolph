@@ -3,15 +3,16 @@ use rune::{
 };
 use rune_kit::shell::{Sidebar, SidebarRow};
 use rune_kit::{
-    Button, ButtonVariant, Combobox, ComboboxOption, Kit, Placement, SegmentedControl,
-    ShortcutRecorder, Switch, TextInput, shortcut_error_message,
+    Button, ButtonVariant, Combobox, ComboboxOption, IconButton, IconButtonVariant, Kit, Placement,
+    SegmentedControl, ShortcutRecorder, Switch, TextArea, TextInput, shortcut_error_message,
 };
 
 use super::model_selector::{ModelOption, ModelSelector, model_options};
 use super::widgets::{self, busy, dot};
 use super::{icons, theme};
 use crate::app::{
-    Catalog, ModelSelectorState, Outcome, PiState, QR_SIZE, Section, SettingsPage, State, Update,
+    AddMcpForm, AddMcpKind, Catalog, ModelSelectorState, Outcome, PiState, QR_SIZE, Section,
+    SettingsPage, State, Update,
 };
 use crate::data::{
     Account, AgentTool, LinkStatus, McpServer, McpState, Model, Notify, Pairing, PromptKind,
@@ -990,9 +991,14 @@ fn mcp(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
     let refresh = if state.op.is_loading() {
         busy(14.0, k)
     } else {
-        action_link(k, "Refresh", "Refresh", false, busy_all, None, |s, _| {
-            s.load_mcp_servers();
-        })
+        IconButton::new(&icons::REFRESH)
+            .variant(IconButtonVariant::GhostMuted)
+            .label("Refresh MCP servers")
+            .help("Refresh")
+            .disabled(busy_all)
+            .on_press(State::load_mcp_servers)
+            .build(k)
+            .key("refresh-mcp-servers")
     };
     let list = match &state.list {
         None => return (loading(k), None),
@@ -1025,44 +1031,222 @@ fn mcp(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
         out = out.child(inset(k, rows));
     }
 
-    if list.servers.is_empty() {
-        if list.errors.is_empty() {
-            out = out.child(failed(
-                k,
-                "No MCP servers configured. Add them to ~/.pi/agent/mcp.json.".to_owned(),
-            ));
-        }
-        return (out, Some(refresh));
-    }
-
-    let enabled = list.servers.iter().filter(|s| s.enabled).count();
-    let mut rows = Vec::with_capacity(list.servers.len());
-    for server in &list.servers {
-        let active_for_server =
-            state.sign_in.state.provider.as_deref() == Some(server.name.as_str());
-        let mut entry = col().w_full().child(mcp_row(page, server, k));
-        if active_for_server {
-            entry = entry.child(
-                col()
-                    .w_full()
-                    .pb(8.0)
-                    .child(inset(k, mcp_sign_in_rows(page, &server.name, k))),
-            );
-        }
-        rows.push(entry);
-    }
-
-    let body = out.child(
-        section(
+    let mut body = col().w_full();
+    if let Some(form) = &state.add {
+        body = body.child(col().w_full().py(10.0).key("mcp-add-form").child(inset(
             k,
-            "Configured servers",
-            Some(format!("{enabled} of {} enabled", list.servers.len())),
-            None,
-            divided_rows(k, rows),
-        )
-        .key("mcp-servers"),
-    );
+            mcp_add_rows(form, state.op.is_adding(), busy_all, k),
+        )));
+        if !list.servers.is_empty() {
+            body = body.child(hairline(k));
+        }
+    }
+
+    if list.servers.is_empty() {
+        if state.add.is_none() && list.errors.is_empty() {
+            body = body.child(col().w_full().py(14.0).child(failed(
+                k,
+                "No MCP servers configured. Add one here or in ~/.pi/agent/mcp.json.".to_owned(),
+            )));
+        }
+    } else {
+        let mut rows = Vec::with_capacity(list.servers.len());
+        for server in &list.servers {
+            let active_for_server =
+                state.sign_in.state.provider.as_deref() == Some(server.name.as_str());
+            let mut entry = col().w_full().child(mcp_row(page, server, k));
+            if active_for_server {
+                entry = entry.child(
+                    col()
+                        .w_full()
+                        .pb(8.0)
+                        .child(inset(k, mcp_sign_in_rows(page, &server.name, k))),
+                );
+            }
+            rows.push(entry);
+        }
+        body = body.child(divided_rows(k, rows));
+    }
+
+    let add = state.add.is_none().then(|| {
+        Button::new("Add server")
+            .icon(&icons::PLUS)
+            .variant(ButtonVariant::Ghost)
+            .disabled(busy_all)
+            .on_press_tx(|s: &mut State, tx: &mut Tx| {
+                s.open_add_mcp_server();
+                tx.scroll_into_view("mcp-add-form");
+            })
+            .build(k)
+            .key("add-mcp-server")
+    });
+
+    let body = out.child(section(k, "Configured servers", None, add, body).key("mcp-servers"));
     (body, Some(refresh))
+}
+
+fn add_mcp_form(s: &mut State) -> &mut AddMcpForm {
+    s.settings_page_mut()
+        .expect("the field is on the settings page")
+        .mcp
+        .add
+        .as_mut()
+        .expect("the add MCP server form is open")
+}
+
+fn mcp_add_rows(form: &AddMcpForm, saving: bool, busy_all: bool, k: &Kit) -> Vec<El> {
+    let mut picker = SegmentedControl::new(
+        &["HTTP", "Command"],
+        Some(match form.kind {
+            AddMcpKind::Http => 0,
+            AddMcpKind::Command => 1,
+        }),
+    )
+    .label("Server type")
+    .width(Some(CONTROL))
+    .on_pick(|s: &mut State, i, _| {
+        s.set_add_mcp_kind(if i == 0 {
+            AddMcpKind::Http
+        } else {
+            AddMcpKind::Command
+        });
+    });
+    if busy_all {
+        picker = picker
+            .segment_state(0, rune_kit::State::Disabled)
+            .segment_state(1, rune_kit::State::Disabled);
+    }
+
+    let name_field = TextInput::new(&form.name)
+        .label("Server name")
+        .placeholder(match form.kind {
+            AddMcpKind::Http => "sentry",
+            AddMcpKind::Command => "filesystem",
+        })
+        .width(Some(CONTROL))
+        .disabled(saving)
+        .on_edit(|s: &mut State| &mut add_mcp_form(s).name)
+        .on_change(|s: &mut State, _| s.clear_add_mcp_error())
+        .on_submit(|s: &mut State, _| s.add_mcp_server())
+        .build(k)
+        .key("mcp-add-name");
+
+    let mut fields = col()
+        .w_full()
+        .child(wide_row(k, "Type", None, picker.build(k)))
+        .child(wide_row(
+            k,
+            "Name",
+            Some("Letters, numbers, _, and -."),
+            name_field,
+        ));
+
+    match form.kind {
+        AddMcpKind::Http => {
+            let url_field = TextInput::new(&form.url)
+                .label("Server URL")
+                .placeholder("https://example.com/mcp")
+                .width(Some(CONTROL))
+                .disabled(saving)
+                .on_edit(|s: &mut State| &mut add_mcp_form(s).url)
+                .on_change(|s: &mut State, _| s.clear_add_mcp_error())
+                .on_submit(|s: &mut State, _| s.add_mcp_server())
+                .build(k)
+                .key("mcp-add-url");
+            let headers_field = TextArea::new(&form.headers)
+                .label("HTTP headers")
+                .placeholder("Authorization: Bearer ${API_TOKEN}")
+                .width(Some(CONTROL))
+                .auto_grow(2, 5)
+                .disabled(saving)
+                .on_edit(|s: &mut State| &mut add_mcp_form(s).headers)
+                .on_change(|s: &mut State, _| s.clear_add_mcp_error())
+                .on_submit(|s: &mut State, _| s.add_mcp_server())
+                .build(k)
+                .key("mcp-add-headers");
+            fields = fields
+                .child(wide_row(
+                    k,
+                    "URL",
+                    Some("Streamable HTTP endpoint."),
+                    url_field,
+                ))
+                .child(wide_row(
+                    k,
+                    "Headers",
+                    Some("Optional. One Name: value per line. Leave blank for OAuth."),
+                    headers_field,
+                ));
+        }
+        AddMcpKind::Command => {
+            let command_field = TextInput::new(&form.command)
+                .label("Server command")
+                .placeholder("npx -y @modelcontextprotocol/server-filesystem .")
+                .width(Some(CONTROL))
+                .disabled(saving)
+                .on_edit(|s: &mut State| &mut add_mcp_form(s).command)
+                .on_change(|s: &mut State, _| s.clear_add_mcp_error())
+                .on_submit(|s: &mut State, _| s.add_mcp_server())
+                .build(k)
+                .key("mcp-add-command");
+            let env_field = TextArea::new(&form.env)
+                .label("Environment variables")
+                .placeholder("API_KEY=${MY_API_KEY}")
+                .width(Some(CONTROL))
+                .auto_grow(2, 5)
+                .disabled(saving)
+                .on_edit(|s: &mut State| &mut add_mcp_form(s).env)
+                .on_change(|s: &mut State, _| s.clear_add_mcp_error())
+                .on_submit(|s: &mut State, _| s.add_mcp_server())
+                .build(k)
+                .key("mcp-add-env");
+            fields = fields
+                .child(wide_row(
+                    k,
+                    "Command",
+                    Some("Executable and arguments."),
+                    command_field,
+                ))
+                .child(wide_row(
+                    k,
+                    "Environment",
+                    Some("Optional. One KEY=VALUE per line."),
+                    env_field,
+                ));
+        }
+    }
+
+    let mut rows = vec![fields];
+    if let Some(why) = &form.error {
+        rows.push(row().w_full().child(line(k, why.clone(), k.c.danger.fg)));
+    }
+    if saving {
+        rows.push(inline_row(
+            line(k, "Adding server…".to_owned(), k.c.text_muted),
+            busy(16.0, k),
+        ));
+    } else {
+        let can_submit = !busy_all
+            && !form.name.text.trim().is_empty()
+            && match form.kind {
+                AddMcpKind::Http => !form.url.text.trim().is_empty(),
+                AddMcpKind::Command => !form.command.text.trim().is_empty(),
+            };
+        let cancel = action_link(k, "Cancel", "Cancel", true, false, None, |s, _| {
+            s.close_add_mcp_server();
+        });
+        let submit = Button::new("Add server")
+            .variant(ButtonVariant::Neutral)
+            .disabled(!can_submit)
+            .on_press(State::add_mcp_server)
+            .build(k)
+            .key("mcp-add-submit");
+        rows.push(inline_row(
+            el().grow(1.0),
+            row().center_y().gap(12.0).child(cancel).child(submit),
+        ));
+    }
+    rows
 }
 
 fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {

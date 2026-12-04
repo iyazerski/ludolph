@@ -1941,7 +1941,20 @@ fn mcp_settings_shows_tool_counts_toggles_and_auth_controls() {
 
     let elements = ui.elements();
     let texts: Vec<&str> = elements.iter().filter_map(|e| e.text.as_deref()).collect();
-    assert!(texts.contains(&"3 of 4 enabled"), "{texts:?}");
+    assert!(!texts.contains(&"3 of 4 enabled"), "{texts:?}");
+    assert!(!texts.contains(&"Refresh"), "{texts:?}");
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.key.as_deref() == Some("refresh-mcp-servers")),
+        "expected refresh icon button in MCP page header"
+    );
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.key.as_deref() == Some("add-mcp-server")),
+        "expected Add server button in Configured servers header"
+    );
     assert!(texts.contains(&"3 tools"), "{texts:?}");
     assert!(texts.contains(&"1 tool"), "{texts:?}");
     assert!(texts.contains(&"Needs sign-in"), "{texts:?}");
@@ -2088,6 +2101,142 @@ fn mcp_settings_shows_tool_counts_toggles_and_auth_controls() {
             page.mcp.op.is_loading(),
             "terminal MCP sign-in error must still trigger a list refresh"
         );
+    });
+}
+
+#[test]
+fn mcp_settings_add_server_form_flow() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| {
+        s.open_settings();
+        s.show_settings_section(Section::Mcp);
+        let page = s.settings_page_mut().unwrap();
+        page.mcp.op = super::settings::McpOp::Idle;
+        page.mcp.list = Some(Ok(crate::data::McpList {
+            servers: vec![crate::data::McpServer {
+                name: "sentry".into(),
+                enabled: true,
+                state: crate::data::McpState::Connected,
+                transport: "https://mcp.sentry.dev/mcp".into(),
+                tools: vec!["search".into()],
+                oauth: true,
+                has_stored_auth: true,
+                auth_provider: None,
+                error: None,
+            }],
+            errors: Vec::new(),
+        }));
+    });
+    settle(&mut ui);
+
+    let add_btn = ui
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("add-mcp-server"))
+        .expect("Add server button");
+    click(&mut ui, &add_btn);
+
+    let open_elements = ui.elements();
+    assert!(
+        open_elements
+            .iter()
+            .any(|e| e.key.as_deref() == Some("mcp-add-form")),
+        "clicking Add server must open the inline add form"
+    );
+    assert!(
+        !open_elements
+            .iter()
+            .any(|e| e.key.as_deref() == Some("add-mcp-server")),
+        "header Add server button should hide while form is open"
+    );
+
+    // Duplicate name is rejected without leaving Idle.
+    ui.update(|s, _| {
+        let form = s.settings_page_mut().unwrap().mcp.add.as_mut().unwrap();
+        form.name.replace_text("sentry");
+        form.url.replace_text("https://example.com/mcp");
+        s.add_mcp_server();
+    });
+    settle(&mut ui);
+    ui.update(|s, _| {
+        let mcp = &s.settings_page().unwrap().mcp;
+        assert!(!mcp.op.is_busy());
+        assert!(
+            mcp.add
+                .as_ref()
+                .unwrap()
+                .error
+                .as_deref()
+                .is_some_and(|e| e.contains("already exists"))
+        );
+    });
+
+    // Switch to Command mode and verify unclosed quote validation, then valid submit.
+    ui.update(|s, _| {
+        s.set_add_mcp_kind(super::AddMcpKind::Command);
+        let form = s.settings_page_mut().unwrap().mcp.add.as_mut().unwrap();
+        assert!(form.error.is_none());
+        form.name.replace_text("filesystem");
+        form.command.replace_text("npx \"unterminated");
+        s.add_mcp_server();
+    });
+    settle(&mut ui);
+    ui.update(|s, _| {
+        let mcp = &s.settings_page().unwrap().mcp;
+        assert!(!mcp.op.is_busy());
+        assert!(
+            mcp.add
+                .as_ref()
+                .unwrap()
+                .error
+                .as_deref()
+                .is_some_and(|e| e.contains("unclosed double quote"))
+        );
+    });
+
+    // Escape closes the add form while keeping Settings open.
+    let esc = rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: rune::Mods::default(),
+    };
+    ui.update(|s, tx| {
+        assert!(crate::view::on_key(s, &esc, tx));
+    });
+    settle(&mut ui);
+    ui.update(|s, _| {
+        let page = s.settings_page().expect("settings must stay open");
+        assert!(page.mcp.add.is_none(), "Escape must close the add form");
+    });
+
+    // Empty server list still offers the Add server button and submits valid HTTP config.
+    ui.update(|s, _| {
+        let page = s.settings_page_mut().unwrap();
+        page.mcp.list = Some(Ok(crate::data::McpList {
+            servers: Vec::new(),
+            errors: Vec::new(),
+        }));
+    });
+    settle(&mut ui);
+    let add_empty = ui
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("add-mcp-server"))
+        .expect("Add server button when list is empty");
+    click(&mut ui, &add_empty);
+
+    ui.update(|s, _| {
+        let form = s.settings_page_mut().unwrap().mcp.add.as_mut().unwrap();
+        form.name.replace_text("docs");
+        form.url.replace_text("https://docs.example.com/mcp");
+        form.headers
+            .replace_text("Authorization: Bearer ${DOCS_TOKEN}");
+        s.add_mcp_server();
+    });
+    settle(&mut ui);
+    ui.update(|s, _| {
+        let mcp = &s.settings_page().unwrap().mcp;
+        assert!(mcp.op.is_adding());
+        assert!(mcp.add.as_ref().unwrap().error.is_none());
     });
 }
 

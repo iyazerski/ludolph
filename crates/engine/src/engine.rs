@@ -1267,6 +1267,15 @@ impl Engine {
         mcp::list(&config.pi, &config.agent_dir()).await
     }
 
+    pub async fn add_mcp_server(&self, spec: mcp::AddMcpServer) -> Result<mcp::McpList> {
+        let _one = self.0.mcp_servers.lock().await;
+        let dir = self.0.config.agent_dir();
+        tokio::task::spawn_blocking(move || mcp::add(&dir, spec))
+            .await
+            .context("saving MCP server")??;
+        self.mcp_servers().await
+    }
+
     pub async fn set_mcp_server(&self, server: &str, enabled: bool) -> Result<mcp::McpList> {
         let _one = self.0.mcp_servers.lock().await;
         self.pi_setup(json!({"topic": "setMcpEnabled", "server": server, "enabled": enabled}))
