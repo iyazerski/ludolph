@@ -1,44 +1,19 @@
 import { expect, test } from "bun:test";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ExtensionAPI, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import hints, { type HintKind } from "../lib/tool-hints.ts";
 import { assistant, withTestSession } from "./helpers.ts";
 
-test("hints account switching only for failed gh auth and access commands", async () => {
-	const cases: [string, string, boolean, boolean][] = [
-		["gh api repos/owner/repo", "gh: Not Found (HTTP 404)", true, true],
-		["gh repo view owner/repo", "GraphQL: Could not resolve to a Repository with the name 'owner/repo'. (repository)", true, true],
-		["gh api user", "gh: Bad credentials (HTTP 401)", true, true],
-		["gh pr create", "GraphQL: Resource not accessible by integration (createPullRequest)", true, true],
-		["gh api repos/owner/repo", "gh: Forbidden (HTTP 403)", true, true],
-		["gh repo clone owner/repo", "remote: Repository not found.", true, true],
-		["gh event listen --resource https://github.com/o/r/pull/1", "event subscriptions are in preview and not enabled for this account: HTTP 403", true, false],
-		["gh api --method POST repos/o/r/branches/main/rename", "gh: Must have admin access to rename protected branches. (HTTP 403)", true, false],
-		["gh api repos/o/r/actions/runners", "gh: You must have the repository runners fine-grained permission. (HTTP 403)", true, false],
-		["GH_TOKEN=$T gh run rerun \"$run_id\" -R o/r", "HTTP 404: Not Found", true, false],
-		["gh api user", "HTTP 500: Internal Server Error", true, false],
-		["gh api user", "HTTP 404", false, false],
-		["curl --fail https://example.com", "HTTP 403", true, false],
-		["ssh host gh api user", "HTTP 401", true, false],
-	];
-	for (const [command, output, isError, expected] of cases) {
-		await withTestSession([hints], async (session) => {
-			const result = await session.extensionRunner.emitToolResult({
-				type: "tool_result", toolName: "bash", toolCallId: "call",
-				input: { command }, content: [{ type: "text", text: output }], isError, details: undefined,
-			});
-			expect(JSON.stringify(result?.content ?? []).includes("Hint [github]"), command + ": " + output).toBe(expected);
-		});
-	}
-});
-
-test("surfaces nested gh failures and recovery hints on the codemode result while preserving structured output", async () => {
+test("surfaces nested bash output and edit recovery hints on the codemode result while preserving structured output", async () => {
+	const truncation = { content: "", truncated: true, truncatedBy: "lines", totalLines: 5000, totalBytes: 1, outputLines: 2000,
+		outputBytes: 1, lastLinePartial: false, firstLineExceedsLimit: false, maxLines: 2000, maxBytes: 51200 } as const;
 	await withTestSession([hints], async (session) => {
 		const runner = session.extensionRunner;
 		await runner.emitToolResult({
 			type: "tool_result", toolName: "bash", toolCallId: "script/1", parentToolCallId: "script",
-			input: { command: "gh repo view owner/repo" }, content: [{ type: "text", text: "gh: Not Found (HTTP 404)" }], isError: true, details: undefined,
+			input: { command: "cargo test" }, content: [], isError: false, details: { truncation },
 		});
 		await runner.emitToolResult({
 			type: "tool_result", toolName: "edit", toolCallId: "script/2", parentToolCallId: "script",
@@ -50,9 +25,57 @@ test("surfaces nested gh failures and recovery hints on the codemode result whil
 		});
 		expect(result?.structuredContent).toEqual({ ok: true });
 		const text = JSON.stringify(result?.content ?? []);
-		expect(text).toContain("Hint [github]");
+		expect(text).toContain("Hint [output]");
 		expect(text).toContain("Hint [recovery]");
 	});
+});
+
+test("adapts output and parallel hints to rg and codemode availability", async () => {
+	const truncation = { content: "", truncated: true, truncatedBy: "lines", totalLines: 5000, totalBytes: 1, outputLines: 2000,
+		outputBytes: 1, lastLinePartial: false, firstLineExceedsLimit: false, maxLines: 2000, maxBytes: 51200 } as const;
+	const prevPath = process.env.PATH;
+	const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
+	try {
+		await withTestSession([hints], async (session, root) => {
+			process.env.PATH = join(root, "empty-bin");
+			process.env.PI_CODING_AGENT_DIR = root;
+			const runner = session.extensionRunner;
+			const outRes = await runner.emitToolResult({
+				type: "tool_result", toolName: "bash", toolCallId: "b1",
+				input: { command: "cat log" }, content: [], isError: false, details: { truncation },
+			});
+			expect(JSON.stringify(outRes?.content ?? [])).not.toContain("rg -m");
+
+			const file = join(root, "file.ts");
+			session.sessionManager.appendMessage(assistant([
+				{ type: "toolCall", id: "edit", name: "edit", arguments: { path: file } },
+				{ type: "toolCall", id: "read", name: "read", arguments: { path: file } },
+			]));
+			const blocked = await runner.emitToolCall({ type: "tool_call", toolName: "read", toolCallId: "read", input: { path: file } });
+			expect(blocked?.block).toBe(true);
+			expect(blocked?.reason).not.toContain("codemode");
+		});
+
+		await withTestSession([hints], async (session, root) => {
+			const bin = join(root, "bin");
+			await mkdir(bin, { recursive: true });
+			const rg = join(bin, "rg");
+			await writeFile(rg, "#!/bin/sh\n");
+			await chmod(rg, 0o755);
+			process.env.PATH = join(root, "empty-bin");
+			process.env.PI_CODING_AGENT_DIR = root;
+			const outRes = await session.extensionRunner.emitToolResult({
+				type: "tool_result", toolName: "bash", toolCallId: "b1",
+				input: { command: "cat log" }, content: [], isError: false, details: { truncation },
+			});
+			expect(JSON.stringify(outRes?.content ?? [])).toContain("rg -m");
+		});
+	} finally {
+		if (prevPath === undefined) delete process.env.PATH;
+		else process.env.PATH = prevPath;
+		if (prevAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = prevAgentDir;
+	}
 });
 
 test("hints on oversized unchanged edit context and truncated bash or codemode output", async () => {

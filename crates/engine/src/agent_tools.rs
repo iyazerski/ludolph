@@ -6,6 +6,7 @@
 //! terminal pi sees it too.
 
 use std::fmt;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
@@ -25,6 +26,177 @@ const BROWSE_STORE: &str =
 const WEB_ACCESS_PACKAGE: &str = "pi-web-access";
 const WEB_ACCESS_SOURCE: &str = "npm:pi-web-access";
 const WEB_ACCESS_REGISTRY: &str = "https://registry.npmjs.org/pi-web-access/latest";
+
+struct SearchTool {
+    binary: &'static str,
+    repo: &'static str,
+    tag_prefix: &'static str,
+    asset_prefix: &'static str,
+}
+
+const SEARCH_TOOLS: [SearchTool; 2] = [
+    SearchTool {
+        binary: "rg",
+        repo: "BurntSushi/ripgrep",
+        tag_prefix: "",
+        asset_prefix: "ripgrep-",
+    },
+    SearchTool {
+        binary: "fd",
+        repo: "sharkdp/fd",
+        tag_prefix: "v",
+        asset_prefix: "fd-v",
+    },
+];
+
+/// Ensure `rg` and `fd` are available in pi's managed `bin/` folder when not already on `PATH`.
+/// Terminal pi downloads them in interactive mode, not RPC mode, so Piron runs this on engine start.
+pub async fn ensure_search_tools(agent_dir: PathBuf) {
+    if is_offline() {
+        return;
+    }
+    let Some(target) = search_tool_target() else {
+        return;
+    };
+    let bin_dir = agent_dir.join("bin");
+    let (rg, fd) = tokio::join!(
+        ensure_search_tool(&SEARCH_TOOLS[0], &bin_dir, target),
+        ensure_search_tool(&SEARCH_TOOLS[1], &bin_dir, target),
+    );
+    for (tool, result) in [(&SEARCH_TOOLS[0], rg), (&SEARCH_TOOLS[1], fd)] {
+        if let Err(e) = result {
+            eprintln!("installing {}: {e:#}", tool.binary);
+        }
+    }
+}
+
+fn is_offline() -> bool {
+    std::env::var("PI_OFFLINE")
+        .is_ok_and(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+}
+
+const fn search_tool_target() -> Option<&'static str> {
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        Some("aarch64-apple-darwin")
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        Some("x86_64-apple-darwin")
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Some("x86_64-unknown-linux-musl")
+    } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        Some("aarch64-unknown-linux-musl")
+    } else {
+        None
+    }
+}
+
+fn is_executable(path: &Path) -> bool {
+    std::fs::metadata(path)
+        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+}
+
+fn has_command(name: &str, bin_dir: &Path) -> bool {
+    if is_executable(&bin_dir.join(name)) {
+        return true;
+    }
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&path).any(|dir| is_executable(&dir.join(name)))
+}
+
+fn parse_github_release_tag(redirect_url: &str) -> Option<String> {
+    let (_, rest) = redirect_url.split_once("/releases/tag/")?;
+    let raw = rest.split(['?', '#']).next()?.trim().trim_end_matches('/');
+    if raw.is_empty() || raw.contains('/') {
+        return None;
+    }
+    let version = raw.strip_prefix('v').unwrap_or(raw);
+    (!version.is_empty()).then(|| version.to_owned())
+}
+
+fn search_tool_url(tool: &SearchTool, version: &str, target: &str) -> (String, String) {
+    let asset = format!("{}{version}-{target}.tar.gz", tool.asset_prefix);
+    let url = format!(
+        "https://github.com/{}/releases/download/{}{version}/{asset}",
+        tool.repo, tool.tag_prefix
+    );
+    (asset, url)
+}
+
+fn find_file(root: &Path, name: &str) -> Option<PathBuf> {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|t| t.is_file())
+                && entry.file_name().to_str() == Some(name)
+            {
+                return Some(path);
+            }
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                stack.push(path);
+            }
+        }
+    }
+    None
+}
+
+async fn ensure_search_tool(tool: &SearchTool, bin_dir: &Path, target: &str) -> Result<()> {
+    if has_command(tool.binary, bin_dir) {
+        return Ok(());
+    }
+    // Newer fd releases dropped macOS x86_64 binaries; match pi's pinned version.
+    let version = if tool.binary == "fd" && target == "x86_64-apple-darwin" {
+        "10.3.0".to_owned()
+    } else {
+        let latest = format!("https://github.com/{}/releases/latest", tool.repo);
+        let redirect = run(Command::new("curl").args([
+            "-fsSI",
+            "-o",
+            "/dev/null",
+            "-w",
+            "%{redirect_url}",
+            "--max-time",
+            "15",
+            &latest,
+        ]))
+        .await
+        .with_context(|| format!("resolving latest {} release", tool.repo))?;
+        parse_github_release_tag(&redirect)
+            .with_context(|| format!("unexpected redirect for {}: {redirect:?}", tool.repo))?
+    };
+
+    let (asset, url) = search_tool_url(tool, &version, target);
+    std::fs::create_dir_all(bin_dir).with_context(|| format!("creating {}", bin_dir.display()))?;
+    let work = tempfile::tempdir_in(bin_dir).context("creating temp dir")?;
+    let archive = work.path().join(&asset);
+    run(Command::new("curl")
+        .args(["-fsSL", "--max-time", "120", &url, "-o"])
+        .arg(&archive))
+    .await
+    .with_context(|| format!("downloading {asset}"))?;
+
+    let extract = work.path().join("extract");
+    std::fs::create_dir(&extract).context("creating extract dir")?;
+    run(Command::new("tar")
+        .arg("-xzf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(&extract))
+    .await
+    .with_context(|| format!("extracting {asset}"))?;
+
+    let found = find_file(&extract, tool.binary)
+        .with_context(|| format!("{} not found inside {asset}", tool.binary))?;
+    std::fs::set_permissions(&found, std::fs::Permissions::from_mode(0o755))
+        .with_context(|| format!("marking {} executable", tool.binary))?;
+    std::fs::rename(&found, bin_dir.join(tool.binary))
+        .with_context(|| format!("installing {} into {}", tool.binary, bin_dir.display()))?;
+    Ok(())
+}
 
 pub fn pi_options(dir: &Path, settings: &Settings) -> (Vec<PathBuf>, Vec<(String, String)>) {
     // Keep background-jobs.js loaded so /piron-job-result still delivers in-flight continuations.
@@ -755,8 +927,9 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{
-        Status, WebPackageKind, is_newer_semver, parse_browse_available, parse_version,
-        parse_web_access_source, web_installed_version, web_status,
+        SEARCH_TOOLS, Status, WebPackageKind, is_newer_semver, parse_browse_available,
+        parse_github_release_tag, parse_version, parse_web_access_source, search_tool_url,
+        web_installed_version, web_status,
     };
 
     #[test]
@@ -839,5 +1012,40 @@ mod tests {
         assert!(is_newer_semver("0.49.0", "0.48.0"));
         assert!(!is_newer_semver("0.48.0", "0.48.0"));
         assert!(!is_newer_semver("0.47.9", "0.48.0"));
+    }
+
+    #[test]
+    fn parses_search_tool_releases_and_urls() {
+        assert_eq!(
+            parse_github_release_tag("https://github.com/BurntSushi/ripgrep/releases/tag/16.0.0")
+                .as_deref(),
+            Some("16.0.0")
+        );
+        assert_eq!(
+            parse_github_release_tag(
+                "https://github.com/sharkdp/fd/releases/tag/v10.5.2
+"
+            )
+            .as_deref(),
+            Some("10.5.2")
+        );
+        assert_eq!(
+            parse_github_release_tag("https://github.com/sharkdp/fd/releases"),
+            None
+        );
+        assert_eq!(
+            search_tool_url(&SEARCH_TOOLS[0], "16.0.0", "aarch64-apple-darwin"),
+            (
+                "ripgrep-16.0.0-aarch64-apple-darwin.tar.gz".to_owned(),
+                "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-aarch64-apple-darwin.tar.gz".to_owned(),
+            )
+        );
+        assert_eq!(
+            search_tool_url(&SEARCH_TOOLS[1], "10.5.2", "x86_64-unknown-linux-musl"),
+            (
+                "fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz".to_owned(),
+                "https://github.com/sharkdp/fd/releases/download/v10.5.2/fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz".to_owned(),
+            )
+        );
     }
 }

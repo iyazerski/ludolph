@@ -35,6 +35,7 @@ pub unsafe fn adopt_login_env() {
         std::env::var_os("PATH").as_deref(),
         std::env::var_os("XDG_BIN_HOME").as_deref(),
         std::env::var_os("XDG_DATA_HOME").as_deref(),
+        std::env::var_os("PI_CODING_AGENT_DIR").as_deref(),
         std::env::var_os("HOME").as_deref(),
     ) {
         // SAFETY: the caller promises there's only this thread.
@@ -46,6 +47,7 @@ fn augmented_path(
     current: Option<&std::ffi::OsStr>,
     xdg_bin: Option<&std::ffi::OsStr>,
     xdg_data: Option<&std::ffi::OsStr>,
+    pi_agent_dir: Option<&std::ffi::OsStr>,
     home: Option<&std::ffi::OsStr>,
 ) -> Option<std::ffi::OsString> {
     let mut dirs: Vec<PathBuf> = current
@@ -59,6 +61,12 @@ fn augmented_path(
     }
     if let Some(home) = home.filter(|h| !h.is_empty()) {
         extras.push(PathBuf::from(home).join(".local/bin"));
+    }
+    // Managed search tools (rg, fd) live in pi's bin dir; keep it on PATH for engine-run jobs too.
+    if let Some(dir) = pi_agent_dir.filter(|d| !d.is_empty()) {
+        extras.push(PathBuf::from(dir).join("bin"));
+    } else if let Some(home) = home.filter(|h| !h.is_empty()) {
+        extras.push(PathBuf::from(home).join(".pi/agent/bin"));
     }
     // Piron's pi installer puts a standalone Node.js here when none was installed; keep it as a
     // fallback so `pi install` / `pi update` can run npm without a shell profile edit.
@@ -153,6 +161,7 @@ mod tests {
             Some(OsStr::new("/usr/bin:/bin")),
             None,
             None,
+            None,
             Some(OsStr::new("/Users/alice")),
         )
         .expect("appended user bin folders");
@@ -163,9 +172,19 @@ mod tests {
                 PathBuf::from("/usr/bin"),
                 PathBuf::from("/bin"),
                 PathBuf::from("/Users/alice/.local/bin"),
+                PathBuf::from("/Users/alice/.pi/agent/bin"),
                 PathBuf::from("/Users/alice/.local/share/pi-node/current/bin"),
             ]
         );
-        assert!(augmented_path(Some(&out), None, None, Some(OsStr::new("/Users/alice"))).is_none());
+        assert!(
+            augmented_path(
+                Some(&out),
+                None,
+                None,
+                None,
+                Some(OsStr::new("/Users/alice"))
+            )
+            .is_none()
+        );
     }
 }

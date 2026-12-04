@@ -85,6 +85,7 @@ test("exposes computer_use via codemode and merges GUI and web routing into tool
 			expect(sections.tool_routing).toContain("`tools.web_search()`");
 			expect(sections.tool_routing).toContain("`tools.computer_use` in `codemode`");
 			expect(sections.tool_routing).toContain("Prefer `browser_use` over `computer_use`");
+			expect(sections.tool_routing).toContain("prefer web tools over `browser_use`");
 			expect(result.systemPromptOptions.toolGuidelines.read).toEqual([]);
 			expect(result.systemPromptOptions.toolGuidelines.edit).toEqual(["Keep oldText exact."]);
 			expect(result.systemPromptOptions.toolGuidelines.write).toEqual([]);
@@ -102,5 +103,13 @@ test("exposes computer_use via codemode and merges GUI and web routing into tool
 			{ cwd: process.cwd(), selectedTools: session.getActiveToolNames() },
 		);
 		expect(result.systemPromptOptions.sections.tool_routing).not.toContain("Web tools (deferred, codemode only)");
+	});
+
+	await withTestSession([gui], async (session) => {
+		const result = await session.extensionRunner.emitBeforeAgentStart(
+			{ messageType: "user", prompt: "hi" },
+			{ cwd: process.cwd(), selectedTools: session.getActiveToolNames() },
+		);
+		expect(result.systemPromptOptions.sections.tool_routing).not.toContain("prefer web tools over `browser_use`");
 	});
 });
