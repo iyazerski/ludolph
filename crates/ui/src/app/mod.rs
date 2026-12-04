@@ -33,7 +33,7 @@ pub use self::page::{
     ChangeTarget, Changes, ChatPage, Existing, FileLinks, LEVELS_KEPT, Overlay, Pending,
     QuestionForm, SkillList, Target, Top, Voice,
 };
-pub use self::settings::{Outcome, QR_SIZE, Section, SettingsPage, Update};
+pub use self::settings::{AddMcpForm, AddMcpKind, Outcome, QR_SIZE, Section, SettingsPage, Update};
 pub use self::setup::{PiState, SetupState, Tour, TourStep};
 
 const LIST_LIMIT: usize = 200;

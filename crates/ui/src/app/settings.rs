@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
 use chrono::{TimeDelta, Utc};
@@ -122,6 +122,7 @@ pub enum McpOp {
     #[default]
     Idle,
     Loading(u64),
+    Adding(u64),
     Toggling(u64),
     SigningOut {
         id: u64,
@@ -133,7 +134,10 @@ impl McpOp {
     pub fn id(&self) -> Option<u64> {
         match self {
             Self::Idle => None,
-            Self::Loading(id) | Self::Toggling(id) | Self::SigningOut { id, .. } => Some(*id),
+            Self::Loading(id)
+            | Self::Adding(id)
+            | Self::Toggling(id)
+            | Self::SigningOut { id, .. } => Some(*id),
         }
     }
 
@@ -145,9 +149,31 @@ impl McpOp {
         matches!(self, Self::Loading(_))
     }
 
+    pub fn is_adding(&self) -> bool {
+        matches!(self, Self::Adding(_))
+    }
+
     pub fn signing_out(&self, server: &str) -> bool {
         matches!(self, Self::SigningOut { server: s, .. } if s == server)
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AddMcpKind {
+    #[default]
+    Http,
+    Command,
+}
+
+#[derive(Default)]
+pub struct AddMcpForm {
+    pub kind: AddMcpKind,
+    pub name: TextEdit,
+    pub url: TextEdit,
+    pub headers: TextEdit,
+    pub command: TextEdit,
+    pub env: TextEdit,
+    pub error: Option<String>,
 }
 
 /// pi's global MCP servers and their OAuth sign-in. Listing connects enabled servers, so they load
@@ -157,6 +183,7 @@ pub struct Mcp {
     pub list: Option<Result<McpList, String>>,
     pub op: McpOp,
     pub sign_in: SignInFlow,
+    pub add: Option<AddMcpForm>,
 }
 
 /// pi's providers and their sign-in. Listing them starts a pi, so they load when their section
@@ -819,6 +846,102 @@ impl State {
             self.fail(fail_title, e);
             self.load_mcp_servers();
         }
+    }
+
+    pub fn open_add_mcp_server(&mut self) {
+        if !self.mcp_idle() {
+            return;
+        }
+        let Some(page) = self.settings_page_mut() else {
+            return;
+        };
+        let mut form = AddMcpForm::default();
+        form.name.focused = true;
+        page.mcp.add = Some(form);
+    }
+
+    pub fn close_add_mcp_server(&mut self) {
+        let Some(page) = self.settings_page_mut() else {
+            return;
+        };
+        if page.mcp.op.is_adding() {
+            return;
+        }
+        page.mcp.add = None;
+    }
+
+    pub fn set_add_mcp_kind(&mut self, kind: AddMcpKind) {
+        if !self.mcp_idle() {
+            return;
+        }
+        if let Some(form) = self.settings_page_mut().and_then(|p| p.mcp.add.as_mut()) {
+            form.kind = kind;
+            form.error = None;
+        }
+    }
+
+    pub fn clear_add_mcp_error(&mut self) {
+        if let Some(form) = self.settings_page_mut().and_then(|p| p.mcp.add.as_mut()) {
+            form.error = None;
+        }
+    }
+
+    pub fn add_mcp_server(&mut self) {
+        if !self.mcp_idle() {
+            return;
+        }
+        let id = self.mcp_ops + 1;
+        let Some(page) = self.settings_page_mut() else {
+            return;
+        };
+        let existing: Vec<String> = page
+            .mcp
+            .list
+            .as_ref()
+            .and_then(|res| res.as_ref().ok())
+            .map(|list| list.servers.iter().map(|s| s.name.clone()).collect())
+            .unwrap_or_default();
+        let Some(form) = page.mcp.add.as_mut() else {
+            return;
+        };
+        let payload = match build_add_mcp_payload(form, &existing) {
+            Ok(payload) => {
+                form.error = None;
+                payload
+            }
+            Err(why) => {
+                form.error = Some(why);
+                return;
+            }
+        };
+        page.mcp.op = McpOp::Adding(id);
+        self.mcp_ops = id;
+        self.api.call(
+            "add_mcp_server",
+            payload,
+            move |s, result: Result<McpList, String>, _| {
+                let Some(page) = s.settings_page_mut() else {
+                    return;
+                };
+                if page.mcp.op != McpOp::Adding(id) {
+                    return;
+                }
+                page.mcp.op = McpOp::Idle;
+                match result {
+                    Ok(list) => {
+                        page.mcp.list = Some(Ok(list));
+                        page.mcp.add = None;
+                    }
+                    Err(why) => {
+                        if let Some(form) = page.mcp.add.as_mut() {
+                            form.error = Some(why);
+                        } else {
+                            s.fail("Couldn't add MCP server", why);
+                        }
+                    }
+                }
+            },
+        );
     }
 
     pub fn load_mcp_servers(&mut self) {
@@ -1718,6 +1841,181 @@ impl State {
             Window::Main => self.api.peer().clone(),
         }
     }
+}
+
+fn build_add_mcp_payload(form: &AddMcpForm, existing: &[String]) -> Result<Value, String> {
+    let name = form.name.text.trim();
+    if name.is_empty() {
+        return Err("Enter a server name.".to_owned());
+    }
+    if !name
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err("Server name can only use letters, numbers, `_`, and `-`.".to_owned());
+    }
+    if existing.iter().any(|s| s == name) {
+        return Err(format!("MCP server \"{name}\" already exists."));
+    }
+    let normalized = name.replace('-', "_");
+    if let Some(other) = existing.iter().find(|s| s.replace('-', "_") == normalized) {
+        return Err(format!(
+            "MCP server \"{name}\" conflicts with \"{other}\" (names can't differ only in `-` and `_`)."
+        ));
+    }
+
+    let transport = match form.kind {
+        AddMcpKind::Http => {
+            let url = form.url.text.trim();
+            let rest = url
+                .strip_prefix("https://")
+                .or_else(|| url.strip_prefix("http://"));
+            if rest.is_none_or(|r| r.is_empty() || r.chars().any(char::is_whitespace)) {
+                return Err("Enter an http:// or https:// URL.".to_owned());
+            }
+            let headers = parse_headers(&form.headers.text)?;
+            json!({
+                "type": "http",
+                "url": url,
+                "headers": headers,
+            })
+        }
+        AddMcpKind::Command => {
+            let parts = split_command(&form.command.text)?;
+            let Some((command, args)) = parts.split_first() else {
+                return Err("Enter a command.".to_owned());
+            };
+            let env = parse_env(&form.env.text)?;
+            json!({
+                "type": "stdio",
+                "command": command,
+                "args": args,
+                "env": env,
+            })
+        }
+    };
+
+    Ok(json!({
+        "name": name,
+        "transport": transport,
+    }))
+}
+
+fn split_command(input: &str) -> Result<Vec<String>, String> {
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut in_word = false;
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            c if c.is_ascii_whitespace() => {
+                if in_word {
+                    parts.push(std::mem::take(&mut current));
+                    in_word = false;
+                }
+            }
+            '\'' => {
+                in_word = true;
+                let mut closed = false;
+                for next in chars.by_ref() {
+                    if next == '\'' {
+                        closed = true;
+                        break;
+                    }
+                    current.push(next);
+                }
+                if !closed {
+                    return Err("Command has an unclosed single quote.".to_owned());
+                }
+            }
+            '"' => {
+                in_word = true;
+                let mut closed = false;
+                while let Some(next) = chars.next() {
+                    match next {
+                        '"' => {
+                            closed = true;
+                            break;
+                        }
+                        '\\' => match chars.peek().copied() {
+                            Some('"' | '\\') => current.push(chars.next().unwrap()),
+                            Some(_) => current.push('\\'),
+                            None => return Err("Command has an unclosed double quote.".to_owned()),
+                        },
+                        other => current.push(other),
+                    }
+                }
+                if !closed {
+                    return Err("Command has an unclosed double quote.".to_owned());
+                }
+            }
+            '\\' => {
+                let Some(next) = chars.next() else {
+                    return Err("Command ends with an unfinished escape.".to_owned());
+                };
+                in_word = true;
+                current.push(next);
+            }
+            other => {
+                in_word = true;
+                current.push(other);
+            }
+        }
+    }
+    if in_word {
+        parts.push(current);
+    }
+    Ok(parts)
+}
+
+fn parse_headers(input: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut headers = BTreeMap::new();
+    for raw in input.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let split = match line.find(':') {
+            Some(colon)
+                if !line[..colon].contains('=')
+                    && !line[..colon].chars().any(char::is_whitespace) =>
+            {
+                Some((&line[..colon], &line[colon + 1..]))
+            }
+            _ => line.split_once('='),
+        };
+        let Some((key, value)) = split else {
+            return Err("Headers must be Name: value, one per line.".to_owned());
+        };
+        let key = key.trim();
+        if key.is_empty() {
+            return Err("Headers must be Name: value, one per line.".to_owned());
+        }
+        if key.chars().any(char::is_whitespace) {
+            return Err(format!("Header name \"{key}\" can't contain spaces."));
+        }
+        headers.insert(key.to_owned(), value.trim().to_owned());
+    }
+    Ok(headers)
+}
+
+fn parse_env(input: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut env = BTreeMap::new();
+    for raw in input.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            return Err("Environment variables must be KEY=VALUE, one per line.".to_owned());
+        };
+        let key = key.trim();
+        if key.is_empty() || key.chars().any(char::is_whitespace) {
+            return Err("Environment variables must be KEY=VALUE, one per line.".to_owned());
+        }
+        env.insert(key.to_owned(), value.to_owned());
+    }
+    Ok(env)
 }
 
 fn qr_code(images: &rune::ImageCache, url: &str) -> Option<Image> {

@@ -24,7 +24,7 @@ use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Menu, Toast,
 };
 
-use super::app::{ChatPage, Overlay, Page, State, ToastKind, Window};
+use super::app::{ChatPage, Overlay, Page, Section, State, ToastKind, Window};
 use super::prefs::TextSize;
 
 pub const CORNER: f32 = 14.0;
@@ -245,6 +245,10 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
             return false;
         }
         if key.key == Key::Escape && page.close_open_picker() {
+            return true;
+        }
+        if key.key == Key::Escape && page.section == Section::Mcp && page.mcp.add.is_some() {
+            s.close_add_mcp_server();
             return true;
         }
         if key.key == Key::Escape || key.is_command('[') {

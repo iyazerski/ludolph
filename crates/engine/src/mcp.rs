@@ -4,7 +4,8 @@
 //! `~/.pi/agent/mcp.json`. OAuth sign-in runs through `pi-setup.js` instead so
 //! Piron's UI opens the browser and handles pasted redirect URLs.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
@@ -38,6 +39,30 @@ pub struct McpServer {
     pub has_stored_auth: bool,
     pub auth_provider: Option<String>,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AddMcpServer {
+    pub name: String,
+    pub transport: AddMcpTransport,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum AddMcpTransport {
+    Http {
+        url: String,
+        #[serde(default)]
+        headers: BTreeMap<String, String>,
+    },
+    Stdio {
+        command: String,
+        #[serde(default)]
+        args: Vec<String>,
+        #[serde(default)]
+        env: BTreeMap<String, String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,6 +152,149 @@ pub async fn list(program: &Path, agent_dir: &Path) -> Result<McpList> {
         servers,
         errors: parsed.errors,
     })
+}
+
+pub fn add(agent_dir: &Path, spec: AddMcpServer) -> Result<()> {
+    let name = spec.name.trim();
+    if name.is_empty() {
+        bail!("Enter a server name.");
+    }
+    if !name
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        bail!("Server name can only use letters, numbers, `_`, and `-`.");
+    }
+
+    let entry = match spec.transport {
+        AddMcpTransport::Http { url, headers } => {
+            let url = url.trim();
+            let parsed = Url::parse(url)
+                .ok()
+                .filter(|parsed| matches!(parsed.scheme(), "http" | "https") && parsed.has_host());
+            if parsed.is_none() {
+                bail!("Enter an http:// or https:// URL.");
+            }
+            let mut clean_headers = serde_json::Map::new();
+            for (raw_key, raw_value) in headers {
+                let key = raw_key.trim();
+                if key.is_empty() || key.chars().any(char::is_whitespace) {
+                    bail!("Header names can't be empty or contain spaces.");
+                }
+                if raw_value.contains(['\r', '\n']) {
+                    bail!("Header values can't contain line breaks.");
+                }
+                clean_headers.insert(key.to_owned(), Value::String(raw_value));
+            }
+            let mut obj = serde_json::Map::new();
+            obj.insert("url".to_owned(), Value::String(url.to_owned()));
+            if !clean_headers.is_empty() {
+                obj.insert("headers".to_owned(), Value::Object(clean_headers));
+            }
+            Value::Object(obj)
+        }
+        AddMcpTransport::Stdio { command, args, env } => {
+            let command = command.trim();
+            if command.is_empty() {
+                bail!("Enter a command.");
+            }
+            let mut clean_env = serde_json::Map::new();
+            for (raw_key, raw_value) in env {
+                let key = raw_key.trim();
+                if key.is_empty() || key.contains('=') || key.chars().any(char::is_whitespace) {
+                    bail!("Environment variable names can't be empty or contain spaces.");
+                }
+                if raw_value.contains(['\r', '\n']) {
+                    bail!("Environment variable values can't contain line breaks.");
+                }
+                clean_env.insert(key.to_owned(), Value::String(raw_value));
+            }
+            let mut obj = serde_json::Map::new();
+            obj.insert("command".to_owned(), Value::String(command.to_owned()));
+            if !args.is_empty() {
+                obj.insert(
+                    "args".to_owned(),
+                    Value::Array(args.into_iter().map(Value::String).collect()),
+                );
+            }
+            if !clean_env.is_empty() {
+                obj.insert("env".to_owned(), Value::Object(clean_env));
+            }
+            Value::Object(obj)
+        }
+    };
+
+    let path = agent_dir.join("mcp.json");
+    let (mut root, indent) = match std::fs::read_to_string(&path) {
+        Ok(raw) => {
+            let text = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+            let indent = detect_indent(text).unwrap_or("  ").to_owned();
+            let parsed: Value = serde_json::from_str(text)
+                .with_context(|| format!("parsing {}", path.display()))?;
+            let Value::Object(root) = parsed else {
+                bail!(
+                    "{}: expected an object with an \"mcpServers\" object",
+                    path.display()
+                );
+            };
+            (root, indent)
+        }
+        Err(err) if err.kind() == ErrorKind::NotFound => (serde_json::Map::new(), "  ".to_owned()),
+        Err(err) => return Err(err).with_context(|| format!("reading {}", path.display())),
+    };
+
+    let servers = match root.get_mut("mcpServers") {
+        Some(Value::Object(servers)) => servers,
+        Some(_) => bail!(
+            "{}: expected an object with an \"mcpServers\" object",
+            path.display()
+        ),
+        None => {
+            root.insert(
+                "mcpServers".to_owned(),
+                Value::Object(serde_json::Map::new()),
+            );
+            let Some(Value::Object(servers)) = root.get_mut("mcpServers") else {
+                unreachable!()
+            };
+            servers
+        }
+    };
+
+    if servers.contains_key(name) {
+        bail!("MCP server \"{name}\" already exists.");
+    }
+    let normalized = name.replace('-', "_");
+    if let Some(existing) = servers
+        .keys()
+        .find(|existing| existing.replace('-', "_") == normalized)
+    {
+        bail!(
+            "MCP server \"{name}\" conflicts with \"{existing}\" (names can't differ only in `-` and `_`)."
+        );
+    }
+
+    servers.insert(name.to_owned(), entry);
+
+    let mut out = Vec::new();
+    let formatter = serde_json::ser::PrettyFormatter::with_indent(indent.as_bytes());
+    let mut ser = serde_json::Serializer::with_formatter(&mut out, formatter);
+    Value::Object(root).serialize(&mut ser)?;
+    out.push(b'\n');
+
+    std::fs::create_dir_all(agent_dir)
+        .with_context(|| format!("creating {}", agent_dir.display()))?;
+    piron_json_file::save_bytes(&path, &out)
+}
+
+fn detect_indent(text: &str) -> Option<&str> {
+    for line in text.lines() {
+        let trimmed = line.trim_start_matches([' ', '\t']);
+        if !trimmed.is_empty() && trimmed.len() < line.len() {
+            return Some(&line[..line.len() - trimmed.len()]);
+        }
+    }
+    None
 }
 
 pub async fn sign_out(program: &Path, server: &str) -> Result<()> {
@@ -269,5 +437,126 @@ mod tests {
         assert_eq!(info.get("bearer"), Some(&(false, false)));
         assert_eq!(info.get("radius"), Some(&(false, false)));
         assert_eq!(info.get("local"), Some(&(false, false)));
+    }
+
+    #[test]
+    fn add_creates_and_updates_mcp_json_with_validation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp.json");
+
+        add(
+            dir.path(),
+            AddMcpServer {
+                name: "sentry".into(),
+                transport: AddMcpTransport::Http {
+                    url: "https://mcp.sentry.dev/mcp".into(),
+                    headers: BTreeMap::new(),
+                },
+            },
+        )
+        .unwrap();
+
+        let created: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            created,
+            serde_json::json!({
+                "mcpServers": {
+                    "sentry": { "url": "https://mcp.sentry.dev/mcp" }
+                }
+            })
+        );
+
+        // Preserve tab indentation and unrelated keys.
+        std::fs::write(
+            &path,
+            "{\n\t\"autoEnableCodemode\": true,\n\t\"mcpServers\": {\n\t\t\"my-sentry\": {\n\t\t\t\"url\": \"https://mcp.sentry.dev/mcp\"\n\t\t}\n\t}\n}\n",
+        )
+        .unwrap();
+
+        add(
+            dir.path(),
+            AddMcpServer {
+                name: "filesystem".into(),
+                transport: AddMcpTransport::Stdio {
+                    command: "npx".into(),
+                    args: vec![
+                        "-y".into(),
+                        "@modelcontextprotocol/server-filesystem".into(),
+                        ".".into(),
+                    ],
+                    env: BTreeMap::from([("API_KEY".into(), "${FS_KEY}".into())]),
+                },
+            },
+        )
+        .unwrap();
+
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("\t\"mcpServers\""));
+        let updated: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(updated["autoEnableCodemode"], true);
+        assert_eq!(updated["mcpServers"]["filesystem"]["command"], "npx");
+        assert_eq!(
+            updated["mcpServers"]["filesystem"]["args"],
+            serde_json::json!(["-y", "@modelcontextprotocol/server-filesystem", "."])
+        );
+        assert_eq!(
+            updated["mcpServers"]["filesystem"]["env"]["API_KEY"],
+            "${FS_KEY}"
+        );
+
+        // Reject duplicates, namespace collisions, invalid names, and invalid URLs.
+        assert!(
+            add(
+                dir.path(),
+                AddMcpServer {
+                    name: "my-sentry".into(),
+                    transport: AddMcpTransport::Http {
+                        url: "https://example.com/mcp".into(),
+                        headers: BTreeMap::new(),
+                    },
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            add(
+                dir.path(),
+                AddMcpServer {
+                    name: "my_sentry".into(),
+                    transport: AddMcpTransport::Http {
+                        url: "https://example.com/mcp".into(),
+                        headers: BTreeMap::new(),
+                    },
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            add(
+                dir.path(),
+                AddMcpServer {
+                    name: "bad name".into(),
+                    transport: AddMcpTransport::Http {
+                        url: "https://example.com/mcp".into(),
+                        headers: BTreeMap::new(),
+                    },
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            add(
+                dir.path(),
+                AddMcpServer {
+                    name: "bad-url".into(),
+                    transport: AddMcpTransport::Http {
+                        url: "ftp://example.com/mcp".into(),
+                        headers: BTreeMap::new(),
+                    },
+                },
+            )
+            .is_err()
+        );
     }
 }

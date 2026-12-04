@@ -63,6 +63,7 @@ pub enum Tool {
     ListResources,
     SetResource,
     ListMcpServers,
+    AddMcpServer,
     SetMcpServer,
     McpSignIn,
     McpSignOut,
@@ -96,6 +97,7 @@ impl Tool {
                 | Self::ListResources
                 | Self::SetResource
                 | Self::ListMcpServers
+                | Self::AddMcpServer
                 | Self::SetMcpServer
                 | Self::McpSignIn
                 | Self::McpSignOut
@@ -156,6 +158,7 @@ impl FromStr for Tool {
             "list_resources" => Self::ListResources,
             "set_resource" => Self::SetResource,
             "list_mcp_servers" => Self::ListMcpServers,
+            "add_mcp_server" => Self::AddMcpServer,
             "set_mcp_server" => Self::SetMcpServer,
             "mcp_sign_in" => Self::McpSignIn,
             "mcp_sign_out" => Self::McpSignOut,
@@ -319,6 +322,9 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
         Tool::ListResources => engine.resources(None).await,
         Tool::SetResource => engine.resources(Some(&parse(args)?)).await,
         Tool::ListMcpServers => Ok(serde_json::to_value(engine.mcp_servers().await?)?),
+        Tool::AddMcpServer => Ok(serde_json::to_value(
+            engine.add_mcp_server(parse(args)?).await?,
+        )?),
         Tool::SetMcpServer => {
             let args: SetMcpArgs = parse(args)?;
             Ok(serde_json::to_value(

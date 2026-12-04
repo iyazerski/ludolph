@@ -3088,6 +3088,66 @@ async fn mcp_servers_toggle_sign_in_reauth_and_sign_out() {
     .unwrap();
     assert!(cleared["provider"].is_null(), "{cleared}");
 
+    let added_http = tool(
+        &engine,
+        "add_mcp_server",
+        json!({
+            "name": "linear",
+            "transport": {
+                "type": "http",
+                "url": "https://mcp.linear.app/mcp"
+            }
+        }),
+    )
+    .await
+    .unwrap();
+    let linear = added_http["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "linear")
+        .expect("linear added");
+    assert_eq!(linear["state"], "needs-auth");
+    assert_eq!(linear["oauth"], true);
+
+    let added_stdio = tool(
+        &engine,
+        "add_mcp_server",
+        json!({
+            "name": "tools",
+            "transport": {
+                "type": "stdio",
+                "command": "uvx",
+                "args": ["tools-mcp", "--port", "9000"],
+                "env": {"API_KEY": "${TOOLS_KEY}"}
+            }
+        }),
+    )
+    .await
+    .unwrap();
+    let tools_server = added_stdio["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "tools")
+        .expect("tools added");
+    assert_eq!(tools_server["state"], "connected");
+    assert_eq!(tools_server["transport"], "uvx tools-mcp --port 9000");
+
+    let dup = tool(
+        &engine,
+        "add_mcp_server",
+        json!({
+            "name": "linear",
+            "transport": {
+                "type": "http",
+                "url": "https://example.com/mcp"
+            }
+        }),
+    )
+    .await;
+    assert!(dup.is_err(), "duplicate server must be rejected");
+
     engine.shutdown().await.unwrap();
 }
 
