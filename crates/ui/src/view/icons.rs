@@ -29,33 +29,8 @@ pub static ACCOUNT: Icon = icon(
     r#"<g fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="8" cy="5.5" r="2.75"/><path d="M2.5 14C3 11.25 5.25 9.75 8 9.75S13 11.25 13.5 14"/></g>"#,
 );
 
-/// The app icon, as `site/icon.svg` draws it.
-pub static PIRON: Icon = icon(
-    "piron",
-    1024.0,
-    concat!(
-        r##"<rect x="99.84" y="99.84" width="824.32" height="824.32" rx="185.344" fill="#000000"/>"##,
-        r##"<g fill="#ffffff">"##,
-        r#"<rect x="256.0" y="256.0" width="73.1" height="73.1" rx="11.7"/>"#,
-        r#"<rect x="343.8" y="256.0" width="73.1" height="73.1" rx="11.7"/>"#,
-        r#"<rect x="431.5" y="256.0" width="73.1" height="73.1" rx="11.7"/>"#,
-        r#"<rect x="519.3" y="256.0" width="73.1" height="73.1" rx="11.7"/>"#,
-        r#"<rect x="607.1" y="256.0" width="73.1" height="73.1" rx="11.7"/>"#,
-        r#"<rect x="694.9" y="256.0" width="73.1" height="73.1" rx="11.7"/>"#,
-        r#"<rect x="343.8" y="343.8" width="73.1" height="73.1" rx="11.7"/>"#,
-        r#"<rect x="343.8" y="431.5" width="73.1" height="73.1" rx="11.7"/>"#,
-        r#"<rect x="343.8" y="519.3" width="73.1" height="73.1" rx="11.7"/>"#,
-        r#"<rect x="343.8" y="607.1" width="73.1" height="73.1" rx="11.7"/>"#,
-        r#"<rect x="343.8" y="694.9" width="73.1" height="73.1" rx="11.7"/>"#,
-        r#"<rect x="607.1" y="343.8" width="73.1" height="73.1" rx="11.7"/>"#,
-        r#"<rect x="607.1" y="431.5" width="73.1" height="73.1" rx="11.7"/>"#,
-        r#"<rect x="607.1" y="519.3" width="73.1" height="73.1" rx="11.7"/>"#,
-        r#"<rect x="607.1" y="607.1" width="73.1" height="73.1" rx="11.7"/>"#,
-        r#"<rect x="607.1" y="694.9" width="73.1" height="73.1" rx="11.7"/>"#,
-        r#"<rect x="694.9" y="694.9" width="73.1" height="73.1" rx="11.7"/>"#,
-        "</g>",
-    ),
-);
+/// The app icon, embedded directly from `site/icon.svg`.
+pub static PIRON: Icon = Icon::svg("piron", include_str!("../../../../site/icon.svg"));
 
 pub static INFO: Icon = icon(
     "info",
