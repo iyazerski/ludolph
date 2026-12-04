@@ -1436,6 +1436,13 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
                     {"id": "anthropic/claude-5", "label": "Claude 5", "reasoningLevels": ["medium"]},
                     {"id": "anthropic/claude-6", "label": "Claude 6", "reasoningLevels": ["medium"]},
                     {"id": "anthropic/claude-7", "label": "Claude 7", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-8", "label": "Claude 8", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-9", "label": "Claude 9", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-10", "label": "Claude 10", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-11", "label": "Claude 11", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-12", "label": "Claude 12", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-13", "label": "Claude 13", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-14", "label": "Claude 14", "reasoningLevels": ["medium"]},
                     {"id": "openai/gpt-1", "label": "GPT 1", "reasoningLevels": ["medium"]},
                     {"id": "openai/gpt-2", "label": "GPT 2", "reasoningLevels": ["medium"]}
                 ],
@@ -1497,7 +1504,7 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
     let anthropic_scroll = elements
         .iter()
         .find(|e| e.key.as_deref() == Some("chat-models-scroll-anthropic"))
-        .expect("provider with more than 5 models gets a scrollable list");
+        .expect("provider with more than 10 models gets a scrollable grid");
     let anthropic_bar = elements
         .iter()
         .find(|e| {
@@ -1522,7 +1529,7 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
         elements
             .iter()
             .all(|e| e.key.as_deref() != Some("chat-models-scroll-openai")),
-        "provider with 5 or fewer models does not get a nested scroll list"
+        "provider with 10 or fewer models does not get a nested scroll list"
     );
     assert!(
         elements
@@ -1531,12 +1538,12 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
         "short provider list has no scrollbar"
     );
     assert!(
-        anthropic_scroll.rect[3] < 6.0 * 45.0,
-        "provider scroll list shows five and a half rows: {:?}",
+        anthropic_scroll.rect[3] < 6.0 * 34.0,
+        "provider scroll grid shows five and a half rows: {:?}",
         anthropic_scroll.rect
     );
     assert!(elements.iter().any(|e| {
-        e.path.starts_with(&anthropic_card.path) && e.text.as_deref() == Some("7 of 7")
+        e.path.starts_with(&anthropic_card.path) && e.text.as_deref() == Some("14 of 14")
     }));
     assert!(
         elements.iter().any(|e| {
@@ -1565,18 +1572,18 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
         })
         .unwrap()
         .rect[1];
-    let seventh_before = elements
+    let last_before = elements
         .iter()
-        .find(|e| e.key.as_deref() == Some("anthropic/claude-7"))
+        .find(|e| e.key.as_deref() == Some("anthropic/claude-14"))
         .unwrap()
         .rect[1];
     let [sx, sy, sw, sh] = anthropic_scroll.rect;
     ui.wheel(sx + sw / 2.0, sy + sh / 2.0, -200.0);
     settle(&mut ui);
     let after = ui.elements();
-    let seventh_after = after
+    let last_after = after
         .iter()
-        .find(|e| e.key.as_deref() == Some("anthropic/claude-7"))
+        .find(|e| e.key.as_deref() == Some("anthropic/claude-14"))
         .unwrap()
         .rect[1];
     let thumb_after = after
@@ -1588,8 +1595,8 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
         .unwrap()
         .rect[1];
     assert!(
-        seventh_after < seventh_before - 10.0,
-        "scrolling inside the provider list moves later models into view: {seventh_before} -> {seventh_after}"
+        last_after < last_before - 10.0,
+        "scrolling inside the provider list moves later models into view: {last_before} -> {last_after}"
     );
     assert!(
         thumb_after > thumb_before + 5.0,
@@ -1714,6 +1721,20 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
     assert!(elements.iter().any(|e| {
         e.path.starts_with(&local_skills.path) && e.text.as_deref() == Some("deploy")
     }));
+    let review = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("/builtin/review/SKILL.md"))
+        .expect("review toggle item");
+    let commit = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("/builtin/commit/SKILL.md"))
+        .expect("commit toggle item");
+    assert!(
+        (review.rect[1] - commit.rect[1]).abs() < 1.0 && commit.rect[0] > review.rect[0],
+        "skills lay out in two columns: review={:?} commit={:?}",
+        review.rect,
+        commit.rect
+    );
     assert!(
         elements
             .iter()
