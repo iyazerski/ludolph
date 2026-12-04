@@ -273,13 +273,7 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         if key.is_command('f') {
-            // The search field lives in the chat list, which Settings replaces.
-            s.close_settings();
-            s.sidebar.set_open(true);
-            if let Some(page) = s.chat_mut() {
-                page.composer.focused = false;
-            }
-            s.list.query.focused = true;
+            s.search_chats();
             return true;
         }
     }
@@ -291,13 +285,12 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         tx.quit();
         return true;
     }
-    let size = s.prefs.borrow().text_size;
     if key.is_command('=') || key.is_command('+') {
-        s.set_text_size(size.step(1));
+        s.step_text_size(1);
         return true;
     }
     if key.is_command('-') {
-        s.set_text_size(size.step(-1));
+        s.step_text_size(-1);
         return true;
     }
     if key.is_command('0') {

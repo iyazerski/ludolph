@@ -336,6 +336,11 @@ impl State {
         self.save_prefs();
     }
 
+    pub fn step_text_size(&mut self, step: isize) {
+        let size = self.prefs.borrow().text_size;
+        self.set_text_size(size.step(step));
+    }
+
     pub fn list_shown(&self) -> bool {
         self.window == Window::Main || self.chat().is_none()
     }
@@ -636,6 +641,16 @@ impl State {
         let saved = self.prefs.borrow().new_chat.clone();
         self.show(Target::New(Draft::new(saved)));
         self.load_draft();
+    }
+
+    pub fn search_chats(&mut self) {
+        // The search field lives in the chat list, which Settings replaces.
+        self.close_settings();
+        self.sidebar.set_open(true);
+        if let Some(page) = self.chat_mut() {
+            page.composer.focused = false;
+        }
+        self.list.query.focused = true;
     }
 
     pub fn back(&mut self) {

@@ -431,13 +431,15 @@ impl State {
         self.open();
     }
 
-    pub fn open_providers(&mut self) {
+    pub fn open_settings_section(&mut self, section: Section) {
         if self.window == Window::Quick {
-            self.api.peer().update(|s, _| s.open_providers());
+            self.api
+                .peer()
+                .update(move |s, _| s.open_settings_section(section));
             return self.hide();
         }
         self.open_settings();
-        self.show_settings_section(Section::Providers);
+        self.show_settings_section(section);
     }
 
     pub fn show_settings_section(&mut self, section: Section) {
@@ -1811,6 +1813,16 @@ impl State {
         }
         self.prefs.borrow_mut().shortcut = shortcut.map(Shortcut::to_string);
         self.save_prefs();
+        #[cfg(target_os = "macos")]
+        {
+            let main = match self.window {
+                Window::Main => self.api.app(),
+                Window::Quick => self.api.peer(),
+            };
+            if let Err(e) = main.set_menu(crate::menu::items(Window::Main, shortcut.cloned())) {
+                eprintln!("updating the menu bar: {e}");
+            }
+        }
         Ok(())
     }
 
