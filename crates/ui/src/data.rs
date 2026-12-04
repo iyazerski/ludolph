@@ -611,6 +611,7 @@ pub struct Settings {
     pub expand_tools: bool,
     pub send_behavior: SendBehavior,
     pub tool_routing: bool,
+    pub background_jobs: bool,
     pub second_opinion: bool,
     pub second_opinion_reviewers: Vec<ReviewModel>,
     pub browser_use: bool,

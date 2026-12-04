@@ -151,6 +151,7 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
             expand_tools: false,
             send_behavior: SendBehavior::Queue,
             tool_routing: true,
+            background_jobs: true,
             second_opinion: true,
             second_opinion_reviewers: Vec::new(),
             browser_use: false,
@@ -201,6 +202,11 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
         elements
             .iter()
             .any(|e| e.text.as_deref() == Some("Tool routing"))
+    );
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Background jobs"))
     );
 
     let finish = elements
@@ -1341,6 +1347,7 @@ fn test_settings() -> crate::data::Settings {
         expand_tools: false,
         send_behavior: crate::data::SendBehavior::Queue,
         tool_routing: true,
+        background_jobs: true,
         second_opinion: false,
         second_opinion_reviewers: vec![],
         browser_use: false,

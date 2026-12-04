@@ -14,6 +14,7 @@ pub struct Settings {
     pub expand_tools: bool,
     pub send_behavior: SendBehavior,
     pub tool_routing: bool,
+    pub background_jobs: bool,
     pub second_opinion: bool,
     /// In order of preference: a chat asks the first one from another model family.
     pub second_opinion_reviewers: Vec<ReviewModel>,
@@ -35,6 +36,7 @@ impl Default for Settings {
             expand_tools: false,
             send_behavior: SendBehavior::default(),
             tool_routing: true,
+            background_jobs: true,
             second_opinion: true,
             second_opinion_reviewers: Vec::new(),
             // They install tools and ask for macOS permissions, so only on request.
