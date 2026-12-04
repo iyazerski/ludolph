@@ -96,7 +96,7 @@ fn details_follow_final_answers_on_the_current_branch_but_count_all_compactions(
                 "a3",
                 Some("u2"),
                 answer(
-                    "Still [the same PR](https://github.com/acme/repo/pull/10).",
+                    "Still [the same PR](https://github.com/acme/repo/pull/10), plus https://bitbucket.org/acme/web/pull-requests/15/diff and https://bitbucket.corp.test/projects/ENG/repos/api/pull-requests/7/overview.",
                     "stop",
                 ),
             ),
@@ -114,10 +114,14 @@ fn details_follow_final_answers_on_the_current_branch_but_count_all_compactions(
             .collect::<Vec<_>>(),
         [
             "https://github.com/acme/repo/pull/10",
-            "https://git.corp.test/team/repo/pull/20"
+            "https://git.corp.test/team/repo/pull/20",
+            "https://bitbucket.org/acme/web/pull-requests/15",
+            "https://bitbucket.corp.test/projects/ENG/repos/api/pull-requests/7",
         ]
     );
     assert_eq!(first.pull_requests[0].label, "acme/repo #10");
+    assert_eq!(first.pull_requests[2].label, "acme/web #15");
+    assert_eq!(first.pull_requests[3].label, "ENG/api #7");
     append(
         &path,
         &[
@@ -130,7 +134,7 @@ fn details_follow_final_answers_on_the_current_branch_but_count_all_compactions(
         ],
     );
     let updated = transcripts.details(&path).unwrap();
-    assert_eq!(updated.pull_requests.len(), 3);
+    assert_eq!(updated.pull_requests.len(), 5);
     let mut parent = "a4".to_owned();
     for i in 0..45 {
         let (user_id, answer_id) = (format!("later-u{i}"), format!("later-a{i}"));

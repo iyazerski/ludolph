@@ -162,7 +162,7 @@ fn content(mut body: El, details: &ChatDetails, k: &Kit) -> El {
                 .w_full()
                 .gap(8.0)
                 .center_y()
-                .child(icon(&icons::FETCH, 14.0).color(k.c.icon_faint))
+                .child(icon(icons::pr_host(&pr.url), 14.0).color(k.c.icon_faint))
                 .child(
                     rich(label.clone(), Vec::new())
                         .font(k.ty.small)

@@ -159,6 +159,16 @@ pub static FETCH: Icon = icon(
     24.0,
     r#"<circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.5"/><ellipse cx="12" cy="12" rx="4" ry="10" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2 12h20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
 );
+pub static GITHUB: Icon = icon(
+    "github",
+    16.0,
+    r#"<path fill="currentColor" d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.42 7.42 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8.01 8.01 0 0 0 8 0Z"/>"#,
+);
+pub static BITBUCKET: Icon = icon(
+    "bitbucket",
+    24.0,
+    r#"<path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M2.65 3C2.29 3 2 3.3 2 3.66c0 .04 0 .08.01.12l2.73 16.58c.07.42.43.73.86.74h13.09c.32 0 .6-.23.65-.55L22 3.78a.66.66 0 0 0-.54-.77.6.6 0 0 0-.11-.01H2.65zm11.46 11.98H9.94l-1.13-5.9h6.41l-1.11 5.9z"/>"#,
+);
 pub static TODO: Icon = icon(
     "todo",
     24.0,
@@ -260,6 +270,26 @@ pub fn mark(model: &str) -> &'static Icon {
     named(provider)
         .or_else(|| family.and_then(named))
         .unwrap_or(&BOT)
+}
+
+pub fn pr_host(url: &str) -> &'static Icon {
+    let host = url
+        .strip_prefix("https://")
+        .and_then(|rest| rest.split('/').next())
+        .map(|host| host.split(':').next().unwrap_or(host))
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if host == "github.com" || host.ends_with(".github.com") || host.contains("github") {
+        &GITHUB
+    } else if host == "bitbucket.org"
+        || host.ends_with(".bitbucket.org")
+        || host.contains("bitbucket")
+        || url.contains("/pull-requests/")
+    {
+        &BITBUCKET
+    } else {
+        &FETCH
+    }
 }
 
 pub fn tool(name: &str) -> &'static Icon {
