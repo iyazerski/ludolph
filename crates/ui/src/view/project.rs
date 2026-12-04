@@ -20,19 +20,46 @@ pub fn picker(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         .projects
         .iter()
         .find(|p| Some(&p.id) == draft.project.as_ref());
+    let open = draft.project_menu.open;
     let trigger = row()
-        .gap(5.0)
-        .px(6.0)
-        .py(3.0)
-        .radius(7.0)
+        .gap(8.0)
+        .h(34.0)
+        .px(12.0)
+        .radius(10.0)
         .center_y()
-        .child(tile(selected, 13.0))
+        .max_w(280.0)
+        .fill(if open {
+            k.c.pressed
+        } else {
+            k.c.text_base.alpha(0.04)
+        })
+        .border(
+            1.0,
+            if open {
+                k.c.border_muted
+            } else {
+                k.c.border_weak
+            },
+        )
+        .hover(k.c.hover)
+        .press(k.c.pressed)
+        .focus_ring(2.0, 1.0, k.c.border_focus)
+        .child(tile(selected, 16.0))
         .child(
             text(selected.map_or("No project", |p| p.name.as_str()))
-                .font(k.ty.small)
-                .color(k.c.text_muted)
+                .font(k.ty.ui)
+                .color(if selected.is_some() {
+                    k.c.text_base
+                } else {
+                    k.c.text_muted
+                })
                 .group_color(k.c.text_base)
                 .truncate(),
+        )
+        .child(
+            icon(k.glyph.chevron_down, 11.0)
+                .color(k.c.icon_muted)
+                .group_color(k.c.text_base),
         )
         .hover_group()
         .key("project-chip")
@@ -49,7 +76,7 @@ pub fn picker(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     let popover = Popover::new("project-picker")
         .trigger(trigger)
         .label("Project")
-        .placement(Placement::TopStart)
+        .placement(Placement::Bottom)
         .padding(0.0)
         .open(draft.project_menu.open)
         .on_close(close);

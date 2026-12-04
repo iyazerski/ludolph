@@ -13,6 +13,7 @@ use crate::client::Subscription;
 use crate::data::{
     Account, GuiTool, LinkStatus, McpList, McpState, Pairing, PhoneLink, PromptKind, QuotaWindow,
     RelayLink, Resource, ResourceKind, Settings, Setup, SignIn, ToolStatus, ToolStatuses,
+    ToolUpdateCheck, ToolUpdateOutcome,
 };
 use crate::update;
 
@@ -186,6 +187,14 @@ impl Accounts {
 }
 
 #[derive(Default)]
+pub struct ToolUpdate {
+    pub version: Option<String>,
+    pub state: Option<Update>,
+    pub missing: bool,
+    pub needs_permissions: bool,
+}
+
+#[derive(Default)]
 pub struct Tools {
     pub status: Option<ToolStatuses>,
     pub failed: Option<String>,
@@ -193,6 +202,24 @@ pub struct Tools {
     pub running: Option<GuiTool>,
     pub pairing: Option<BrowserPairing>,
     pub outcome: Option<(GuiTool, Outcome)>,
+    pub browser_update: ToolUpdate,
+    pub computer_update: ToolUpdate,
+}
+
+impl Tools {
+    pub fn update(&self, tool: GuiTool) -> &ToolUpdate {
+        match tool {
+            GuiTool::Browser => &self.browser_update,
+            GuiTool::Computer => &self.computer_update,
+        }
+    }
+
+    pub fn update_mut(&mut self, tool: GuiTool) -> &mut ToolUpdate {
+        match tool {
+            GuiTool::Browser => &mut self.browser_update,
+            GuiTool::Computer => &mut self.computer_update,
+        }
+    }
 }
 
 pub struct BrowserPairing {
@@ -393,6 +420,7 @@ impl State {
         }
         if section == Section::About {
             self.check_pi_info();
+            self.check_enabled_gui_tool_updates(false);
         }
         if section == Section::Providers && accounts {
             self.load_accounts();
@@ -914,6 +942,124 @@ impl State {
     pub fn check_updates(&mut self) {
         self.check_update();
         self.check_pi_update();
+        self.check_enabled_gui_tool_updates(true);
+    }
+
+    pub fn check_enabled_gui_tool_updates(&mut self, force: bool) {
+        let Some(page) = self.settings_page() else {
+            return;
+        };
+        let Some(settings) = &page.settings else {
+            return;
+        };
+        let check = |tool: GuiTool| {
+            let entry = page.tools.update(tool);
+            force || (entry.state.is_none() && !entry.missing)
+        };
+        let browser = settings.browser_use && check(GuiTool::Browser);
+        let computer =
+            cfg!(target_os = "macos") && settings.computer_use && check(GuiTool::Computer);
+        if browser {
+            self.check_gui_tool_update(GuiTool::Browser, force);
+        }
+        if computer {
+            self.check_gui_tool_update(GuiTool::Computer, force);
+        }
+    }
+
+    pub fn check_gui_tool_update(&mut self, tool: GuiTool, force: bool) {
+        let Some(page) = self.settings_page_mut() else {
+            return;
+        };
+        let entry = page.tools.update_mut(tool);
+        if entry.state.as_ref().is_some_and(Update::is_busy) {
+            return;
+        }
+        entry.state = Some(Update::Checking);
+        entry.missing = false;
+        entry.needs_permissions = false;
+        self.api.call(
+            "check_agent_tool_update",
+            json!({ "tool": tool, "force": force }),
+            move |s, result: Result<ToolUpdateCheck, String>, _| {
+                let Some(page) = s.settings_page_mut() else {
+                    return;
+                };
+                let entry = page.tools.update_mut(tool);
+                if matches!(entry.state, Some(Update::Installing(_))) {
+                    return;
+                }
+                match result {
+                    Ok(check) => {
+                        if check.installed.is_none() && check.error.is_none() {
+                            entry.version = None;
+                            entry.state = None;
+                            entry.missing = true;
+                        } else {
+                            entry.missing = false;
+                            if check.installed.is_some() {
+                                entry.version = check.installed;
+                            }
+                            entry.state = Some(if let Some(err) = check.error {
+                                Update::failed(err)
+                            } else if let Some(version) = check.available {
+                                Update::Available(version)
+                            } else {
+                                Update::Latest
+                            });
+                        }
+                    }
+                    Err(e) => {
+                        entry.state =
+                            Some(Update::failed(format!("Couldn't check for updates: {e}")));
+                    }
+                }
+            },
+        );
+    }
+
+    pub fn update_gui_tool(&mut self, tool: GuiTool) {
+        let Some(page) = self.settings_page_mut() else {
+            return;
+        };
+        let entry = page.tools.update_mut(tool);
+        let Some(Update::Available(version)) = &entry.state else {
+            return;
+        };
+        entry.state = Some(Update::Installing(version.clone()));
+        entry.needs_permissions = false;
+        self.api.call(
+            "update_agent_tool",
+            json!({ "tool": tool }),
+            move |s, result: Result<ToolUpdateOutcome, String>, _| {
+                let Some(page) = s.settings_page_mut() else {
+                    return;
+                };
+                match result {
+                    Ok(ToolUpdateOutcome::Done { version, status }) => {
+                        let entry = page.tools.update_mut(tool);
+                        if version.is_some() {
+                            entry.version = version;
+                        }
+                        entry.missing = status == ToolStatus::Missing;
+                        entry.needs_permissions = status == ToolStatus::NeedsPermissions;
+                        entry.state = (!entry.missing).then_some(Update::Latest);
+                        if let Some(statuses) = page.tools.status.as_mut() {
+                            statuses.set(tool, status);
+                        }
+                    }
+                    Ok(ToolUpdateOutcome::Failed { error, log }) => {
+                        page.tools.update_mut(tool).state = Some(Update::Failed {
+                            message: error,
+                            log,
+                        });
+                    }
+                    Err(e) => {
+                        page.tools.update_mut(tool).state = Some(Update::failed(e));
+                    }
+                }
+            },
+        );
     }
 
     pub fn check_update(&mut self) {
@@ -1104,6 +1250,9 @@ impl State {
                 if let Ok(settings) = &result {
                     s.show_expand_tools(settings.expand_tools);
                 }
+                let check_about = s
+                    .settings_page()
+                    .is_some_and(|p| p.section == Section::About);
                 if let Some(page) = s.settings_state_mut() {
                     match result {
                         Ok(settings) => {
@@ -1112,6 +1261,9 @@ impl State {
                         }
                         Err(e) => page.error = Some(e),
                     }
+                }
+                if check_about {
+                    s.check_enabled_gui_tool_updates(false);
                 }
             },
         );

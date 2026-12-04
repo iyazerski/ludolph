@@ -211,13 +211,28 @@ pub fn engine_note(s: &State, k: &Kit) -> Option<El> {
                         .truncate(),
                 )
                 .child(
-                    text("Its log is in ~/Library/Logs/Piron")
+                    text(engine_log_hint())
                         .font(k.ty.text_xsmall)
                         .color(k.c.text_muted)
                         .truncate(),
                 ),
         );
     Some(note)
+}
+
+fn engine_log_hint() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "Its log is in ~/Library/Logs/Piron"
+    }
+    #[cfg(target_os = "linux")]
+    {
+        "Its log is in ~/.local/state/piron"
+    }
+    #[cfg(windows)]
+    {
+        "Its log is in WSL (~/.local/state/piron)"
+    }
 }
 
 const SCROLL_TRACK_W: f32 = 12.0;

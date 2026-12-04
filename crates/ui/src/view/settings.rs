@@ -53,11 +53,7 @@ pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>
             header_action = refresh;
             body
         }
-        Section::Phone => loaded(page, k, || {
-            let (body, add) = phone(page, k);
-            header_action = add;
-            body
-        }),
+        Section::Phone => loaded(page, k, || phone(page, k)),
         Section::About => about(s, page, k),
     };
     let title_font = TextStyle {
@@ -205,6 +201,8 @@ pub(super) fn agent_tools_section(page: &SettingsPage, k: &Kit) -> El {
     loaded(page, k, || agent_tools(page, k, None))
 }
 
+const FEATURED_PROVIDERS: [&str; 3] = ["openai", "anthropic", "google"];
+
 fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
     let list = match &page.accounts.list {
         None => return loading(k),
@@ -212,36 +210,118 @@ fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
         Some(Ok(list)) => list,
     };
     let connected: Vec<&Account> = list.iter().filter(|a| a.source.is_some()).collect();
-    let pending = page.accounts.chosen().map(|c| pending_provider(page, c, k));
-    if connected.is_empty() {
-        return match pending {
-            Some(flow) => flow,
-            None => empty_providers(page, list, k, layer),
-        };
-    }
-    let add = pending
-        .is_none()
-        .then(|| provider_picker(page, list, Placement::BottomEnd, k, layer));
-    let rows = connected
-        .into_iter()
-        .map(|a| {
-            provider_head_row(
-                page,
-                &a.provider,
-                credentials_hint(a),
-                sign_out_control(page, a, k),
-                k,
-            )
-            .key(format!("provider-{}", a.provider))
+    let featured: Vec<&Account> = FEATURED_PROVIDERS
+        .iter()
+        .filter_map(|id| {
+            list.iter()
+                .find(|a| a.provider == *id && a.source.is_none())
         })
         .collect();
-    col().w_full().gap(24.0).children(pending).child(section(
-        k,
-        "Connected providers",
-        None,
-        add,
-        divided_rows(k, rows),
-    ))
+    let has_connected = !connected.is_empty();
+    let choosing = page.accounts.chosen().is_some();
+    let pending = page.accounts.chosen().map(|c| pending_provider(page, c, k));
+
+    let mut out = col().w_full().gap(24.0).children(pending);
+    if has_connected {
+        let add = (!choosing && featured.is_empty()).then(|| {
+            provider_picker(
+                page,
+                list,
+                &[],
+                "Add provider",
+                Placement::BottomEnd,
+                k,
+                layer,
+            )
+        });
+        let rows = connected
+            .into_iter()
+            .map(|a| {
+                provider_head_row(
+                    page,
+                    &a.provider,
+                    credentials_hint(a),
+                    sign_out_control(page, a, k),
+                    k,
+                )
+                .key(format!("provider-{}", a.provider))
+            })
+            .collect();
+        out = out.child(section(
+            k,
+            "Connected providers",
+            None,
+            add,
+            divided_rows(k, rows),
+        ));
+    }
+
+    if !choosing {
+        if !featured.is_empty() {
+            let has_others = list
+                .iter()
+                .any(|a| a.source.is_none() && !FEATURED_PROVIDERS.contains(&a.provider.as_str()));
+            let more = has_others.then(|| {
+                provider_picker(
+                    page,
+                    list,
+                    &FEATURED_PROVIDERS,
+                    "Other providers",
+                    Placement::BottomStart,
+                    k,
+                    layer,
+                )
+            });
+            let rows = featured
+                .into_iter()
+                .map(|a| featured_provider_row(page, a, k))
+                .collect();
+            let body = col()
+                .w_full()
+                .gap(12.0)
+                .child(divided_rows(k, rows))
+                .children(more.map(|picker| row().child(picker)));
+            if has_connected {
+                out = out.child(section(k, "Add a provider", None, None, body));
+            } else {
+                out = out.child(body);
+            }
+        } else if !has_connected {
+            out = out.child(empty_providers(page, list, k, layer));
+        }
+    }
+
+    out
+}
+
+fn featured_provider_row(page: &SettingsPage, account: &Account, k: &Kit) -> El {
+    let oauth = account.oauth.then(|| {
+        let id = account.provider.clone();
+        Button::new("Sign in")
+            .variant(ButtonVariant::Neutral)
+            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                s.choose_provider(&id);
+                start_sign_in(s, tx, false);
+            })
+            .build(k)
+    });
+    let key = account.api_key.then(|| {
+        let id = account.provider.clone();
+        Button::new("Use API key")
+            .variant(if account.oauth {
+                ButtonVariant::Outline
+            } else {
+                ButtonVariant::Neutral
+            })
+            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                s.choose_provider(&id);
+                start_sign_in(s, tx, true);
+            })
+            .build(k)
+    });
+    let actions = row().center_y().gap(8.0).children(key).children(oauth);
+    provider_head_row(page, &account.provider, None, Some(actions), k)
+        .key(format!("featured-provider-{}", account.provider))
 }
 
 fn providers(
@@ -270,14 +350,25 @@ fn providers(
     }
     // Sections with their models run long, so adding one starts at the top of the list.
     let pending = page.accounts.chosen().map(|c| pending_provider(page, c, k));
-    let add = pending
-        .is_none()
-        .then(|| provider_picker(page, list, Placement::BottomEnd, k, layer));
-    let body = col()
-        .w_full()
-        .gap(28.0)
-        .children(pending)
-        .children(sections);
+    let add = pending.is_none().then(|| {
+        provider_picker(
+            page,
+            list,
+            &[],
+            "Add provider",
+            Placement::BottomEnd,
+            k,
+            layer,
+        )
+    });
+    let mut list_col = col().w_full().gap(18.0);
+    for (i, item) in sections.into_iter().enumerate() {
+        if i > 0 {
+            list_col = list_col.child(hairline(k));
+        }
+        list_col = list_col.child(item);
+    }
+    let body = col().w_full().gap(24.0).children(pending).child(list_col);
     (body, add)
 }
 
@@ -385,7 +476,7 @@ fn provider_sections(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) 
             let body = col()
                 .w_full()
                 .gap(12.0)
-                .pt(12.0)
+                .pt(4.0)
                 .children(limits(page, provider, k))
                 .child(sub_header)
                 .child(list_el);
@@ -433,13 +524,12 @@ fn provider_section(
         .child(
             row()
                 .w_full()
-                .pb(8.0)
+                .pb(6.0)
                 .center_y()
                 .gap(12.0)
                 .child(head_left)
                 .children(trailing),
         )
-        .child(hairline(k))
         .child(body)
 }
 
@@ -541,7 +631,15 @@ fn empty_providers(
     k: &'static Kit,
     layer: &mut Vec<El>,
 ) -> El {
-    let button = provider_picker(page, list, Placement::BottomStart, k, layer);
+    let button = provider_picker(
+        page,
+        list,
+        &[],
+        "Add provider",
+        Placement::BottomStart,
+        k,
+        layer,
+    );
     col()
         .w_full()
         .py(16.0)
@@ -558,6 +656,8 @@ fn empty_providers(
 fn provider_picker(
     page: &SettingsPage,
     list: &[Account],
+    exclude: &[&str],
+    label: &str,
     placement: Placement,
     k: &'static Kit,
     layer: &mut Vec<El>,
@@ -565,7 +665,7 @@ fn provider_picker(
     let accounts = &page.accounts;
     let options: Vec<ComboboxOption> = list
         .iter()
-        .filter(|a| a.source.is_none())
+        .filter(|a| a.source.is_none() && !exclude.contains(&a.provider.as_str()))
         .map(|a| {
             let mut option = ComboboxOption::new(a.provider.clone(), a.name.clone());
             option.detail.clone_from(&a.provider);
@@ -579,10 +679,10 @@ fn provider_picker(
             .accounts
             .picker
     })
-    .label("Add provider")
+    .label(label)
     .search_placeholder("Search providers")
     .trigger(
-        Button::new("Add provider")
+        Button::new(label)
             .icon(&icons::PLUS)
             .variant(ButtonVariant::Ghost)
             .expanded(accounts.picker.is_open())
@@ -1311,8 +1411,11 @@ fn general(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>)
     let shortcut = wide_row(
         k,
         "Quick window",
-        conflict
-            .then_some("Another app uses this shortcut. Record another to use the quick window."),
+        Some(if conflict {
+            "Another app uses this shortcut. Record another to use the quick window."
+        } else {
+            "Global shortcut to open the floating chat window from any app."
+        }),
         ShortcutRecorder::new("shortcut", &page.shortcut, |s: &mut State| {
             &mut s
                 .settings_page_mut()
@@ -1329,7 +1432,9 @@ fn general(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>)
         setting_row(
             k,
             "Open at login",
-            None,
+            Some(
+                "Starts Piron in the background so your phone can connect without opening the app.",
+            ),
             Switch::new(at_login)
                 .hide_label()
                 .label("Open at login")
@@ -1723,33 +1828,44 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
             .build(k),
     );
 
-    let second_opinion = on(|v| v.second_opinion);
-    let saved = page
-        .settings
-        .as_ref()
-        .map_or(0, |v| v.second_opinion_reviewers.len());
-    let about = "Lets the agent ask another model to review its plans and changes.";
-    let hint = match (second_opinion, saved) {
-        (false, _) | (true, 1) => about.to_owned(),
-        // pi loads the tool only once it has a reviewer.
-        (true, 0) if pickers.is_some() => format!("{about} Add a reviewer to start."),
-        (true, 0) => format!("{about} Add a reviewer in Settings to start."),
-        (true, _) => format!(
-            "{about} Chats try reviewers in order, from another model family first, such as GPT for a Claude chat."
-        ),
-    };
-    let mut review_body = col().w_full().pt(4.0).child(setting_row(
+    let mut out = col().w_full().gap(28.0).child(section(
         k,
-        "Peer review",
-        Some(&hint),
-        Switch::new(second_opinion)
-            .hide_label()
-            .label("Second opinion")
-            .on_toggle(|s: &mut State| s.change_settings(|v| v.second_opinion = !v.second_opinion))
-            .build(k),
+        "Workflow",
+        None,
+        None,
+        col().w_full().pt(4.0).child(routing).child(background_jobs),
     ));
-    if second_opinion && let Some((s, layer)) = &mut pickers {
-        review_body = review_body.child(inset(k, reviewers(s, page, k, layer)));
+    if let Some((s, layer)) = &mut pickers {
+        let second_opinion = on(|v| v.second_opinion);
+        let saved = page
+            .settings
+            .as_ref()
+            .map_or(0, |v| v.second_opinion_reviewers.len());
+        let about = "Lets the agent ask another model to review its plans and changes.";
+        let hint = match (second_opinion, saved) {
+            (false, _) | (true, 1) => about.to_owned(),
+            // pi loads the tool only once it has a reviewer.
+            (true, 0) => format!("{about} Add a reviewer to start."),
+            (true, _) => format!(
+                "{about} Chats try reviewers in order, from another model family first, such as GPT for a Claude chat."
+            ),
+        };
+        let mut review_body = col().w_full().pt(4.0).child(setting_row(
+            k,
+            "Peer review",
+            Some(&hint),
+            Switch::new(second_opinion)
+                .hide_label()
+                .label("Second opinion")
+                .on_toggle(|s: &mut State| {
+                    s.change_settings(|v| v.second_opinion = !v.second_opinion)
+                })
+                .build(k),
+        ));
+        if second_opinion {
+            review_body = review_body.child(inset(k, reviewers(s, page, k, layer)));
+        }
+        out = out.child(section(k, "Second opinion", None, None, review_body));
     }
 
     let mut gui_body = col()
@@ -1774,18 +1890,7 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
         "Browser"
     };
 
-    col()
-        .w_full()
-        .gap(28.0)
-        .child(section(
-            k,
-            "Workflow",
-            None,
-            None,
-            col().w_full().pt(4.0).child(routing).child(background_jobs),
-        ))
-        .child(section(k, "Second opinion", None, None, review_body))
-        .child(section(k, gui_heading, None, None, gui_body))
+    out.child(section(k, gui_heading, None, None, gui_body))
 }
 
 fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
@@ -1941,7 +2046,7 @@ fn error_line(k: &Kit, why: &str) -> El {
         .child(text(why).font(k.ty.text_small).color(k.c.danger.fg).wrap())
 }
 
-fn phone(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
+fn phone(page: &SettingsPage, k: &Kit) -> El {
     let notify = page.settings.as_ref().map_or(Notify::Away, |v| v.notify);
     let notify = wide_row(
         k,
@@ -1958,7 +2063,6 @@ fn phone(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
         })
         .build(k),
     );
-    let mut header_action = None;
     let mut out = col().w_full().gap(28.0);
     match &page.phone.state {
         None => {
@@ -1985,8 +2089,8 @@ fn phone(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
                     .children(page.phone.error.as_deref().map(|why| error_line(k, why))),
             ));
 
-            if !state.phones.is_empty() {
-                header_action = Some(action_link(
+            let add_phone = (!state.phones.is_empty()).then(|| {
+                action_link(
                     k,
                     "+ Link phone",
                     "Link phone",
@@ -1994,16 +2098,9 @@ fn phone(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
                     pairing.is_some(),
                     Some("Show a QR code to scan with another phone".to_owned()),
                     |s, _| s.link_phone(),
-                ));
-            }
-
-            let count_meta = (!state.phones.is_empty()).then(|| {
-                if state.phones.len() == 1 {
-                    "1 linked".to_owned()
-                } else {
-                    format!("{} linked", state.phones.len())
-                }
+                )
             });
+
             let mut phones_body = col().w_full().pt(4.0);
             if !state.phones.is_empty() {
                 let phones = state
@@ -2029,33 +2126,30 @@ fn phone(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
             if let Some(pairing) = pairing {
                 phones_body = phones_body.child(pairing_block(page, pairing, k));
             }
-            out = out.child(section(k, "Linked phones", count_meta, None, phones_body));
+            out = out.child(section(k, "Linked phones", None, add_phone, phones_body));
         }
     }
-    let body = out.child(section(
+    out.child(section(
         k,
         "Notifications",
         None,
         None,
         col().w_full().pt(4.0).child(notify),
-    ));
-    (body, header_action)
+    ))
 }
 
 fn relay_status(link: &RelayLink, k: &Kit) -> (Option<El>, El) {
-    let (color, badge_label, title, detail) = match link.status {
+    let (color, badge_label, detail) = match link.status {
         LinkStatus::Connected => (
             k.c.success.icon,
             "Connected",
-            "Relay connected",
-            Some("End-to-end encrypted sync between this Mac and your phones."),
+            Some("End-to-end encrypted sync between this device and your phones."),
         ),
-        LinkStatus::Connecting => (k.c.warning.icon, "Connecting…", "Relay connecting…", None),
+        LinkStatus::Connecting => (k.c.warning.icon, "Connecting…", None),
         LinkStatus::Rejected => (
             k.c.danger.icon,
             "Rejected",
-            "Relay rejected this Mac",
-            Some("Link a phone again."),
+            Some("Relay rejected this device. Link a phone again."),
         ),
     };
     let badge = row().center_y().gap(5.0).child(dot(color)).child(
@@ -2063,11 +2157,16 @@ fn relay_status(link: &RelayLink, k: &Kit) -> (Option<El>, El) {
             .font(k.ty.text_xsmall)
             .color(k.c.text_muted),
     );
-    let mut info = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(2.0)
-        .child(text(title).font(k.ty.ui).color(k.c.text_base).truncate());
+    let address = host(&link.relay);
+    let mut info = col().grow(1.0).min_w(0.0).gap(2.0);
+    if !address.is_empty() {
+        info = info.child(
+            text(address.to_owned())
+                .font(k.ty.mono)
+                .color(k.c.text_base)
+                .truncate(),
+        );
+    }
     if let Some(why) = link.error.as_deref().or(detail) {
         info = info.child(
             text(why.to_owned())
@@ -2076,16 +2175,7 @@ fn relay_status(link: &RelayLink, k: &Kit) -> (Option<El>, El) {
                 .wrap(),
         );
     }
-    let address = host(&link.relay);
-    let trailing = if address.is_empty() {
-        el()
-    } else {
-        text(address.to_owned())
-            .font(k.ty.mono)
-            .color(k.c.text_muted)
-            .truncate()
-    };
-    (Some(badge), entity_row(info, trailing))
+    (Some(badge), entity_row(info, el()))
 }
 
 fn linked_phone(k: &Kit, id: &str, confirm: bool) -> El {
@@ -2234,29 +2324,30 @@ fn pairing_block(page: &SettingsPage, pairing: &Pairing, k: &Kit) -> El {
 }
 
 fn about(s: &State, page: &SettingsPage, k: &Kit) -> El {
-    let check_action = match &page.update {
-        Update::Latest | Update::Failed { .. } => Some(action_link(
-            k,
-            "Check for updates",
-            "Check for updates",
-            true,
-            false,
-            Some("Checks for new versions of Piron and pi.".to_owned()),
-            |s, _| s.check_updates(),
-        )),
-        Update::Checking | Update::Installing(_) | Update::Available(_) => None,
-    };
+    let browser = page
+        .settings
+        .as_ref()
+        .is_some_and(|settings| settings.browser_use)
+        .then(|| gui_tool_about(page, GuiTool::Browser, k));
+    let computer = (COMPUTER_USE
+        && page
+            .settings
+            .as_ref()
+            .is_some_and(|settings| settings.computer_use))
+    .then(|| gui_tool_about(page, GuiTool::Computer, k));
     col()
         .w_full()
         .gap(20.0)
         .child(about_hero(k))
-        .child(section(
-            k,
-            "Software update",
-            None,
-            check_action,
-            divided_rows(k, vec![piron_update(page, k), pi_about(s, k)]),
-        ))
+        .child(
+            col()
+                .w_full()
+                .child(hairline(k))
+                .child(piron_update(page, k))
+                .child(pi_about(s, k))
+                .children(browser)
+                .children(computer),
+        )
         .child(help(k))
 }
 
@@ -2278,11 +2369,6 @@ fn about_hero(k: &Kit) -> El {
                 .font(k.ty.ui)
                 .color(k.c.text_muted)
                 .selectable(true),
-        )
-        .child(
-            text("A calm home for your coding agents.")
-                .font(k.ty.text_small)
-                .color(k.c.text_faint),
         )
 }
 
@@ -2326,7 +2412,15 @@ fn piron_update(page: &SettingsPage, k: &Kit) -> El {
                         .build(k),
                 )
         }
-        Update::Latest | Update::Failed { .. } => row(),
+        Update::Latest | Update::Failed { .. } => row().child(action_link(
+            k,
+            "Check for updates",
+            "Check for updates",
+            true,
+            false,
+            Some("Checks for new versions of Piron, pi, and enabled tools.".to_owned()),
+            |s, _| s.check_updates(),
+        )),
         Update::Checking | Update::Installing(_) => row().child(busy(16.0, k)),
     };
     state_row(k, title, hint, actions)
@@ -2444,6 +2538,105 @@ fn pi_about(s: &State, k: &Kit) -> El {
                 .child(install()),
         ),
     }
+}
+
+fn gui_tool_about(page: &SettingsPage, tool: GuiTool, k: &Kit) -> El {
+    let name = match tool {
+        GuiTool::Browser => "browse",
+        GuiTool::Computer => "cua-driver",
+    };
+    let open_agent_tools = || {
+        row().child(action_link(
+            k,
+            "Agent tools",
+            "Open Agent tools",
+            false,
+            false,
+            None,
+            |s, _| s.show_settings_section(Section::AgentTools),
+        ))
+    };
+    let retry_actions = |log: &Option<String>| {
+        row()
+            .center_y()
+            .gap(12.0)
+            .children(log.clone().map(|log| {
+                action_link(
+                    k,
+                    "Copy log",
+                    "Copy log",
+                    true,
+                    false,
+                    None,
+                    move |_, tx| tx.copy(&log),
+                )
+            }))
+            .child(action_link(
+                k,
+                "Try again",
+                "Try again",
+                false,
+                false,
+                None,
+                move |s, _| s.check_gui_tool_update(tool, true),
+            ))
+    };
+    let entry = page.tools.update(tool);
+    if entry.missing {
+        return state_row(
+            k,
+            format!("{name} isn't installed"),
+            Some(Hint::Plain("Set it up in Agent tools.".to_owned())),
+            open_agent_tools(),
+        );
+    }
+    let Some(version) = &entry.version else {
+        return match &entry.state {
+            Some(Update::Failed { message, log }) => state_row(
+                k,
+                name.to_owned(),
+                Some(Hint::Error(message.clone())),
+                retry_actions(log),
+            ),
+            _ => state_row(
+                k,
+                format!("Checking {name}…"),
+                None,
+                row().child(busy(16.0, k)),
+            ),
+        };
+    };
+    let (hint, actions) = match &entry.state {
+        None => (None, row()),
+        Some(Update::Checking) => (
+            Some(Hint::Plain("Checking for updates…".to_owned())),
+            row().child(busy(16.0, k)),
+        ),
+        Some(Update::Latest) if entry.needs_permissions => (
+            Some(Hint::Plain(
+                "Up to date. Re-grant permissions in Agent tools.".to_owned(),
+            )),
+            open_agent_tools(),
+        ),
+        Some(Update::Latest) => (Some(Hint::Plain("Up to date".to_owned())), row()),
+        Some(Update::Available(next)) => (
+            Some(Hint::Plain(format!("Version {next} is available."))),
+            row().child(
+                Button::new(format!("Update {name}"))
+                    .variant(ButtonVariant::Neutral)
+                    .on_press(move |s: &mut State| s.update_gui_tool(tool))
+                    .build(k),
+            ),
+        ),
+        Some(Update::Installing(next)) => (
+            Some(Hint::Plain(format!("Updating to {next}…"))),
+            row().child(busy(16.0, k)),
+        ),
+        Some(Update::Failed { message, log }) => {
+            (Some(Hint::Error(message.clone())), retry_actions(log))
+        }
+    };
+    state_row(k, format!("{name} {version}"), hint, actions)
 }
 
 fn help(k: &Kit) -> El {

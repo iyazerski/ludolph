@@ -37,7 +37,17 @@ ensure_pi() {
     IFS= read -r answer </dev/tty || answer=n
     case "$answer" in
       ""|y|Y|yes|YES)
-        curl -fsSL https://pi.dev/install.sh | sh || echo "You can also install pi from Piron after opening it." >&2
+        # Non-tty stdout skips pi's "Start pi now?" prompt so Piron finishes opening.
+        pi_fifo="$install_tmp/pi.out"
+        mkfifo "$pi_fifo"
+        cat "$pi_fifo" &
+        cat_pid=$!
+        pi_status=0
+        curl -fsSL https://pi.dev/install.sh | sh >"$pi_fifo" 2>&1 || pi_status=$?
+        wait "$cat_pid"
+        if [ "$pi_status" -ne 0 ]; then
+          echo "You can also install pi from Piron after opening it." >&2
+        fi
         return 0
         ;;
     esac

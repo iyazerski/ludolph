@@ -70,12 +70,33 @@ fn pull_request(candidate: &str) -> Option<PullRequest> {
         return None;
     }
     let segments: Vec<_> = url.path_segments()?.collect();
-    let [owner, repo, "pull", number, ..] = segments.as_slice() else {
-        return None;
+    let (owner, repo, number, scope, segment) = match segments.as_slice() {
+        [
+            owner,
+            repo,
+            segment @ ("pull" | "pull-requests"),
+            number,
+            ..,
+        ] if !owner.is_empty() && !repo.is_empty() => (*owner, *repo, *number, None, *segment),
+        [
+            scope @ ("projects" | "users"),
+            owner,
+            "repos",
+            repo,
+            "pull-requests",
+            number,
+            ..,
+        ] if !owner.is_empty() && !repo.is_empty() => {
+            (*owner, *repo, *number, Some(*scope), "pull-requests")
+        }
+        _ => return None,
     };
     let number = number.parse::<u64>().ok().filter(|number| *number > 0)?;
     let label = format!("{owner}/{repo} #{number}");
-    let path = format!("/{owner}/{repo}/pull/{number}");
+    let path = match scope {
+        None => format!("/{owner}/{repo}/{segment}/{number}"),
+        Some(scope) => format!("/{scope}/{owner}/repos/{repo}/{segment}/{number}"),
+    };
     url.set_path(&path);
     url.set_query(None);
     url.set_fragment(None);

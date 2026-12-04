@@ -72,6 +72,27 @@ pub enum Status {
     Ready,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCheck {
+    pub installed: Option<String>,
+    pub available: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum UpdateOutcome {
+    Done {
+        version: Option<String>,
+        status: Status,
+    },
+    Failed {
+        error: String,
+        log: Option<String>,
+    },
+}
+
 /// How a setup ended. A failure keeps the command's output for the user to copy, not to read inline.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +131,14 @@ impl std::error::Error for CommandFailed {}
 struct Permissions {
     accessibility: bool,
     screen_recording: bool,
+}
+
+#[derive(Deserialize)]
+struct CuaUpdateCheck {
+    current_version: String,
+    latest_version: Option<String>,
+    update_available: bool,
+    error: Option<String>,
 }
 
 impl GuiTool {
@@ -246,6 +275,143 @@ impl GuiTool {
         };
         Ok(Setup::Done(status))
     }
+
+    pub async fn installed_version(self) -> Option<String> {
+        let program = on_path(self.command())?;
+        let output = run(Command::new(program).arg("--version")).await.ok()?;
+        parse_version(self.command(), &output)
+    }
+
+    pub async fn check_update(self, force: bool) -> UpdateCheck {
+        let Some(program) = on_path(self.command()) else {
+            return UpdateCheck {
+                installed: None,
+                available: None,
+                error: None,
+            };
+        };
+        let installed = run(Command::new(&program).arg("--version"))
+            .await
+            .ok()
+            .and_then(|out| parse_version(self.command(), &out));
+        match self {
+            Self::Browser => match run(Command::new(&program).args(["update", "--check"])).await {
+                Ok(output) => {
+                    let available = parse_browse_available(&output)
+                        .filter(|next| installed.as_deref() != Some(next.as_str()));
+                    UpdateCheck {
+                        installed,
+                        available,
+                        error: None,
+                    }
+                }
+                Err(e) => UpdateCheck {
+                    installed,
+                    available: None,
+                    error: Some(format!("Couldn't check for updates: {e:#}")),
+                },
+            },
+            Self::Computer => {
+                let mut cmd = Command::new(&program);
+                cmd.args(["check-update", "--json"]);
+                if force {
+                    cmd.arg("--no-cache");
+                }
+                match run(&mut cmd).await {
+                    Ok(output) => match serde_json::from_str::<CuaUpdateCheck>(&output) {
+                        Ok(check) => {
+                            let current = normalize_version(&check.current_version)
+                                .map(str::to_owned)
+                                .or(installed);
+                            let error = check
+                                .error
+                                .map(|e| e.trim().to_owned())
+                                .filter(|e| !e.is_empty());
+                            let available = check
+                                .update_available
+                                .then_some(check.latest_version)
+                                .flatten()
+                                .and_then(|v| normalize_version(&v).map(str::to_owned))
+                                .filter(|next| current.as_deref() != Some(next.as_str()));
+                            UpdateCheck {
+                                installed: current,
+                                available,
+                                error,
+                            }
+                        }
+                        Err(e) => UpdateCheck {
+                            installed,
+                            available: None,
+                            error: Some(format!("Couldn't read update check: {e}")),
+                        },
+                    },
+                    Err(e) => UpdateCheck {
+                        installed,
+                        available: None,
+                        error: Some(format!("Couldn't check for updates: {e:#}")),
+                    },
+                }
+            }
+        }
+    }
+
+    pub async fn update(self) -> UpdateOutcome {
+        match self.try_update().await {
+            Ok(outcome) => outcome,
+            Err(e) => match e.downcast_ref::<CommandFailed>() {
+                Some(failed) => UpdateOutcome::Failed {
+                    error: e.to_string(),
+                    log: Some(failed.log.clone()),
+                },
+                None => UpdateOutcome::Failed {
+                    error: format!("{e:#}"),
+                    log: None,
+                },
+            },
+        }
+    }
+
+    async fn try_update(self) -> Result<UpdateOutcome> {
+        let command = self.command();
+        let program = on_path(command).with_context(|| format!("{command} isn't installed"))?;
+        match self {
+            Self::Browser => {
+                run(Command::new(&program).arg("update"))
+                    .await
+                    .context("browse update failed")?;
+            }
+            Self::Computer => {
+                run(Command::new(&program).args(["update", "--apply"]))
+                    .await
+                    .context("cua-driver update failed")?;
+            }
+        }
+        let version = self.installed_version().await;
+        let status = self.status().await?;
+        Ok(UpdateOutcome::Done { version, status })
+    }
+}
+
+fn normalize_version(raw: &str) -> Option<&str> {
+    let v = raw.trim().trim_start_matches('v');
+    (!v.is_empty()).then_some(v)
+}
+
+fn parse_version(command: &str, output: &str) -> Option<String> {
+    let line = output.lines().find(|l| !l.trim().is_empty())?.trim();
+    let rest = line.strip_prefix(command).map(str::trim).unwrap_or(line);
+    let token = rest.split_whitespace().next()?;
+    normalize_version(token).map(str::to_owned)
+}
+
+fn parse_browse_available(output: &str) -> Option<String> {
+    output.lines().find_map(|line| {
+        let rest = line.trim().strip_prefix("browse ")?;
+        let version = rest
+            .strip_suffix(" is available")
+            .or_else(|| rest.split_once(" is available ").map(|(v, _)| v))?;
+        normalize_version(version).map(str::to_owned)
+    })
 }
 
 fn on_path(command: &str) -> Option<PathBuf> {
@@ -302,4 +468,26 @@ fn plain(output: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_browse_available, parse_version};
+
+    #[test]
+    fn parses_tool_versions_and_browse_update_output() {
+        assert_eq!(parse_version("browse", "0.3.0\n").as_deref(), Some("0.3.0"));
+        assert_eq!(
+            parse_version("cua-driver", "cua-driver 0.73.0\n").as_deref(),
+            Some("0.73.0")
+        );
+        assert_eq!(
+            parse_browse_available("browse 0.3.0 is up to date (stable channel).\n"),
+            None
+        );
+        assert_eq!(
+            parse_browse_available("browse 0.4.0 is available (running 0.3.0).\n").as_deref(),
+            Some("0.4.0")
+        );
+    }
 }
