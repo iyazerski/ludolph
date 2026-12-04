@@ -296,6 +296,63 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
 }
 
 #[test]
+fn codemode_truncated_args_keep_file_paths_and_hide_raw_params() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("session.jsonl");
+    std::fs::write(&path, format!("{HEADER}\n")).unwrap();
+    let call =
+        json!({"type": "toolCall", "id": "c1", "name": "codemode", "arguments": {"code": ""}});
+    let result = json!({
+        "role": "toolResult", "toolName": "codemode", "toolCallId": "c1", "timestamp": 3,
+        "isError": false, "content": [{"type": "text", "text": "ok"}],
+        "nestedCalls": {"calls": [
+            {"id": "c1/1", "name": "edit", "status": "ok", "argumentsBytes": 24968},
+            {"id": "c1/2", "name": "edit", "status": "ok", "argumentsBytes": 14194},
+            {"id": "c1/3", "name": "write", "status": "ok", "argumentsBytes": 45208},
+            {"id": "c1/4", "name": "edit", "status": "ok", "argumentsBytes": 9000},
+            {"id": "c1/5", "name": "bash", "status": "ok", "argumentsBytes": 12000}
+        ]},
+        "details": {"calls": [
+            {"id": "c1/1", "name": "edit", "args": "{\"path\":\"crates/ui/src/app/settings.rs\",\"edits\":[{\"oldText\":\" Account, GuiTool, LinkStatus...", "status": "ok"},
+            {"id": "c1/2", "name": "edit", "args": "{\"edits\":[{\"oldText\":\"a\",\"newText\":\"b\"}],\"path\":\"C:\\\\src\\\\lib.rs\",\"extra\":\"...", "status": "ok"},
+            {"id": "c1/3", "name": "write", "args": "{\"content\":\"very long body that pushes path out of the preview...", "status": "ok"},
+            {"id": "c1/4", "name": "edit", "args": "{\"path\":\"crates/ui/src/app/truncated...", "status": "ok"},
+            {"id": "c1/5", "name": "bash", "args": "{\"command\":\"git diff --stat | tail -n 5\\nprintf 'done'...", "status": "ok"}
+        ]}
+    });
+    append(
+        &path,
+        &[
+            message("u1", None, user("edit", 1)),
+            message(
+                "a1",
+                Some("u1"),
+                json!({"role": "assistant", "content": [call], "timestamp": 2, "stopReason": "toolUse"}),
+            ),
+            message("r1", Some("a1"), result),
+        ],
+    );
+    let mut transcripts = Transcripts::default();
+    let page = transcripts
+        .page(Some(&path), Tail::default(), &Window::Latest(40))
+        .unwrap();
+    let Part::Tool { calls, .. } = &page.messages[1].parts[0] else {
+        panic!("expected a tool")
+    };
+    let subjects: Vec<_> = calls.iter().map(|c| c.subject.as_deref()).collect();
+    assert_eq!(
+        subjects,
+        vec![
+            Some("crates/ui/src/app/settings.rs"),
+            Some("C:\\src\\lib.rs"),
+            None,
+            None,
+            Some("git diff --stat | tail -n 5 printf 'done'..."),
+        ]
+    );
+}
+
+#[test]
 fn a_transcript_follows_the_leafs_branch_and_groups_turns() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("s1.jsonl");
