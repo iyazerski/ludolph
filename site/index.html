@@ -1071,15 +1071,24 @@
         document.getElementById('install-release').textContent = 'The latest release is ' + tag.replace(/^v/, '') + '.';
       }
 
-      var key = 'piron_latest_tag';
-      var cached = sessionStorage.getItem(key);
-      if (cached) return showVersion(cached);
+      var key = 'piron_latest_release';
+      var fresh = false;
+      try {
+        var cached = JSON.parse(sessionStorage.getItem(key) || 'null');
+        if (cached && cached.tag) {
+          showVersion(cached.tag);
+          fresh = Date.now() - cached.at < 60000;
+        }
+      } catch (e) {}
+      if (fresh) return;
 
       fetch('https://api.github.com/repos/iyazerski/piron/releases/latest')
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (data) {
           if (!data || !data.tag_name) return;
-          sessionStorage.setItem(key, data.tag_name);
+          try {
+            sessionStorage.setItem(key, JSON.stringify({ tag: data.tag_name, at: Date.now() }));
+          } catch (e) {}
           showVersion(data.tag_name);
         })
         .catch(function () {});
