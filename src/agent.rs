@@ -9,12 +9,38 @@ use serde::Serialize;
 
 const LABEL: &str = "dev.iyazerski.piron.engine";
 
+pub fn needs_replace(home: &Path, state_dir: &Path) -> Result<bool> {
+    let exe = std::env::current_exe().context("finding the piron binary")?;
+    let xml = plist_xml(home, &exe)?;
+    let path = state_dir.join("engine.plist");
+    Ok(std::fs::read(&path).map_or(true, |old| old != xml))
+}
+
 pub fn start(home: &Path, state_dir: &Path) -> Result<()> {
     let exe = std::env::current_exe().context("finding the piron binary")?;
     let log = home.join("Library/Logs/Piron/engine.log");
     if let Some(dir) = log.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
+    let xml = plist_xml(home, &exe)?;
+    let path = state_dir.join("engine.plist");
+    let changed = std::fs::read(&path).map_or(true, |old| old != xml);
+    if changed {
+        std::fs::create_dir_all(state_dir)
+            .with_context(|| format!("creating {}", state_dir.display()))?;
+        std::fs::write(&path, xml).with_context(|| format!("writing {}", path.display()))?;
+    }
+    if loaded() {
+        if !changed {
+            return launchctl(&["kickstart", &target()]);
+        }
+        unload()?;
+    }
+    launchctl(&["bootstrap", &domain(), &path.to_string_lossy()])
+}
+
+fn plist_xml(home: &Path, exe: &Path) -> Result<Vec<u8>> {
+    let log = home.join("Library/Logs/Piron/engine.log");
     let job = Job {
         label: LABEL,
         program_arguments: vec![exe.to_string_lossy().into_owned(), "engine".into()],
@@ -30,20 +56,7 @@ pub fn start(home: &Path, state_dir: &Path) -> Result<()> {
     };
     let mut xml = Vec::new();
     plist::to_writer_xml(&mut xml, &job).context("writing the engine's job")?;
-    let path = state_dir.join("engine.plist");
-    let changed = std::fs::read(&path).map_or(true, |old| old != xml);
-    if changed {
-        std::fs::create_dir_all(state_dir)
-            .with_context(|| format!("creating {}", state_dir.display()))?;
-        std::fs::write(&path, xml).with_context(|| format!("writing {}", path.display()))?;
-    }
-    if loaded() {
-        if !changed {
-            return launchctl(&["kickstart", &target()]);
-        }
-        unload()?;
-    }
-    launchctl(&["bootstrap", &domain(), &path.to_string_lossy()])
+    Ok(xml)
 }
 
 pub fn stop() -> Result<bool> {

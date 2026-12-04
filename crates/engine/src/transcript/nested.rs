@@ -91,32 +91,28 @@ fn convert(calls: &Calls, live: bool) -> Vec<NestedCall> {
         .iter()
         // Execution events cover provisional /? calls until pi assigns their real ids.
         .filter(|call| !call.id.ends_with("/?"))
-        .map(|call| {
-            let args = call
-                .args
-                .as_deref()
-                .and_then(|args| serde_json::from_str(args).ok());
-            NestedCall {
-                id: call.id.clone(),
-                name: call.name.clone(),
-                subject: subject(&call.name, &call.arguments)
-                    .or_else(|| args.as_ref().and_then(|args| subject(&call.name, args)))
-                    .or_else(|| {
-                        call.args
-                            .as_deref()
-                            .and_then(|args| one_line(args, TOOL_CHARS))
-                    }),
-                state: match call.status.as_str() {
-                    "ok" => ToolState::Done,
-                    "error" => ToolState::Failed,
-                    "running" | "unfinished" if live => ToolState::Running,
-                    _ => ToolState::Cancelled,
-                },
-                duration_ms: call.duration_ms,
-                error: call.error.as_deref().and_then(|error| one_line(error, 500)),
-            }
+        .map(|call| NestedCall {
+            id: call.id.clone(),
+            name: call.name.clone(),
+            subject: subject(&call.name, &call.arguments).or_else(|| {
+                call.args
+                    .as_deref()
+                    .and_then(|raw| preview_subject(&call.name, raw))
+            }),
+            state: match call.status.as_str() {
+                "ok" => ToolState::Done,
+                "error" => ToolState::Failed,
+                "running" | "unfinished" if live => ToolState::Running,
+                _ => ToolState::Cancelled,
+            },
+            duration_ms: call.duration_ms,
+            error: call.error.as_deref().and_then(|error| one_line(error, 500)),
         })
         .collect()
+}
+
+fn is_file_tool(name: &str) -> bool {
+    matches!(name, "read" | "write" | "edit")
 }
 
 fn subject(name: &str, args: &Value) -> Option<String> {
@@ -124,5 +120,185 @@ fn subject(name: &str, args: &Value) -> Option<String> {
         return None;
     }
     let parsed = Arguments::deserialize(args).ok();
-    tool_subject(name, parsed.as_ref()).or_else(|| one_line(&args.to_string(), TOOL_CHARS))
+    tool_subject(name, parsed.as_ref()).or_else(|| {
+        (!is_file_tool(name))
+            .then(|| one_line(&args.to_string(), TOOL_CHARS))
+            .flatten()
+    })
+}
+
+/// Extract a subject from codemode's `details.calls[].args`, which is `JSON.stringify(args)`
+/// truncated to a preview length. When pi omits `nestedCalls[].arguments` due to size limits,
+/// this preview is the only source of arguments; parse complete fields from the truncated JSON
+/// prefix and never dump raw JSON parameters as a file tool's subject.
+fn preview_subject(name: &str, raw: &str) -> Option<String> {
+    if let Ok(args) = serde_json::from_str::<Value>(raw) {
+        return subject(name, &args);
+    }
+    if let Some(parsed) = partial_arguments(raw)
+        && let Some(found) = tool_subject(name, Some(&parsed))
+    {
+        return Some(found);
+    }
+    if is_file_tool(name) {
+        return None;
+    }
+    one_line(raw, TOOL_CHARS)
+}
+
+fn partial_arguments(raw: &str) -> Option<Arguments> {
+    let mut rest = raw.trim_start().strip_prefix('{')?;
+    let mut args = Arguments {
+        path: None,
+        command: None,
+        pattern: None,
+    };
+    let mut found = false;
+    loop {
+        rest = rest.trim_start();
+        if rest.is_empty() || rest.starts_with('}') {
+            break;
+        }
+        let Some((key, after_key)) = take_json_string(rest) else {
+            break;
+        };
+        let Some(after_colon) = after_key.trim_start().strip_prefix(':') else {
+            break;
+        };
+        rest = after_colon.trim_start();
+        let field = match key.as_str() {
+            "path" => Some((&mut args.path, false)),
+            "command" => Some((&mut args.command, true)),
+            "pattern" => Some((&mut args.pattern, true)),
+            _ => None,
+        };
+        if let Some((slot, allow_truncated)) = field
+            && rest.starts_with('"')
+        {
+            if let Some((value, after_val)) = take_json_string(rest) {
+                *slot = Some(value);
+                found = true;
+                rest = after_val;
+            } else {
+                if allow_truncated && let Some(value) = take_truncated_json_string(rest) {
+                    *slot = Some(value);
+                    found = true;
+                }
+                break;
+            }
+        } else {
+            let Some(after_val) = skip_json_value(rest) else {
+                break;
+            };
+            rest = after_val;
+        }
+        rest = rest.trim_start();
+        match rest.strip_prefix(',') {
+            Some(next) => rest = next,
+            None => break,
+        }
+    }
+    found.then_some(args)
+}
+
+fn take_json_string(s: &str) -> Option<(String, &str)> {
+    if !s.starts_with('"') {
+        return None;
+    }
+    let mut escaped = false;
+    for (i, byte) in s.bytes().enumerate().skip(1) {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match byte {
+            b'\\' => escaped = true,
+            b'"' => {
+                let parsed: String = serde_json::from_str(&s[..=i]).ok()?;
+                return Some((parsed, &s[i + 1..]));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn take_truncated_json_string(s: &str) -> Option<String> {
+    let content = s.strip_prefix('"')?;
+    let mut out = String::with_capacity(content.len());
+    let mut chars = content.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        let Some(esc) = chars.next() else {
+            break;
+        };
+        match esc {
+            '"' | '\\' | '/' => out.push(esc),
+            'n' | 'r' | 't' => out.push(' '),
+            'b' => out.push('\u{0008}'),
+            'f' => out.push('\u{000C}'),
+            'u' => {
+                let mut hex = String::with_capacity(4);
+                for _ in 0..4 {
+                    match chars.next() {
+                        Some(h) if h.is_ascii_hexdigit() => hex.push(h),
+                        _ => {
+                            hex.clear();
+                            break;
+                        }
+                    }
+                }
+                if let Some(ch) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+                    out.push(ch);
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+fn skip_json_value(s: &str) -> Option<&str> {
+    let first = s.as_bytes().first().copied()?;
+    match first {
+        b'"' => take_json_string(s).map(|(_, rest)| rest),
+        b'{' | b'[' => {
+            let mut depth = 0usize;
+            let mut in_string = false;
+            let mut escaped = false;
+            for (i, byte) in s.bytes().enumerate() {
+                if in_string {
+                    if escaped {
+                        escaped = false;
+                    } else if byte == b'\\' {
+                        escaped = true;
+                    } else if byte == b'"' {
+                        in_string = false;
+                    }
+                    continue;
+                }
+                match byte {
+                    b'"' => in_string = true,
+                    b'{' | b'[' => depth += 1,
+                    b'}' | b']' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Some(&s[i + 1..]);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            None
+        }
+        _ => {
+            let end = s
+                .bytes()
+                .position(|b| matches!(b, b',' | b'}' | b']' | b' ' | b'\t' | b'\r' | b'\n'))?;
+            (end > 0).then(|| &s[end..])
+        }
+    }
 }

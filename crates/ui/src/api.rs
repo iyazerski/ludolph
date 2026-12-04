@@ -10,7 +10,7 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 
 use crate::State;
-use crate::client::{Client, Link, Subscription};
+use crate::client::{Client, EngineStart, EngineState, Link, Subscription};
 use crate::prefs::Prefs;
 
 const TICK: Duration = Duration::from_secs(1);
@@ -23,10 +23,16 @@ pub struct Shared {
 }
 
 impl Shared {
-    pub fn start(rt: Handle, link: Link, prefs_path: PathBuf) -> Self {
+    pub fn start(
+        rt: Handle,
+        link: Link,
+        prefs_path: PathBuf,
+        start_engine: Option<EngineStart>,
+        expect_start: bool,
+    ) -> Self {
         let client = {
             let _entered = rt.enter();
-            Client::start(link)
+            Client::start(link, start_engine, expect_start)
         };
         let prefs = Arc::new(write_prefs(&rt, prefs_path));
         Self { rt, client, prefs }
@@ -89,13 +95,13 @@ pub struct Api {
 impl Api {
     pub fn start(shared: &Shared, app: AppHandle<State>, peer: AppHandle<State>) -> Self {
         let Shared { rt, client, prefs } = shared.clone();
-        let mut up = client.up();
+        let mut state = client.state();
         let to_ui = app.clone();
         rt.spawn(async move {
             loop {
-                let now = *up.borrow_and_update();
+                let now = *state.borrow_and_update();
                 to_ui.update(move |s, _| s.engine_changed(now));
-                if up.changed().await.is_err() {
+                if state.changed().await.is_err() {
                     break;
                 }
             }
@@ -149,6 +155,14 @@ impl Api {
             Err(e) => eprintln!("{e:#}"),
         }
         self.peer.update(|_, _| {});
+    }
+
+    pub fn engine_state(&self) -> EngineState {
+        *self.client.state().borrow()
+    }
+
+    pub fn kickstart_engine(&self) {
+        self.client.kickstart();
     }
 
     pub fn app(&self) -> &AppHandle<State> {

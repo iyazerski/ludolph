@@ -19,7 +19,6 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::fs::File;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
 
 #[cfg(not(windows))]
 use anyhow::bail;
@@ -63,6 +62,7 @@ fn saved_frame(prefs: &Prefs, displays: &[rune::Display]) -> Option<Frame> {
     shown.then_some(frame)
 }
 
+pub use client::EngineStart;
 #[cfg(target_os = "macos")]
 pub use setup::is_ephemeral_bundle;
 
@@ -74,7 +74,7 @@ pub const VERSION: &str = match option_env!("PIRON_VERSION") {
 pub struct Opts {
     pub state_dir: PathBuf,
     pub hidden: bool,
-    pub start_engine: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub start_engine: Option<EngineStart>,
 }
 
 pub fn run(opts: Opts) -> Result<()> {
@@ -142,7 +142,13 @@ pub fn run(opts: Opts) -> Result<()> {
         eprintln!("{e:#}");
     }
     let prefs = Rc::new(RefCell::new(prefs));
-    let shared = Shared::start(rt.handle().clone(), link, prefs_path);
+    let shared = Shared::start(
+        rt.handle().clone(),
+        link,
+        prefs_path,
+        opts.start_engine,
+        cfg!(not(target_os = "macos")),
+    );
     let hotkey = Rc::new(Cell::new(None));
     let expand_tools = Rc::new(Cell::new(false));
     let main_window = Rc::new(OnceCell::new());
@@ -197,7 +203,6 @@ pub fn run(opts: Opts) -> Result<()> {
                     hotkey,
                     expand_tools,
                     Rc::default(),
-                    None,
                 );
                 state.updated_notice = updated_notice;
                 state
@@ -212,18 +217,9 @@ pub fn run(opts: Opts) -> Result<()> {
     };
     let main = {
         let (peer, handle, prefs) = (quick.handle(), main_window.clone(), prefs.clone());
-        let start_engine = opts.start_engine;
         main.init(move || {
             let api = Api::start(&shared, main_handle, peer);
-            let mut state = State::new(
-                api,
-                Window::Main,
-                prefs,
-                hotkey,
-                expand_tools,
-                handle,
-                start_engine,
-            );
+            let mut state = State::new(api, Window::Main, prefs, hotkey, expand_tools, handle);
             state.updated_notice = updated_notice;
             state
         })
