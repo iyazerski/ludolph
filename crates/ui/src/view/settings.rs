@@ -205,6 +205,8 @@ pub(super) fn agent_tools_section(page: &SettingsPage, k: &Kit) -> El {
     loaded(page, k, || agent_tools(page, k, None))
 }
 
+const FEATURED_PROVIDERS: [&str; 3] = ["openai", "anthropic", "google"];
+
 fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
     let list = match &page.accounts.list {
         None => return loading(k),
@@ -212,36 +214,118 @@ fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
         Some(Ok(list)) => list,
     };
     let connected: Vec<&Account> = list.iter().filter(|a| a.source.is_some()).collect();
-    let pending = page.accounts.chosen().map(|c| pending_provider(page, c, k));
-    if connected.is_empty() {
-        return match pending {
-            Some(flow) => flow,
-            None => empty_providers(page, list, k, layer),
-        };
-    }
-    let add = pending
-        .is_none()
-        .then(|| provider_picker(page, list, Placement::BottomEnd, k, layer));
-    let rows = connected
-        .into_iter()
-        .map(|a| {
-            provider_head_row(
-                page,
-                &a.provider,
-                credentials_hint(a),
-                sign_out_control(page, a, k),
-                k,
-            )
-            .key(format!("provider-{}", a.provider))
+    let featured: Vec<&Account> = FEATURED_PROVIDERS
+        .iter()
+        .filter_map(|id| {
+            list.iter()
+                .find(|a| a.provider == *id && a.source.is_none())
         })
         .collect();
-    col().w_full().gap(24.0).children(pending).child(section(
-        k,
-        "Connected providers",
-        None,
-        add,
-        divided_rows(k, rows),
-    ))
+    let has_connected = !connected.is_empty();
+    let choosing = page.accounts.chosen().is_some();
+    let pending = page.accounts.chosen().map(|c| pending_provider(page, c, k));
+
+    let mut out = col().w_full().gap(24.0).children(pending);
+    if has_connected {
+        let add = (!choosing && featured.is_empty()).then(|| {
+            provider_picker(
+                page,
+                list,
+                &[],
+                "Add provider",
+                Placement::BottomEnd,
+                k,
+                layer,
+            )
+        });
+        let rows = connected
+            .into_iter()
+            .map(|a| {
+                provider_head_row(
+                    page,
+                    &a.provider,
+                    credentials_hint(a),
+                    sign_out_control(page, a, k),
+                    k,
+                )
+                .key(format!("provider-{}", a.provider))
+            })
+            .collect();
+        out = out.child(section(
+            k,
+            "Connected providers",
+            None,
+            add,
+            divided_rows(k, rows),
+        ));
+    }
+
+    if !choosing {
+        if !featured.is_empty() {
+            let has_others = list
+                .iter()
+                .any(|a| a.source.is_none() && !FEATURED_PROVIDERS.contains(&a.provider.as_str()));
+            let more = has_others.then(|| {
+                provider_picker(
+                    page,
+                    list,
+                    &FEATURED_PROVIDERS,
+                    "Other providers",
+                    Placement::BottomStart,
+                    k,
+                    layer,
+                )
+            });
+            let rows = featured
+                .into_iter()
+                .map(|a| featured_provider_row(page, a, k))
+                .collect();
+            let body = col()
+                .w_full()
+                .gap(12.0)
+                .child(divided_rows(k, rows))
+                .children(more.map(|picker| row().child(picker)));
+            if has_connected {
+                out = out.child(section(k, "Add a provider", None, None, body));
+            } else {
+                out = out.child(body);
+            }
+        } else if !has_connected {
+            out = out.child(empty_providers(page, list, k, layer));
+        }
+    }
+
+    out
+}
+
+fn featured_provider_row(page: &SettingsPage, account: &Account, k: &Kit) -> El {
+    let oauth = account.oauth.then(|| {
+        let id = account.provider.clone();
+        Button::new("Sign in")
+            .variant(ButtonVariant::Neutral)
+            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                s.choose_provider(&id);
+                start_sign_in(s, tx, false);
+            })
+            .build(k)
+    });
+    let key = account.api_key.then(|| {
+        let id = account.provider.clone();
+        Button::new("Use API key")
+            .variant(if account.oauth {
+                ButtonVariant::Outline
+            } else {
+                ButtonVariant::Neutral
+            })
+            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                s.choose_provider(&id);
+                start_sign_in(s, tx, true);
+            })
+            .build(k)
+    });
+    let actions = row().center_y().gap(8.0).children(key).children(oauth);
+    provider_head_row(page, &account.provider, None, Some(actions), k)
+        .key(format!("featured-provider-{}", account.provider))
 }
 
 fn providers(
@@ -270,9 +354,17 @@ fn providers(
     }
     // Sections with their models run long, so adding one starts at the top of the list.
     let pending = page.accounts.chosen().map(|c| pending_provider(page, c, k));
-    let add = pending
-        .is_none()
-        .then(|| provider_picker(page, list, Placement::BottomEnd, k, layer));
+    let add = pending.is_none().then(|| {
+        provider_picker(
+            page,
+            list,
+            &[],
+            "Add provider",
+            Placement::BottomEnd,
+            k,
+            layer,
+        )
+    });
     let body = col()
         .w_full()
         .gap(28.0)
@@ -541,7 +633,15 @@ fn empty_providers(
     k: &'static Kit,
     layer: &mut Vec<El>,
 ) -> El {
-    let button = provider_picker(page, list, Placement::BottomStart, k, layer);
+    let button = provider_picker(
+        page,
+        list,
+        &[],
+        "Add provider",
+        Placement::BottomStart,
+        k,
+        layer,
+    );
     col()
         .w_full()
         .py(16.0)
@@ -558,6 +658,8 @@ fn empty_providers(
 fn provider_picker(
     page: &SettingsPage,
     list: &[Account],
+    exclude: &[&str],
+    label: &str,
     placement: Placement,
     k: &'static Kit,
     layer: &mut Vec<El>,
@@ -565,7 +667,7 @@ fn provider_picker(
     let accounts = &page.accounts;
     let options: Vec<ComboboxOption> = list
         .iter()
-        .filter(|a| a.source.is_none())
+        .filter(|a| a.source.is_none() && !exclude.contains(&a.provider.as_str()))
         .map(|a| {
             let mut option = ComboboxOption::new(a.provider.clone(), a.name.clone());
             option.detail.clone_from(&a.provider);
@@ -579,10 +681,10 @@ fn provider_picker(
             .accounts
             .picker
     })
-    .label("Add provider")
+    .label(label)
     .search_placeholder("Search providers")
     .trigger(
-        Button::new("Add provider")
+        Button::new(label)
             .icon(&icons::PLUS)
             .variant(ButtonVariant::Ghost)
             .expanded(accounts.picker.is_open())
@@ -1723,33 +1825,44 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
             .build(k),
     );
 
-    let second_opinion = on(|v| v.second_opinion);
-    let saved = page
-        .settings
-        .as_ref()
-        .map_or(0, |v| v.second_opinion_reviewers.len());
-    let about = "Lets the agent ask another model to review its plans and changes.";
-    let hint = match (second_opinion, saved) {
-        (false, _) | (true, 1) => about.to_owned(),
-        // pi loads the tool only once it has a reviewer.
-        (true, 0) if pickers.is_some() => format!("{about} Add a reviewer to start."),
-        (true, 0) => format!("{about} Add a reviewer in Settings to start."),
-        (true, _) => format!(
-            "{about} Chats try reviewers in order, from another model family first, such as GPT for a Claude chat."
-        ),
-    };
-    let mut review_body = col().w_full().pt(4.0).child(setting_row(
+    let mut out = col().w_full().gap(28.0).child(section(
         k,
-        "Peer review",
-        Some(&hint),
-        Switch::new(second_opinion)
-            .hide_label()
-            .label("Second opinion")
-            .on_toggle(|s: &mut State| s.change_settings(|v| v.second_opinion = !v.second_opinion))
-            .build(k),
+        "Workflow",
+        None,
+        None,
+        col().w_full().pt(4.0).child(routing).child(background_jobs),
     ));
-    if second_opinion && let Some((s, layer)) = &mut pickers {
-        review_body = review_body.child(inset(k, reviewers(s, page, k, layer)));
+    if let Some((s, layer)) = &mut pickers {
+        let second_opinion = on(|v| v.second_opinion);
+        let saved = page
+            .settings
+            .as_ref()
+            .map_or(0, |v| v.second_opinion_reviewers.len());
+        let about = "Lets the agent ask another model to review its plans and changes.";
+        let hint = match (second_opinion, saved) {
+            (false, _) | (true, 1) => about.to_owned(),
+            // pi loads the tool only once it has a reviewer.
+            (true, 0) => format!("{about} Add a reviewer to start."),
+            (true, _) => format!(
+                "{about} Chats try reviewers in order, from another model family first, such as GPT for a Claude chat."
+            ),
+        };
+        let mut review_body = col().w_full().pt(4.0).child(setting_row(
+            k,
+            "Peer review",
+            Some(&hint),
+            Switch::new(second_opinion)
+                .hide_label()
+                .label("Second opinion")
+                .on_toggle(|s: &mut State| {
+                    s.change_settings(|v| v.second_opinion = !v.second_opinion)
+                })
+                .build(k),
+        ));
+        if second_opinion {
+            review_body = review_body.child(inset(k, reviewers(s, page, k, layer)));
+        }
+        out = out.child(section(k, "Second opinion", None, None, review_body));
     }
 
     let mut gui_body = col()
@@ -1774,18 +1887,7 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
         "Browser"
     };
 
-    col()
-        .w_full()
-        .gap(28.0)
-        .child(section(
-            k,
-            "Workflow",
-            None,
-            None,
-            col().w_full().pt(4.0).child(routing).child(background_jobs),
-        ))
-        .child(section(k, "Second opinion", None, None, review_body))
-        .child(section(k, gui_heading, None, None, gui_body))
+    out.child(section(k, gui_heading, None, None, gui_body))
 }
 
 fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {

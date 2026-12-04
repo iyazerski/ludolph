@@ -136,14 +136,40 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
         });
         s.engine_changed(true);
         let tour = s.setup.tour.as_mut().unwrap();
-        tour.settings.accounts.list = Some(Ok(vec![Account {
-            provider: "anthropic".into(),
-            name: "Anthropic".into(),
-            oauth: true,
-            api_key: true,
-            source: Some("stored".into()),
-            label: None,
-        }]));
+        tour.settings.accounts.list = Some(Ok(vec![
+            Account {
+                provider: "anthropic".into(),
+                name: "Anthropic".into(),
+                oauth: true,
+                api_key: true,
+                source: None,
+                label: None,
+            },
+            Account {
+                provider: "google".into(),
+                name: "Google".into(),
+                oauth: false,
+                api_key: true,
+                source: None,
+                label: None,
+            },
+            Account {
+                provider: "openai".into(),
+                name: "OpenAI".into(),
+                oauth: true,
+                api_key: true,
+                source: None,
+                label: None,
+            },
+            Account {
+                provider: "openrouter".into(),
+                name: "OpenRouter".into(),
+                oauth: true,
+                api_key: true,
+                source: None,
+                label: None,
+            },
+        ]));
         tour.settings.settings = Some(Settings {
             sidecar_model: None,
             notify: Notify::Away,
@@ -176,10 +202,23 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
             .iter()
             .any(|e| e.text.as_deref() == Some("Sign in to a provider"))
     );
+    let featured_y = |key: &str| {
+        elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .map(|e| e.rect[1])
+    };
+    let (openai_y, anthropic_y, google_y) = (
+        featured_y("featured-provider-openai").expect("OpenAI shown up front"),
+        featured_y("featured-provider-anthropic").expect("Anthropic shown up front"),
+        featured_y("featured-provider-google").expect("Google shown up front"),
+    );
+    assert!(openai_y < anthropic_y && anthropic_y < google_y);
     assert!(
         elements
             .iter()
-            .any(|e| e.text.as_deref() == Some("Anthropic"))
+            .any(|e| e.label.as_deref() == Some("Other providers")),
+        "other providers picker shown below featured providers"
     );
 
     let next = elements
@@ -207,6 +246,12 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
         elements
             .iter()
             .any(|e| e.text.as_deref() == Some("Background jobs"))
+    );
+    assert!(
+        !elements
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Second opinion")),
+        "Second opinion stays hidden during onboarding"
     );
 
     let finish = elements

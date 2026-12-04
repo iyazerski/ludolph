@@ -281,15 +281,11 @@ impl<'a> ModelSelector<'a> {
                 .min_w(0.0)
                 .max_w(260.0)
                 .shrink()
-                .fill(if open { k.c.layer_03 } else { k.c.layer_02 })
-                .border(
-                    1.0,
-                    if open {
-                        k.c.border_muted
-                    } else {
-                        k.c.border_weak
-                    },
-                )
+                .fill(if open {
+                    k.c.pressed
+                } else {
+                    Color::TRANSPARENT
+                })
                 .hover_group()
                 .child(trigger_content)
                 .child(
@@ -301,7 +297,8 @@ impl<'a> ModelSelector<'a> {
                 trigger.layer_opacity(0.5)
             } else {
                 trigger
-                    .hover(k.c.layer_03)
+                    .hover(k.c.hover)
+                    .press(k.c.pressed)
                     .focus_ring(2.0, 1.0, k.c.border_focus)
                     .on_press_tx(toggle)
             }

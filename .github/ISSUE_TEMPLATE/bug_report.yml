@@ -33,10 +33,10 @@ body:
   - type: input
     id: macos
     attributes:
-      label: macOS version
-      placeholder: "26.1"
+      label: OS version
+      placeholder: "macOS 26.1, Windows 11, Ubuntu 24.04"
     validations:
-      required: true
+      required: false
   - type: dropdown
     id: where
     attributes:
