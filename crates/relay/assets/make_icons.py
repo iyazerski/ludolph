@@ -1,86 +1,163 @@
-"""Draw Piron's app icons: a pi sign of rounded cells.
+"""Draw Piron's app icons: the Forged Monolith pi mark.
 
-Run: uv run --with pillow python crates/relay/assets/make_icons.py crates/relay/assets assets
+Run: uv run --with pillow --with resvg-py python crates/relay/assets/make_icons.py crates/relay/assets assets site
 """
 
+import io
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+import resvg_py
+from PIL import Image
 
-# The sign's cells by (column, row). Each is CELL units with GAP between.
-CELLS = [
-    *((x, 0) for x in range(6)),
-    *((1, y) for y in range(1, 6)),
-    *((4, y) for y in range(1, 6)), (5, 5),
-]
-CELL, GAP, RADIUS = 100, 20, 16
-SPAN = 6 * CELL + 5 * GAP  # the sign is as tall as it's wide
+GLYPH_PATHS = """\
+<path d="M 294 292 L 750 292 C 757 292 762 297 762 304 L 762 348 L 726 384 L 258 384 C 251 384 246 379 246 372 L 246 340 Z" fill="url(#bar)"/>
+<rect x="276" y="377" width="444" height="7" rx="3.5" fill="url(#accent)"/>
+<path d="M 332 422 C 332 418 335 415 339 415 L 424 415 C 428 415 431 418 431 422 L 431 738 C 431 745 425 751 418 751 L 364 751 L 332 719 Z" fill="url(#leg)"/>
+<path d="M 573 422 C 573 418 576 415 580 415 L 665 415 C 669 415 672 418 672 422 L 672 664 L 722 664 C 729 664 735 670 735 677 L 735 718 L 702 751 L 586 751 C 579 751 573 745 573 738 Z" fill="url(#leg)"/>"""
 
 
-def cells(size: float, scale: float):
-    """Yield each cell's box on a `size` canvas, the sign spanning `scale` of it."""
-    unit = size * scale / SPAN
-    origin = (size - SPAN * unit) / 2
-    for x, y in CELLS:
-        left, top = origin + x * (CELL + GAP) * unit, origin + y * (CELL + GAP) * unit
-        yield left, top, left + CELL * unit, top + CELL * unit, RADIUS * unit
+def app_svg() -> str:
+    """Home screen and desktop app icon: 80.5% squircle plate matching macOS conventions."""
+    return f"""<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#222836"/>
+      <stop offset="48%" stop-color="#121620"/>
+      <stop offset="100%" stop-color="#080A0F"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="35%" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.03"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="512" cy="436" r="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.42"/>
+      <stop offset="52%" stop-color="#2563EB" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#2563EB" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bar" x1="512" y1="292" x2="512" y2="384" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
+    </linearGradient>
+    <linearGradient id="leg" x1="512" y1="416" x2="512" y2="752" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F1F5F9"/>
+      <stop offset="100%" stop-color="#94A3B8"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="276" y1="380" x2="720" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0"/>
+      <stop offset="22%" stop-color="#60A5FA" stop-opacity="1"/>
+      <stop offset="78%" stop-color="#38BDF8" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="shadow" x="180" y="240" width="664" height="584" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#000000" flood-opacity="0.55"/>
+    </filter>
+    <clipPath id="clip">
+      <rect x="100" y="100" width="824" height="824" rx="185"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#clip)">
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#glow)"/>
+    <g filter="url(#shadow)">
+      {GLYPH_PATHS}
+    </g>
+    <rect x="102" y="102" width="820" height="820" rx="183" stroke="url(#rim)" stroke-width="4"/>
+  </g>
+</svg>
+"""
 
 
-def draw(size: int, plate: float, plate_radius: float, scale: float, bg: tuple, fg: tuple) -> Image.Image:
-    """Render the sign at `size` px: a rounded plate covering `plate` of the canvas, cells on it."""
-    n = size * 4  # supersample, then shrink for smooth edges
-    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    inset = n * (1 - plate) / 2
-    if bg[3]:
-        d.rounded_rectangle([inset, inset, n - inset, n - inset], radius=n * plate_radius, fill=bg)
-    for left, top, right, bottom, radius in cells(n, scale):
-        d.rounded_rectangle([left, top, right, bottom], radius=radius, fill=fg)
-    return img.resize((size, size), Image.LANCZOS)
+def maskable_svg() -> str:
+    """Full-bleed icon for Android/PWA maskable launchers, glyph inside the safe zone."""
+    return f"""<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="512" y1="0" x2="512" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#222836"/>
+      <stop offset="48%" stop-color="#121620"/>
+      <stop offset="100%" stop-color="#080A0F"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="512" cy="448" r="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.42"/>
+      <stop offset="52%" stop-color="#2563EB" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#2563EB" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bar" x1="512" y1="292" x2="512" y2="384" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
+    </linearGradient>
+    <linearGradient id="leg" x1="512" y1="416" x2="512" y2="752" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F1F5F9"/>
+      <stop offset="100%" stop-color="#94A3B8"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="276" y1="380" x2="720" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0"/>
+      <stop offset="22%" stop-color="#60A5FA" stop-opacity="1"/>
+      <stop offset="78%" stop-color="#38BDF8" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="shadow" x="180" y="240" width="664" height="584" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#000000" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#glow)"/>
+  <g transform="translate(512 512) scale(0.86) translate(-512 -512)" filter="url(#shadow)">
+    {GLYPH_PATHS}
+  </g>
+</svg>
+"""
 
 
-def svg(size: int, plate: float, plate_radius: float, scale: float) -> str:
-    """The home screen icon as SVG, for browsers that take one."""
-    inset, side = size * (1 - plate) / 2, size * plate
-    rects = [f'<rect x="{inset:g}" y="{inset:g}" width="{side:g}" height="{side:g}" rx="{size * plate_radius:g}" fill="#000000"/>']
-    for left, top, right, bottom, radius in cells(size, scale):
-        rects.append(
-            f'<rect x="{left:.1f}" y="{top:.1f}" width="{right - left:.1f}" height="{bottom - top:.1f}" rx="{radius:.1f}" fill="white"/>'
-        )
-    body = "\n".join(rects)
-    return f'<svg width="{size}" height="{size}" viewBox="0 0 {size} {size}" fill="none" xmlns="http://www.w3.org/2000/svg">\n{body}\n</svg>\n'
+def badge_svg() -> str:
+    """Monochrome alpha silhouette for Android push notification badges."""
+    return """<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M 230 200 L 810 200 L 810 280 L 750 340 L 170 340 L 170 260 Z" fill="#FFFFFF"/>
+  <path d="M 290 385 L 420 385 L 420 820 L 330 820 L 290 780 Z" fill="#FFFFFF"/>
+  <path d="M 570 385 L 700 385 L 700 698 L 780 698 L 780 775 L 735 820 L 570 820 Z" fill="#FFFFFF"/>
+</svg>
+"""
 
 
-def icns(path: Path, plate: float, plate_radius: float, scale: float, bg: tuple, fg: tuple) -> None:
-    """Write the Mac app's icon to `path`, each size drawn on its own, as `iconutil` takes them."""
+def render(svg_text: str, size: int) -> Image.Image:
+    """Rasterize `svg_text` to an RGBA Pillow image at `size`x`size` via resvg."""
+    png = resvg_py.svg_to_bytes(svg_string=svg_text, width=size, height=size)
+    return Image.open(io.BytesIO(png)).convert("RGBA")
+
+
+def icns(svg_text: str, path: Path) -> None:
+    """Write the Mac app's icon to `path`, each size rasterized directly for `iconutil`."""
     with tempfile.TemporaryDirectory() as tmp:
         iconset = Path(tmp) / "Piron.iconset"
         iconset.mkdir()
         for size in (16, 32, 128, 256, 512):
-            draw(size, plate, plate_radius, scale, bg, fg).save(iconset / f"icon_{size}x{size}.png")
-            draw(size * 2, plate, plate_radius, scale, bg, fg).save(iconset / f"icon_{size}x{size}@2x.png")
+            render(svg_text, size).save(iconset / f"icon_{size}x{size}.png")
+            render(svg_text, size * 2).save(iconset / f"icon_{size}x{size}@2x.png")
         subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(path)], check=True)
 
 
 def main() -> None:
-    """Write the phone icons into the first folder and the desktop icons into the second."""
+    """Write phone icons into argv[1], desktop icons into argv[2], and optional site icons into argv[3]."""
     out, desktop = Path(sys.argv[1]), Path(sys.argv[2])
-    black, white = (0, 0, 0, 255), (255, 255, 255, 255)
-    # Home screen icons: a plate of 80.5 % of the canvas, as macOS app icons have.
-    home = (0.805, 0.181, 0.5)
+    site = Path(sys.argv[3]) if len(sys.argv) > 3 else None
+
+    home_svg = app_svg()
     for size in (192, 512):
-        draw(size, *home, black, white).save(out / f"icon-{size}.png")
-    (out / "icon.svg").write_text(svg(1024, *home))
-    # Maskable: the launcher crops to a shape, so fill the canvas, keep the sign in the safe zone.
-    draw(512, 1.0, 0.0, 0.48, black, white).save(out / "icon-maskable.png")
-    # Notification badge: Android uses only the alpha channel.
-    draw(96, 1.0, 0.0, 0.8, (0, 0, 0, 0), white).save(out / "badge.png")
-    icns(desktop / "Piron.icns", *home, black, white)
+        render(home_svg, size).save(out / f"icon-{size}.png")
+    (out / "icon.svg").write_text(home_svg)
+    render(maskable_svg(), 512).save(out / "icon-maskable.png")
+    render(badge_svg(), 96).save(out / "badge.png")
+
+    if site is not None:
+        (site / "icon.svg").write_text(home_svg)
+        render(home_svg, 512).save(site / "icon.png")
+
+    icns(home_svg, desktop / "Piron.icns")
     sizes = (16, 24, 32, 48, 64, 128, 256)
-    *smaller, largest = [draw(size, *home, black, white) for size in sizes]
+    *smaller, largest = [render(home_svg, size) for size in sizes]
     # Bitmap resources avoid loading Windows image codecs before the first frame.
     largest.save(desktop / "Piron.ico", sizes=[(size, size) for size in sizes], append_images=smaller, bitmap_format="bmp")
 
