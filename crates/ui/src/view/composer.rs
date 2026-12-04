@@ -128,6 +128,7 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     };
     let tools = row()
         .w_full()
+        .pt(10.0)
         .gap(8.0)
         .center_y()
         .child(model_picker(s, page, k, layer))
