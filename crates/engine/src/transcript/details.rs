@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use url::Url;
 
+use crate::pull_requests::PrState;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Details {
@@ -11,11 +13,11 @@ pub struct Details {
     pub pull_requests: Vec<PullRequest>,
 }
 
-/// A linked PR, not a claim that it is still open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PullRequest {
     pub url: String,
     pub label: String,
+    pub state: Option<PrState>,
 }
 
 pub(super) fn pull_requests(content: &RawValue) -> Vec<PullRequest> {
@@ -103,5 +105,6 @@ fn pull_request(candidate: &str) -> Option<PullRequest> {
     Some(PullRequest {
         url: url.to_string(),
         label,
+        state: None,
     })
 }

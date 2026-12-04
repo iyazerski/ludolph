@@ -32,6 +32,7 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
         secrets: SecretStore::Keychain,
         #[cfg(not(target_os = "macos"))]
         secrets: SecretStore::File,
+        gh: "gh".into(),
     };
     std::fs::create_dir_all(&config.state_dir)
         .with_context(|| format!("creating {}", config.state_dir.display()))?;
