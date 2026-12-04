@@ -485,9 +485,7 @@ impl State {
     }
 
     fn kickstart_engine(&self) {
-        if let Some(start) = &self.start_engine {
-            start();
-        }
+        self.api.kickstart_engine();
     }
 
     #[cfg(windows)]

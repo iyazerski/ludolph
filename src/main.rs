@@ -68,24 +68,16 @@ fn app(hidden: bool) -> Result<()> {
     // Outside the bundle, or with a development folder, you run the engine yourself.
     // Elsewhere the app reaches the engine through `piron connect`, which starts it.
     #[cfg(target_os = "macos")]
-    let start_engine: Option<std::sync::Arc<dyn Fn() + Send + Sync>> = {
+    let start_engine: Option<piron_ui::EngineStart> = {
         let exe = std::env::current_exe().context("finding the piron binary")?;
         if let Some(bundle) = engine::bundle_of(&exe)
             && !piron_ui::is_ephemeral_bundle(bundle)
             && std::env::var_os("PIRON_DIR").is_none()
         {
             let (home, state_dir) = (home()?, state_dir.clone());
-            let start = std::sync::Arc::new(move || {
-                let (home, state_dir) = (home.clone(), state_dir.clone());
-                // launchd may take seconds to let an old engine go; the windows don't wait.
-                std::thread::spawn(move || {
-                    if let Err(e) = agent::start(&home, &state_dir) {
-                        eprintln!("piron: {e:#}");
-                    }
-                });
-            });
-            start();
-            Some(start)
+            let replacing = agent::needs_replace(&home, &state_dir)?;
+            let run = std::sync::Arc::new(move || agent::start(&home, &state_dir));
+            Some(piron_ui::EngineStart { replacing, run })
         } else {
             None
         }

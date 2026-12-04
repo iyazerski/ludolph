@@ -56,7 +56,7 @@ pub fn view(s: &State, k: &Kit) -> El {
         body = body.child(note.mb(8.0));
     }
     body = match &s.list.chats {
-        None if s.list.error.is_some() => {
+        None if !s.engine_starting && s.list.error.is_some() => {
             body.child(empty(k, s.list.error.as_deref().unwrap_or_default()))
         }
         None => body.child(

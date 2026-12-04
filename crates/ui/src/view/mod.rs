@@ -40,12 +40,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return rune_kit::root(body, layer);
     }
     match s.window {
-        Window::Quick => quick(s),
+        Window::Quick => quick(s, cx),
         Window::Main => main_window::view(s, cx),
     }
 }
 
-fn quick(s: &State) -> El {
+fn quick(s: &State, cx: &Cx<State>) -> El {
     let theme = theme::get(s.prefs.borrow().accent);
     let k = &theme.base;
     let mut layer = Vec::new();
@@ -55,7 +55,15 @@ fn quick(s: &State) -> El {
     };
     dialogs::chat_dialog(s, k, &mut layer);
     popup_menu(s, k, &mut layer);
-    layer.extend(toast(s, k));
+    if !s.engine_starting {
+        layer.extend(toast(s, k));
+    }
+    layer.extend(widgets::engine_starting_overlay(
+        s,
+        k,
+        cx.system_reduced_transparency(),
+        CORNER,
+    ));
     // Rune drops the fill of an element that hosts a native material, so the tint goes on a child.
     let body = col()
         .key("window")
@@ -205,6 +213,17 @@ fn toast_region(items: impl IntoIterator<Item = El>) -> El {
 }
 
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.engine_starting {
+        if key.is_command('w') {
+            s.hide();
+            return true;
+        }
+        if key.is_command('q') {
+            tx.quit();
+            return true;
+        }
+        return false;
+    }
     if s.chat_dialog.is_some() {
         if key.key == Key::Escape {
             s.close_chat_dialog();

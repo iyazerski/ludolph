@@ -23,7 +23,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     dialogs::chat_dialog(s, k, &mut layer);
     super::popup_menu(s, k, &mut layer);
-    layer.extend(toast(s, k));
+    if !s.engine_starting {
+        layer.extend(toast(s, k));
+    }
+    layer.extend(widgets::engine_starting_overlay(
+        s,
+        k,
+        cx.system_reduced_transparency(),
+        0.0,
+    ));
     let menu = match s.settings_page() {
         Some(page) => widgets::page(settings::sidebar(page, panels), "settings-menu"),
         None => widgets::page(sidebar::view(s, panels), "chats-menu"),

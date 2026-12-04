@@ -13,7 +13,6 @@ mod ui_tests;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rune::{ImageCache, PopupMenuRequest, ShortcutId, TextEdit, Tx, WindowHandle};
@@ -22,7 +21,7 @@ use rune_kit::shell::PaneState;
 use serde_json::{Value, json};
 
 use super::api::Api;
-use super::client::Subscription;
+use super::client::{EngineState, Subscription};
 use super::data::{Chat, Chats};
 use super::prefs::{Frame, Prefs, TextSize};
 
@@ -113,8 +112,8 @@ pub struct State {
     pub api: Api,
     pub window: Window,
     pub engine_up: bool,
+    pub engine_starting: bool,
     pub setup: SetupState,
-    start_engine: Option<Arc<dyn Fn() + Send + Sync>>,
     pub prefs: Rc<RefCell<Prefs>>,
     pub hotkey: Rc<Cell<Option<ShortcutId>>>,
     pub expand_tools: Rc<Cell<bool>>,
@@ -219,7 +218,6 @@ impl State {
         hotkey: Rc<Cell<Option<ShortcutId>>>,
         expand_tools: Rc<Cell<bool>>,
         handle: Rc<OnceCell<WindowHandle>>,
-        start_engine: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Self {
         let page = match window {
             Window::Quick => Page::List,
@@ -229,12 +227,13 @@ impl State {
                 TextEdit::default(),
             ))),
         };
+        let engine = api.engine_state();
         Self {
             api,
             window,
-            engine_up: false,
+            engine_up: engine == EngineState::Up,
+            engine_starting: engine == EngineState::Starting,
             setup: SetupState::default(),
-            start_engine,
             prefs,
             hotkey,
             expand_tools,
@@ -521,13 +520,16 @@ impl State {
         self.open();
     }
 
-    pub fn engine_changed(&mut self, up: bool) {
+    pub fn engine_changed(&mut self, state: EngineState) {
+        let up = state == EngineState::Up;
         let came = up && !self.engine_up;
         self.engine_up = up;
+        self.engine_starting = state == EngineState::Starting;
         if !came {
             self.sync_tick();
             return;
         }
+        self.list.error = None;
         self.on_engine_up_for_setup();
         self.load_expand_tools();
         if self.shown {
@@ -592,7 +594,11 @@ impl State {
                         s.list.chats = Some(got.chats);
                         s.list.error = None;
                     }
-                    Err(e) => s.list.error = Some(e),
+                    Err(e) => {
+                        if !s.engine_starting {
+                            s.list.error = Some(e);
+                        }
+                    }
                 }
             },
         );

@@ -188,7 +188,7 @@ pub fn faint(k: &Kit, s: impl Into<String>) -> El {
 }
 
 pub fn engine_note(s: &State, k: &Kit) -> Option<El> {
-    if s.engine_up {
+    if s.engine_up || s.engine_starting {
         return None;
     }
     let note = row()
@@ -218,6 +218,58 @@ pub fn engine_note(s: &State, k: &Kit) -> Option<El> {
                 ),
         );
     Some(note)
+}
+
+pub fn engine_starting_overlay(
+    s: &State,
+    k: &Kit,
+    reduced_transparency: bool,
+    radius: f32,
+) -> Option<El> {
+    if !s.engine_starting {
+        return None;
+    }
+    let pill = k.elevate(
+        row()
+            .gap(10.0)
+            .px(16.0)
+            .py(10.0)
+            .radius(12.0)
+            .center_y()
+            .fill(k.c.layer_01.alpha(0.92))
+            .border(1.0, k.c.border_muted)
+            .child(busy(16.0, k))
+            .child(
+                text("Starting Piron's engine…")
+                    .font(k.ty.ui_medium)
+                    .color(k.c.text_base),
+            ),
+        &k.elevation.floating,
+    );
+    let mut veil = col()
+        .key("engine-starting")
+        .role("status")
+        .label("Starting Piron's engine…")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .center()
+        .window_drag()
+        .modal_trap()
+        .fill(
+            k.c.bg_base
+                .alpha(if reduced_transparency { 0.88 } else { 0.55 }),
+        )
+        .transition(Transition::opacity())
+        .token_motion(k.motion.overlay)
+        .child(pill);
+    if !reduced_transparency {
+        veil = veil.backdrop_blur(14.0);
+    }
+    if radius > 0.0 {
+        veil = veil.radius(radius);
+    }
+    Some(veil)
 }
 
 fn engine_log_hint() -> &'static str {

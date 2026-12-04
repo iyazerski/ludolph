@@ -7,9 +7,25 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio::time::Instant;
 
 const RETRY_MIN: Duration = Duration::from_millis(250);
 const RETRY_MAX: Duration = Duration::from_secs(4);
+const START_GRACE: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EngineState {
+    Starting,
+    Up,
+    Down,
+}
+
+pub struct EngineStart {
+    /// True when the launchd job changed (e.g. after an update), so the client waits for
+    /// replacement to finish instead of connecting to the dying old engine.
+    pub replacing: bool,
+    pub run: Arc<dyn Fn() -> anyhow::Result<()> + Send + Sync>,
+}
 
 #[cfg(not(windows))]
 pub const DOWN: &str = "Piron's engine isn't running";
@@ -133,29 +149,45 @@ enum Request {
         sink: Sink,
     },
     Unsubscribe(u64),
+    Kickstart,
 }
 
 #[derive(Clone)]
 pub struct Client {
     requests: mpsc::UnboundedSender<Request>,
     next: Arc<AtomicU64>,
-    up: watch::Receiver<bool>,
+    state: watch::Receiver<EngineState>,
 }
 
 impl Client {
-    pub fn start(link: Link) -> Self {
+    pub fn start(link: Link, start_engine: Option<EngineStart>, expect_start: bool) -> Self {
         let (requests, queue) = mpsc::unbounded_channel();
-        let (up, watching) = watch::channel(false);
-        tokio::spawn(run(link, queue, up));
+        let initial = if start_engine.is_some() || expect_start {
+            EngineState::Starting
+        } else {
+            EngineState::Down
+        };
+        let (state, watching) = watch::channel(initial);
+        tokio::spawn(run(
+            link,
+            queue,
+            state,
+            start_engine,
+            initial == EngineState::Starting,
+        ));
         Self {
             requests,
             next: Arc::new(AtomicU64::new(1)),
-            up: watching,
+            state: watching,
         }
     }
 
-    pub fn up(&self) -> watch::Receiver<bool> {
-        self.up.clone()
+    pub fn state(&self) -> watch::Receiver<EngineState> {
+        self.state.clone()
+    }
+
+    pub fn kickstart(&self) {
+        let _ = self.requests.send(Request::Kickstart);
     }
 
     pub async fn call(&self, tool: &str, args: Value) -> Result<Value, String> {
@@ -201,25 +233,120 @@ struct Followed {
     sink: Sink,
 }
 
-async fn run(link: Link, mut queue: mpsc::UnboundedReceiver<Request>, up: watch::Sender<bool>) {
+fn spawn_start(run: &Arc<dyn Fn() -> anyhow::Result<()> + Send + Sync>) -> oneshot::Receiver<bool> {
+    let (tx, rx) = oneshot::channel();
+    let run = run.clone();
+    tokio::task::spawn_blocking(move || {
+        let ok = match run() {
+            Ok(()) => true,
+            Err(e) => {
+                eprintln!("piron: {e:#}");
+                false
+            }
+        };
+        let _ = tx.send(ok);
+    });
+    rx
+}
+
+async fn run(
+    link: Link,
+    mut queue: mpsc::UnboundedReceiver<Request>,
+    state: watch::Sender<EngineState>,
+    start_engine: Option<EngineStart>,
+    expect_start: bool,
+) {
     let mut followed: HashMap<u64, Followed> = HashMap::new();
     let mut wait = RETRY_MIN;
+    let mut starting_until = expect_start.then(|| Instant::now() + START_GRACE);
+    let mut start_rx = None;
+
+    if let Some(engine) = &start_engine {
+        let mut rx = spawn_start(&engine.run);
+        if engine.replacing {
+            loop {
+                tokio::select! {
+                    outcome = &mut rx => {
+                        if outcome == Ok(true) {
+                            starting_until = Some(Instant::now() + START_GRACE);
+                        } else {
+                            starting_until = None;
+                            state.send_replace(EngineState::Down);
+                        }
+                        break;
+                    }
+                    request = queue.recv() => match request {
+                        None => return,
+                        Some(Request::Call { reply, .. }) => drop(reply.send(Err(DOWN.to_owned()))),
+                        Some(Request::Subscribe { id, topic, args, sink }) => {
+                            followed.insert(id, Followed { topic, args, sink });
+                        }
+                        Some(Request::Unsubscribe(id)) => drop(followed.remove(&id)),
+                        Some(Request::Kickstart) => {}
+                    },
+                }
+            }
+        } else {
+            start_rx = Some(rx);
+        }
+    }
+
     loop {
         if let Some(connection) = link.connect().await {
+            start_rx = None;
             wait = RETRY_MIN;
-            up.send_replace(true);
+            state.send_replace(EngineState::Up);
             let open = serve(connection, &mut queue, &mut followed).await;
-            up.send_replace(false);
             if !open {
                 return;
             }
+            if starting_until.is_some_and(|until| Instant::now() < until) {
+                state.send_replace(EngineState::Starting);
+            } else {
+                starting_until = None;
+                state.send_replace(EngineState::Down);
+            }
         }
+        if let Some(rx) = &mut start_rx {
+            match rx.try_recv() {
+                Ok(true) => start_rx = None,
+                Ok(false) | Err(oneshot::error::TryRecvError::Closed) => {
+                    start_rx = None;
+                    starting_until = None;
+                    state.send_replace(EngineState::Down);
+                }
+                Err(oneshot::error::TryRecvError::Empty) => {}
+            }
+        }
+        if starting_until.is_some_and(|until| Instant::now() >= until) {
+            starting_until = None;
+            state.send_replace(EngineState::Down);
+        }
+        let delay = match starting_until {
+            Some(until) => RETRY_MIN.min(until.saturating_duration_since(Instant::now())),
+            None => wait,
+        };
         // Calls fail at once while the engine is down; subscriptions wait.
-        let sleep = tokio::time::sleep(wait);
+        let sleep = tokio::time::sleep(delay);
         tokio::pin!(sleep);
+        let mut kickstarted = false;
         loop {
             tokio::select! {
                 () = &mut sleep => break,
+                outcome = async {
+                    match start_rx.as_mut() {
+                        Some(rx) => rx.await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    start_rx = None;
+                    if outcome == Ok(true) {
+                        wait = RETRY_MIN;
+                        break;
+                    }
+                    starting_until = None;
+                    state.send_replace(EngineState::Down);
+                }
                 request = queue.recv() => match request {
                     None => return,
                     Some(Request::Call { reply, .. }) => drop(reply.send(Err(DOWN.to_owned()))),
@@ -227,10 +354,22 @@ async fn run(link: Link, mut queue: mpsc::UnboundedReceiver<Request>, up: watch:
                         followed.insert(id, Followed { topic, args, sink });
                     }
                     Some(Request::Unsubscribe(id)) => drop(followed.remove(&id)),
+                    Some(Request::Kickstart) => {
+                        if let Some(engine) = &start_engine {
+                            start_rx = Some(spawn_start(&engine.run));
+                            starting_until = Some(Instant::now() + START_GRACE);
+                            state.send_replace(EngineState::Starting);
+                            wait = RETRY_MIN;
+                            kickstarted = true;
+                            break;
+                        }
+                    }
                 },
             }
         }
-        wait = (wait * 2).min(RETRY_MAX);
+        if !kickstarted && starting_until.is_none() {
+            wait = (wait * 2).min(RETRY_MAX);
+        }
     }
 }
 
@@ -273,6 +412,7 @@ async fn serve(
                         line(&mut out, &json!({"id": format!("u{id}"), "unsubscribe": sub_id(id)}));
                     }
                 }
+                Some(Request::Kickstart) => {}
             },
             read = lines.next_line() => match read {
                 Ok(Some(text)) => receive(&text, &mut calls, followed),
@@ -331,5 +471,69 @@ fn receive(
         && let Some(f) = of("id").and_then(|id| followed.remove(&id))
     {
         (f.sink)(json!({"error": error}));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn client_transitions_starting_to_down_when_starter_fails() {
+        let start = EngineStart {
+            replacing: false,
+            run: Arc::new(|| anyhow::bail!("launchctl failed")),
+        };
+        let client = Client::start(Link::nowhere(), Some(start), false);
+        let mut state = client.state();
+        assert_eq!(*state.borrow(), EngineState::Starting);
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            state.wait_for(|s| *s == EngineState::Down),
+        )
+        .await
+        .expect("client should fall back to Down promptly when start fails")
+        .unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn client_waits_for_replacing_engine_before_connecting() {
+        use std::sync::Barrier;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let sock = std::env::temp_dir().join(format!("piron-client-{}.sock", uuid::Uuid::new_v4()));
+        let _listener = tokio::net::UnixListener::bind(&sock).unwrap();
+        let replaced = Arc::new(AtomicBool::new(false));
+        let barrier = Arc::new(Barrier::new(2));
+        let replaced_flag = replaced.clone();
+        let wait_barrier = barrier.clone();
+        let start = EngineStart {
+            replacing: true,
+            run: Arc::new(move || {
+                wait_barrier.wait();
+                replaced_flag.store(true, Ordering::SeqCst);
+                Ok(())
+            }),
+        };
+        let client = Client::start(Link(sock.clone()), Some(start), false);
+        let mut state = client.state();
+        assert_eq!(*state.borrow(), EngineState::Starting);
+        // Even though the socket is already listening (simulating the dying old engine),
+        // Client stays Starting until replacement completes.
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert_eq!(*state.borrow(), EngineState::Starting);
+        assert!(!replaced.load(Ordering::SeqCst));
+
+        barrier.wait();
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            state.wait_for(|s| *s == EngineState::Up),
+        )
+        .await
+        .expect("client should connect once replacement finishes")
+        .unwrap();
+        assert!(replaced.load(Ordering::SeqCst));
+        let _ = std::fs::remove_file(&sock);
     }
 }

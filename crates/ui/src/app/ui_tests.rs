@@ -17,6 +17,8 @@ fn runtime(width: f32, window: Window) -> (tokio::runtime::Runtime, Runtime<Stat
         rt.handle().clone(),
         crate::client::Link::nowhere(),
         path.join("ui.json"),
+        None,
+        false,
     );
     let app = App::new(AppSpec::new(
         "test",
@@ -34,7 +36,6 @@ fn runtime(width: f32, window: Window) -> (tokio::runtime::Runtime, Runtime<Stat
         Rc::new(Cell::new(None)),
         Rc::new(Cell::new(false)),
         Rc::new(OnceCell::new()),
-        None,
     );
     let state = State {
         setup: SetupState {
@@ -134,7 +135,7 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
             version: "1.7.0".into(),
             location: "/Users/test/.pi/agent/bin/pi".into(),
         });
-        s.engine_changed(true);
+        s.engine_changed(EngineState::Up);
         let tour = s.setup.tour.as_mut().unwrap();
         tour.settings.accounts.list = Some(Ok(vec![
             Account {
@@ -2650,5 +2651,67 @@ fn chat_changes_shows_refresh_button_and_keeps_diff_visible_while_refreshing() {
             .into_iter()
             .all(|e| e.label.as_deref() != Some("Refresh changes")),
         "finished turn changes hide the refresh button"
+    );
+}
+
+#[test]
+fn engine_starting_blurs_window_and_hides_down_warnings() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| {
+        s.updated_notice = Some("0.2.20".into());
+        s.list.error = Some(crate::client::DOWN.into());
+        s.engine_changed(EngineState::Starting);
+    });
+    settle(&mut ui);
+
+    let elements = ui.elements();
+    let overlay = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("engine-starting"))
+        .expect("engine-starting overlay should be mounted");
+    assert!(
+        overlay.backdrop_blur > 0.0,
+        "engine-starting overlay should blur the window"
+    );
+    assert!(
+        elements
+            .iter()
+            .all(|e| e.text.as_deref() != Some(crate::client::DOWN)),
+        "engine-down warning should stay hidden while starting"
+    );
+    assert!(
+        elements.iter().all(|e| e.key.as_deref() != Some("updated")),
+        "updated notice should wait until the engine finishes starting"
+    );
+
+    // When startup fails and transitions to Down, show a single warning banner (not two).
+    ui.update(|s, _| s.engine_changed(EngineState::Down));
+    settle(&mut ui);
+    let elements = ui.elements();
+    assert!(
+        elements
+            .iter()
+            .all(|e| e.key.as_deref() != Some("engine-starting")),
+        "overlay should disappear once startup ends"
+    );
+    let warnings = elements
+        .iter()
+        .filter(|e| e.text.as_deref() == Some(crate::client::DOWN))
+        .count();
+    assert_eq!(warnings, 2, "sidebar empty text and single warning banner");
+
+    // Once the engine connects, warnings clear and the updated notice appears.
+    ui.update(|s, _| s.engine_changed(EngineState::Up));
+    settle(&mut ui);
+    let elements = ui.elements();
+    assert!(
+        elements
+            .iter()
+            .all(|e| e.text.as_deref() != Some(crate::client::DOWN)),
+        "warnings should clear when engine comes up"
+    );
+    assert!(
+        elements.iter().any(|e| e.key.as_deref() == Some("updated")),
+        "updated notice should appear once engine is up"
     );
 }

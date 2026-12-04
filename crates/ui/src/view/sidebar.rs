@@ -5,7 +5,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 
 use super::icons;
 use super::list;
-use super::widgets::{busy, dot, engine_note, tones};
+use super::widgets::{busy, dot, tones};
 use crate::app::{GROUP_CHATS, State, project_drop_key};
 use crate::data::{Chat, Status};
 use crate::labels::ago;
@@ -48,13 +48,10 @@ pub fn view(s: &State, k: &Kit) -> El {
                 .build(k)
                 .key("settings"),
         );
-    if let Some(note) = engine_note(s, k) {
-        bar = bar.child(note.mb(8.0));
-    }
     let chats = match &s.list.chats {
         Some(chats) => chats,
         None => {
-            let waiting = match &s.list.error {
+            let waiting = match s.list.error.as_deref().filter(|_| !s.engine_starting) {
                 Some(why) => list::empty(k, why),
                 None => row()
                     .w_full()
