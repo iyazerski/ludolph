@@ -49,6 +49,7 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
     let socket = config.state_dir.join("engine.sock");
     let listener = server::bind(&socket)?;
     let engine = Engine::start(config).await?;
+    tokio::spawn(piron_engine::agent_tools::ensure_search_tools(agent_dir));
     let mut term = signal(SignalKind::terminate())?;
     let mut int = signal(SignalKind::interrupt())?;
     tokio::select! {

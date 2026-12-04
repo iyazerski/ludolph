@@ -1,16 +1,16 @@
 import { type ExtensionAPI, isBashToolResult } from "@earendil-works/pi-coding-agent";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
+import { hasCommand } from "./tool-routing.ts";
 
 /**
  * Runtime hints on tool results. Hints for nested codemode calls attach to the script's result,
  * since the script, not the model, receives the nested result.
  */
 
-export type HintKind = "unchanged" | "batch" | "parallel" | "recovery" | "output" | "truncated" | "github";
+export type HintKind = "unchanged" | "batch" | "parallel" | "recovery" | "output" | "truncated";
 
 const HINTS: Record<HintKind, string> = {
-	github: "This may be the wrong GitHub account. You may run `gh auth switch` and retry without asking.",
 	unchanged: "This edit repeated unchanged lines in `oldText` and `newText`. Use one small `edits[]` entry per changed spot, with just enough context to be unique.",
 	parallel: "Calls in one message run in parallel. Chain dependent steps in one codemode script.",
 	batch: "Batch the next independent lookups in one codemode script.",
@@ -18,6 +18,8 @@ const HINTS: Record<HintKind, string> = {
 	output: "Bound output in the command or script (filters, `head`, `rg -m`, or `read` `offset`/`limit`) before returning it.",
 	truncated: "The middle of this output was cut. Read what you need from the full output file, not by rerunning. Project or filter fields in JS and return fewer whole files or raw payloads per script.",
 };
+const PARALLEL_WITHOUT_CODEMODE = "Calls in one message run in parallel. Run dependent steps in separate turns.";
+const OUTPUT_WITHOUT_RG = "Bound output in the command or script (filters, `head`, or `read` `offset`/`limit`) before returning it.";
 const CI_WATCH_IN_BACKGROUND = "Watch CI or workflow runs with `background_job` (using `on_success`/`on_failure` hooks or `resume_chat`) instead of blocking in Bash.";
 
 const HEREDOC = /(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[\s\S]*?\n[\t ]*\3[\t ]*(?=\n|$)/g;
@@ -67,8 +69,14 @@ export function editHints(args: Record<string, unknown>): HintKind[] {
 	}) ? ["unchanged"] : [];
 }
 
-function hintText(hints: Iterable<HintKind>): string {
-	return [...hints].map((kind) => `Hint [${kind}]: ${HINTS[kind]}`).join("\n");
+function renderHint(kind: HintKind, hasCodemode: boolean, hasRg: boolean): string {
+	if (kind === "parallel" && !hasCodemode) return PARALLEL_WITHOUT_CODEMODE;
+	if (kind === "output" && !hasRg) return OUTPUT_WITHOUT_RG;
+	return HINTS[kind];
+}
+
+function hintText(hints: Iterable<HintKind>, hasCodemode: boolean, hasRg: boolean): string {
+	return [...hints].map((kind) => `Hint [${kind}]: ${renderHint(kind, hasCodemode, hasRg)}`).join("\n");
 }
 
 export default function (pi: ExtensionAPI) {
@@ -78,6 +86,7 @@ export default function (pi: ExtensionAPI) {
 	const turnCalls = new Map<string, string>();
 	let results = 0;
 	const shown = new Map<HintKind, { result: number; count: number }>();
+	let hasRg: boolean | undefined;
 
 	pi.on("agent_start", () => {
 		nested.clear();
@@ -103,7 +112,7 @@ export default function (pi: ExtensionAPI) {
 			&& ["edit", "write"].includes(part.name) && typeof part.arguments.path === "string"
 			&& resolvePath(ctx.cwd, part.arguments.path.replace(/^@/, "")) === file,
 		);
-		if (producer) return { block: true, reason: HINTS.parallel };
+		if (producer) return { block: true, reason: renderHint("parallel", pi.getActiveTools().includes("codemode"), true) };
 	});
 	pi.on("turn_end", () => {
 		if (turn === "read") readTurns++;
@@ -112,18 +121,11 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("tool_result", (event) => {
 		const hints = new Set<HintKind>();
-		const command = event.toolName === "bash" && typeof event.input.command === "string" ? event.input.command : "";
 		if (event.toolName === "edit") {
 			if (event.isError) hints.add("recovery");
 			for (const kind of editHints(event.input)) hints.add(kind);
 		}
 		const output = event.content.map((part) => part.type === "text" ? part.text : "").join("\n");
-		const local = command ? localPart(command) : "";
-		if (event.isError && /\bgh\s/.test(local) && !/\b(?:GH|GITHUB)_TOKEN=/.test(local)
-			&& !/\b(?:event[- ]subscriptions|protected branch|admin access|fine-grained permission)\b/i.test(output)
-			&& /HTTP (?:401|403|404)\b|Could not resolve to a Repository|Resource not accessible|Bad credentials|authentication failed|repository[^\n]*not found/i.test(output)) {
-			hints.add("github");
-		}
 		if (isBashToolResult(event) && event.details?.truncation) hints.add("output");
 		if (event.toolName === "codemode" && (Boolean((event.details as { fullOutputPath?: string } | undefined)?.fullOutputPath)
 			|| event.content.some((part) => part.type === "text" && /^Warning: truncated output \(original token count:/m.test(part.text)))) {
@@ -164,8 +166,10 @@ export default function (pi: ExtensionAPI) {
 			else shown.set(kind, { result: results, count: (last?.count ?? 0) + 1 });
 		}
 		if (hints.size === 0) return;
+		const hasCodemode = pi.getActiveTools().includes("codemode");
+		if (hints.has("output")) hasRg ??= hasCommand("rg");
 		return {
-			content: [...event.content, { type: "text", text: hintText(hints) }],
+			content: [...event.content, { type: "text", text: hintText(hints, hasCodemode, hasRg ?? true) }],
 			// Keep the machine-readable result, which replacing `content` alone would drop.
 			structuredContent: event.structuredContent,
 		};

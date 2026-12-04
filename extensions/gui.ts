@@ -75,7 +75,6 @@ ${REPORT_FORMAT}`,
 		].join(" "),
 		exposure: "direct",
 		serverExposure: "direct",
-		mainRule: "For page content without interaction or login, prefer web tools over `browser_use`.",
 		prompt: `Use browse in the user's running Chrome:
 - Work only in tabs you open, and pass the tab id from each execute result to the next call. Close your tabs when done unless asked to keep them.
 - Batch dependent steps in one execute script (wait for target elements or text after navigating or clicking instead of calling snapshot() in a separate turn) and return only what you need.
@@ -219,12 +218,20 @@ function setUpMain(pi: ExtensionAPI, roles: Record<string, Role>, extensionPath:
 		if (tools.length === 0) return;
 		const name = (role: Role): string =>
 			role.exposure === "codemode" ? `\`tools.${role.tool}\` in \`codemode\` (${role.server})` : `\`${role.tool}\` (${role.server})`;
-		const preferBrowser = tools.some((role) => role.tool === "browser_use") && tools.some((role) => role.tool === "computer_use");
+		const hasBrowser = tools.some((role) => role.tool === "browser_use");
+		const preferBrowser = hasBrowser && tools.some((role) => role.tool === "computer_use");
+		const hasWebTools = pi.getAllTools().some((tool) =>
+			(tool.name === "web_search" || tool.name === "fetch_content")
+			&& (tool.exposure === "deferred" || tool.exposure === "codemode"
+				? active.includes("codemode")
+				: active.includes(tool.name)),
+		);
 		// Instructions shared across harnesses may name these MCP servers: route them to the subagents.
 		const lines = [
 			`GUI automation: ${tools.map(name).join(", ")}. Use these subagents even when instructions name their MCP servers; those servers aren't connected here.`,
 			...(preferBrowser ? ["Prefer `browser_use` over `computer_use` for web apps open in Chrome (Slack, Jira, dashboards), even when a desktop app exists."] : []),
 			...tools.flatMap((role) => (role.mainRule ? [role.mainRule] : [])),
+			...(hasBrowser && hasWebTools ? ["For page content without interaction or login, prefer web tools over `browser_use`."] : []),
 		].map((line) => `- ${line}`);
 		const existing = event.systemPromptOptions.sections.tool_routing;
 		event.systemPromptOptions.sections.tool_routing = existing ? `${existing}\n${lines.join("\n")}` : lines.join("\n");
