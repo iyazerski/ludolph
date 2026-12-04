@@ -496,10 +496,9 @@ a { color: inherit; text-decoration: none; }
 .model-chip {
   display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%;
   height: 30px; padding: 0 10px; border-radius: 15px;
-  background: var(--control); border: 1px solid var(--glass-edge);
   font-size: 13.5px; color: var(--text); transition: background .15s;
 }
-.model-chip:active { background: var(--rail); }
+.model-chip:active { background: var(--control); }
 .model-chip .i { width: 14px; height: 14px; flex: none; }
 .model-chip .chev { width: 12px; height: 12px; color: var(--tertiary); margin-left: -1px; }
 .model-chip .name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
