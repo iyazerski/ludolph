@@ -1,8 +1,10 @@
-use rune::{Color, El, Icon, Link, LinkPaint, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
+use rune::{
+    Color, Cursor, El, Icon, Link, LinkPaint, SurfaceFit, TextStyle, Tx, col, el, icon, row, text,
+};
 use rune_kit::shell::{Sidebar, SidebarRow};
 use rune_kit::{
-    Button, ButtonVariant, Combobox, ComboboxOption, ControlSize, IconButton, IconButtonVariant,
-    Kit, Placement, SegmentedControl, ShortcutRecorder, Switch, TextInput, shortcut_error_message,
+    Button, ButtonVariant, Combobox, ComboboxOption, Kit, Placement, SegmentedControl,
+    ShortcutRecorder, Switch, TextInput, shortcut_error_message,
 };
 
 use super::model_selector::{ModelOption, ModelSelector, model_options};
@@ -18,15 +20,14 @@ use crate::data::{
 use crate::prefs::{Accent, TextSize};
 
 const MAX_WIDTH: f32 = 640.0;
-const PAD: f32 = 12.0;
-const LABEL: f32 = 170.0;
-const CONTROL: f32 = 300.0;
-const GROUP_LIST_VISIBLE: usize = 5;
-const ORDER_W: f32 = 12.0;
+const CONTROL: f32 = 280.0;
+const MODEL_GRID_COLS: usize = 2;
+const MODEL_GRID_VISIBLE_ROWS: usize = 5;
+/// Five 32 pt rows with their 2 pt gaps, plus half of the sixth row so a long
+/// model grid visibly continues alongside its scrollbar.
+const MODEL_GRID_MAX_HEIGHT: f32 = MODEL_GRID_VISIBLE_ROWS as f32 * 34.0 + 16.0;
+const ORDER_W: f32 = 14.0;
 const ORDER_GAP: f32 = 10.0;
-/// Five 44 pt rows with their dividers, plus half of the sixth row so the list
-/// visibly continues alongside its scrollbar.
-const GROUP_LIST_MAX_HEIGHT: f32 = GROUP_LIST_VISIBLE as f32 * 45.0 + 22.0;
 /// The sidecar picker's id for pi's default model, which follows pi's
 /// settings; a model's id has a `/`.
 const DEFAULT_MODEL: &str = "default";
@@ -38,8 +39,8 @@ const LOGIN_ITEM: bool = cfg!(target_os = "macos");
 pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
     let mut header_action = None;
     let content = match page.section {
-        Section::General => loaded(page, k, || group(k, general(s, page, k, layer))),
-        Section::Appearance => group(k, vec![accents(s, k), text_size(s, k)]),
+        Section::General => loaded(page, k, || general(s, page, k, layer)),
+        Section::Appearance => appearance(s, k),
         Section::Providers => loaded(page, k, || {
             let (body, add) = providers(s, page, k, layer);
             header_action = add;
@@ -47,30 +48,43 @@ pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>
         }),
         Section::AgentTools => loaded(page, k, || agent_tools(page, k, Some((s, layer)))),
         Section::Resources => resources(page, k),
-        Section::Mcp => mcp(page, k),
-        Section::Phone => loaded(page, k, || phone(page, k)),
+        Section::Mcp => {
+            let (body, refresh) = mcp(page, k);
+            header_action = refresh;
+            body
+        }
+        Section::Phone => loaded(page, k, || {
+            let (body, add) = phone(page, k);
+            header_action = add;
+            body
+        }),
         Section::About => about(s, page, k),
     };
+    let title_font = TextStyle {
+        size: 20.0,
+        line_height: 26.0,
+        ..k.ty.body_medium
+    };
     let heading = (page.section != Section::About).then(|| {
-        let mut head = row().w_full().center_y().child(
-            text(title(page.section))
-                .font(k.ty.body_medium)
-                .color(k.c.text_base)
-                .pl(4.0)
-                .grow(1.0),
-        );
-        if page.section == Section::Providers {
-            // The button's height, so the heading holds still while the button hides.
-            head = head.min_h(32.0).children(header_action);
-        }
-        head
+        row()
+            .w_full()
+            .min_h(30.0)
+            .center_y()
+            .gap(12.0)
+            .child(
+                text(title(page.section))
+                    .font(title_font)
+                    .color(k.c.text_base)
+                    .grow(1.0),
+            )
+            .children(header_action)
     });
     let body = col()
         .w_full()
         .max_w(MAX_WIDTH)
-        .gap(12.0)
+        .gap(26.0)
         .px(24.0)
-        .py(20.0)
+        .py(28.0)
         .children(heading)
         .child(content);
     // Keyed by section so each one swaps cleanly and opens scrolled to its top.
@@ -172,7 +186,7 @@ fn loaded(page: &SettingsPage, k: &Kit, content: impl FnOnce() -> El) -> El {
 }
 
 fn failed(k: &Kit, why: String) -> El {
-    text(why).font(k.ty.ui).color(k.c.text_muted).wrap().pl(4.0)
+    text(why).font(k.ty.ui).color(k.c.text_muted).wrap()
 }
 
 fn loading(k: &Kit) -> El {
@@ -197,26 +211,37 @@ fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
         Some(Err(why)) => return failed(k, format!("Couldn't list pi's providers: {why}")),
         Some(Ok(list)) => list,
     };
-    let cards: Vec<El> = list
-        .iter()
-        .filter(|a| a.source.is_some())
+    let connected: Vec<&Account> = list.iter().filter(|a| a.source.is_some()).collect();
+    let pending = page.accounts.chosen().map(|c| pending_provider(page, c, k));
+    if connected.is_empty() {
+        return match pending {
+            Some(flow) => flow,
+            None => empty_providers(page, list, k, layer),
+        };
+    }
+    let add = pending
+        .is_none()
+        .then(|| provider_picker(page, list, Placement::BottomEnd, k, layer));
+    let rows = connected
+        .into_iter()
         .map(|a| {
-            let head = provider_head(
+            provider_head_row(
                 page,
                 &a.provider,
                 credentials_hint(a),
-                Some(sign_out_control(page, a, k)),
+                sign_out_control(page, a, k),
                 k,
-            );
-            group(k, vec![head]).key(format!("provider-{}", a.provider))
+            )
+            .key(format!("provider-{}", a.provider))
         })
         .collect();
-    let empty = cards.is_empty();
-    col()
-        .w_full()
-        .gap(12.0)
-        .children(cards)
-        .child(add_provider(page, list, empty, k, layer))
+    col().w_full().gap(24.0).children(pending).child(section(
+        k,
+        "Connected providers",
+        None,
+        add,
+        divided_rows(k, rows),
+    ))
 }
 
 fn providers(
@@ -235,20 +260,28 @@ fn providers(
         }
         Some(Ok(list)) => list,
     };
-    let cards = provider_cards(s, page, list, k);
-    if cards.is_empty() {
-        return (add_provider(page, list, true, k, layer), None);
+    let sections = provider_sections(s, page, list, k);
+    if sections.is_empty() {
+        let body = match page.accounts.chosen() {
+            Some(chosen) => pending_provider(page, chosen, k),
+            None => empty_providers(page, list, k, layer),
+        };
+        return (body, None);
     }
-    // Cards with their models run long, so adding one starts at the top of the list.
+    // Sections with their models run long, so adding one starts at the top of the list.
     let pending = page.accounts.chosen().map(|c| pending_provider(page, c, k));
     let add = pending
         .is_none()
         .then(|| provider_picker(page, list, Placement::BottomEnd, k, layer));
-    let body = col().w_full().gap(12.0).children(pending).children(cards);
+    let body = col()
+        .w_full()
+        .gap(28.0)
+        .children(pending)
+        .children(sections);
     (body, add)
 }
 
-fn provider_cards(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) -> Vec<El> {
+fn provider_sections(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) -> Vec<El> {
     let models = s.catalog.ready();
     let by_provider = models.map_or_else(Vec::new, |models| group_by(models, provider_of));
     let mut providers: Vec<&str> = list
@@ -280,100 +313,169 @@ fn provider_cards(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) -> 
             let account = list
                 .iter()
                 .find(|a| a.provider == provider && a.source.is_some());
-            let head = provider_head(
-                page,
-                provider,
-                account.and_then(credentials_hint),
-                account.map(|a| sign_out_control(page, a, k)),
-                k,
-            );
+            let hint = account.and_then(credentials_hint);
+            let trailing = account.and_then(|a| sign_out_control(page, a, k));
             let items = by_provider
                 .iter()
                 .find(|(p, _)| *p == provider)
                 .map_or(&[][..], |(_, items)| items.as_slice());
             let enabled = items.iter().filter(|m| offered(&m.id)).count();
+
             let note = |says: String| {
-                row().w_full().px(PAD).py(12.0).child(
+                row().w_full().py(8.0).child(
                     text(says)
                         .font(k.ty.text_small)
                         .color(k.c.text_muted)
                         .wrap(),
                 )
             };
-            let list = if let Catalog::Failed(why) = &s.catalog {
+            let list_el = if let Catalog::Failed(why) = &s.catalog {
                 note(format!("Couldn't load pi's models: {why}"))
             } else if models.is_none() {
                 loading(k)
             } else if items.is_empty() {
                 note("pi offers no models from this provider.".to_owned())
             } else {
-                let rows = items
+                let toggles: Vec<El> = items
                     .iter()
                     .map(|m| {
                         let on = offered(&m.id);
                         let name = s.catalog.label(&m.id);
                         let id = m.id.clone();
-                        let pick = Switch::new(on)
-                            .hide_label()
-                            .label(format!("Show {name} in the chat model picker"))
-                            // The picker can't be empty, and an empty list offers every model.
-                            .disabled(on && total_offered == 1)
-                            .on_toggle(move |s: &mut State| s.toggle_chat_model(&id))
-                            .build(k);
-                        compact(k, name, None, pick).key(m.id.clone())
+                        // The picker can't be empty, and an empty list offers every model.
+                        let locked = on && total_offered == 1;
+                        toggle_item(
+                            k,
+                            name,
+                            format!("Show {name} in the chat model picker"),
+                            on,
+                            locked,
+                            move |s: &mut State| s.toggle_chat_model(&id),
+                        )
+                        .key(m.id.clone())
                     })
                     .collect();
-                let list = divided(k, rows);
-                if items.len() > GROUP_LIST_VISIBLE {
+                let grid = toggle_grid(toggles);
+                if items.len() > MODEL_GRID_VISIBLE_ROWS * MODEL_GRID_COLS {
                     let key = format!("chat-models-scroll-{provider}");
-                    widgets::visible_scroll_bar(k, key, GROUP_LIST_MAX_HEIGHT, list)
+                    widgets::visible_scroll_bar(k, key, MODEL_GRID_MAX_HEIGHT, grid)
                 } else {
-                    list
+                    grid
                 }
             };
-            let label = list_label(
-                k,
-                "Shown in the chat model picker",
-                (!items.is_empty()).then(|| format!("{enabled} of {}", items.len())),
-            );
-            group(k, vec![head, label, list]).key(format!("provider-{provider}"))
+
+            let sub_header = row()
+                .w_full()
+                .center_y()
+                .gap(8.0)
+                .child(
+                    text("Shown in the chat model picker")
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_muted)
+                        .truncate()
+                        .grow(1.0)
+                        .min_w(0.0),
+                )
+                .children((!items.is_empty()).then(|| {
+                    text(format!("{enabled} of {}", items.len()))
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_faint)
+                }));
+
+            let body = col()
+                .w_full()
+                .gap(12.0)
+                .pt(12.0)
+                .children(limits(page, provider, k))
+                .child(sub_header)
+                .child(list_el);
+
+            provider_section(page, provider, hint, trailing, body, k)
+                .key(format!("provider-{provider}"))
         })
         .collect()
 }
 
-fn provider_head(
+fn provider_section(
+    page: &SettingsPage,
+    provider: &str,
+    meta: Option<String>,
+    trailing: Option<El>,
+    body: El,
+    k: &Kit,
+) -> El {
+    let head_left = row()
+        .grow(1.0)
+        .min_w(0.0)
+        .center_y()
+        .gap(8.0)
+        .child(provider_mark(provider, k))
+        .child(
+            text(page.accounts.name(provider).to_owned())
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base)
+                .truncate(),
+        )
+        .children(meta.map(|h| {
+            row()
+                .center_y()
+                .gap(6.0)
+                .child(text("·").font(k.ty.text_xsmall).color(k.c.text_faint))
+                .child(
+                    text(h)
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_faint)
+                        .truncate(),
+                )
+        }));
+    col()
+        .w_full()
+        .child(
+            row()
+                .w_full()
+                .pb(8.0)
+                .center_y()
+                .gap(12.0)
+                .child(head_left)
+                .children(trailing),
+        )
+        .child(hairline(k))
+        .child(body)
+}
+
+fn provider_head_row(
     page: &SettingsPage,
     provider: &str,
     hint: Option<String>,
-    control: Option<El>,
+    trailing: Option<El>,
     k: &Kit,
 ) -> El {
     let hint = hint.map(|h| text(h).font(k.ty.text_small).color(k.c.text_muted).wrap());
-    let name = text(page.accounts.name(provider).to_owned())
-        .font(k.ty.ui_medium)
-        .color(k.c.text_base)
-        .truncate();
-    let title = row()
+    row()
         .w_full()
-        .px(PAD)
         .py(10.0)
-        .min_h(52.0)
+        .min_h(44.0)
         .center_y()
         .gap(10.0)
-        .child(icon(icons::mark(provider), 18.0).color(k.c.icon_base))
+        .child(provider_mark(provider, k))
         .child(
             col()
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(2.0)
-                .child(name)
+                .child(
+                    text(page.accounts.name(provider).to_owned())
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base)
+                        .truncate(),
+                )
                 .children(hint),
         )
-        .children(control);
-    col()
-        .w_full()
-        .child(title)
-        .children(limits(page, provider, k))
+        .children(trailing)
+}
+
+fn provider_mark(provider: &str, k: &Kit) -> El {
+    icon(icons::mark(provider), 18.0).color(k.c.icon_base)
 }
 
 fn provider_of(model: &Model) -> &str {
@@ -390,20 +492,24 @@ fn credentials_hint(account: &Account) -> Option<String> {
     }
 }
 
-fn sign_out_control(page: &SettingsPage, account: &Account, k: &Kit) -> El {
+fn sign_out_control(page: &SettingsPage, account: &Account, k: &Kit) -> Option<El> {
     let signing_out = page.accounts.signing_out.as_ref();
     if signing_out == Some(&account.provider) {
-        return busy(16.0, k);
+        return Some(busy(16.0, k));
     }
     if account.source.as_deref() != Some("stored") {
-        return el();
+        return None;
     }
     let provider = account.provider.clone();
-    Button::new("Sign out")
-        .variant(ButtonVariant::Outline)
-        .disabled(signing_out.is_some())
-        .on_press(move |s: &mut State| s.sign_out(&provider))
-        .build(k)
+    Some(action_link(
+        k,
+        "Sign out",
+        "Sign out",
+        true,
+        signing_out.is_some(),
+        None,
+        move |s, _| s.sign_out(&provider),
+    ))
 }
 
 fn limits(page: &SettingsPage, provider: &str, k: &Kit) -> Option<El> {
@@ -413,48 +519,40 @@ fn limits(page: &SettingsPage, provider: &str, k: &Kit) -> Option<El> {
         .get(provider)
         .filter(|q| !q.is_empty())?;
     let now = chrono::Utc::now();
-    Some(
-        col()
-            .w_full()
-            .px(PAD)
-            .pb(12.0)
-            .gap(12.0)
-            .children(limits.iter().map(|w| super::details::limit(w, now, k))),
-    )
+    let cards: Vec<El> = limits
+        .iter()
+        .map(|w| super::details::limit(w, now, k).grow(1.0).min_w(0.0))
+        .collect();
+    if cards.len() == 1 {
+        return Some(col().w_full().pb(4.0).children(cards));
+    }
+    let mut grid = col().w_full().gap(12.0).pb(4.0);
+    let mut iter = cards.into_iter();
+    while let Some(left) = iter.next() {
+        let right = iter.next().unwrap_or_else(|| el().grow(1.0).min_w(0.0));
+        grid = grid.child(row().w_full().gap(18.0).child(left).child(right));
+    }
+    Some(grid)
 }
 
-fn add_provider(
+fn empty_providers(
     page: &SettingsPage,
     list: &[Account],
-    empty: bool,
     k: &'static Kit,
     layer: &mut Vec<El>,
 ) -> El {
-    if let Some(chosen) = page.accounts.chosen() {
-        return pending_provider(page, chosen, k);
-    }
     let button = provider_picker(page, list, Placement::BottomStart, k, layer);
-    if !empty {
-        return row().w_full().child(button);
-    }
-    group(
-        k,
-        vec![
-            col()
-                .w_full()
-                .items_center()
-                .px(PAD)
-                .py(20.0)
-                .gap(10.0)
-                .child(
-                    text("No providers yet. Add one to start chatting.")
-                        .font(k.ty.ui)
-                        .color(k.c.text_muted)
-                        .wrap(),
-                )
-                .child(button),
-        ],
-    )
+    col()
+        .w_full()
+        .py(16.0)
+        .gap(12.0)
+        .child(
+            text("No providers yet. Add one to start chatting.")
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .wrap(),
+        )
+        .child(row().child(button))
 }
 
 fn provider_picker(
@@ -508,24 +606,20 @@ fn start_sign_in(s: &mut State, tx: &mut Tx, api_key: bool) {
 fn pending_provider(page: &SettingsPage, chosen: &Account, k: &Kit) -> El {
     let flow = &page.accounts.sign_in;
     let state = &flow.state;
-    let dismiss = IconButton::new(&icons::CLOSE)
-        .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
-        .label(format!("Cancel adding {}", chosen.name))
-        .help("Cancel")
-        .on_press(State::dismiss_provider)
-        .build(k);
-    let mut rows = vec![provider_head(
-        page,
-        &chosen.provider,
-        None,
-        Some(dismiss),
+    let dismiss = action_link(
         k,
-    )];
+        "Cancel",
+        format!("Cancel adding {}", chosen.name),
+        true,
+        false,
+        Some("Cancel".to_owned()),
+        |s, _| s.dismiss_provider(),
+    );
+    let mut rows = Vec::new();
     if flow.is_running() {
         rows.extend(sign_in(page, k));
     } else if state.result.as_ref().is_some_and(|r| r.signed_in) {
-        rows.push(status_row(
+        rows.push(inline_row(
             line(k, "Signed in.".to_owned(), k.c.success.fg),
             busy(16.0, k),
         ));
@@ -560,12 +654,20 @@ fn pending_provider(page: &SettingsPage, chosen: &Account, k: &Kit) -> El {
                 line(k, how.to_owned(), k.c.text_muted)
             }
         };
-        rows.push(status_row(
+        rows.push(inline_row(
             says,
             row().gap(8.0).children(key).children(account),
         ));
     }
-    group(k, rows).key("provider-pending")
+    provider_section(
+        page,
+        &chosen.provider,
+        Some("Adding provider".to_owned()),
+        Some(dismiss),
+        col().w_full().pt(10.0).child(inset(k, rows)),
+        k,
+    )
+    .key("provider-pending")
 }
 
 fn line(k: &Kit, says: String, color: Color) -> El {
@@ -581,21 +683,14 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
     let flow = &page.accounts.sign_in;
     let state = &flow.state;
     let cancel = || {
-        Button::new("Cancel")
-            .variant(ButtonVariant::Outline)
-            .on_press(State::close_sign_in)
-            .build(k)
+        action_link(k, "Cancel", "Cancel", true, false, None, |s, _| {
+            s.close_sign_in();
+        })
     };
     let mut rows: Vec<El> = state
         .note
         .iter()
-        .map(|note| {
-            row()
-                .w_full()
-                .px(PAD)
-                .py(8.0)
-                .child(line(k, note.clone(), k.c.text_muted))
-        })
+        .map(|note| row().w_full().child(line(k, note.clone(), k.c.text_muted)))
         .collect();
     // pi's browser callback usually wins over a pasted code.
     let pasted = |p: &&SignInPrompt| p.kind != PromptKind::ManualCode || flow.paste;
@@ -609,8 +704,13 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
                     .on_press(move |s: &mut State| s.answer_sign_in(Some(choice.clone())))
                     .build(k)
             });
-            rows.push(wide(k, label, col().gap(8.0).items_end().children(choices)));
-            rows.push(status_row(el().grow(1.0), cancel()));
+            rows.push(wide_row(
+                k,
+                label,
+                None,
+                col().gap(8.0).items_end().children(choices),
+            ));
+            rows.push(inline_row(el().grow(1.0), cancel()));
             return rows;
         }
         let mut field = TextInput::new(&flow.answer)
@@ -629,14 +729,14 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
         if prompt.kind != PromptKind::Text {
             field = field.secure();
         }
-        rows.push(wide(k, label, field.build(k)));
+        rows.push(wide_row(k, label, None, field.build(k)));
         let next = Button::new("Continue")
             .variant(ButtonVariant::Neutral)
             .on_press(|s: &mut State| s.answer_sign_in(None))
             .build(k);
-        rows.push(status_row(
+        rows.push(inline_row(
             el().grow(1.0),
-            row().gap(8.0).child(cancel()).child(next),
+            row().center_y().gap(12.0).child(cancel()).child(next),
         ));
         return rows;
     }
@@ -653,43 +753,46 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
             .child(
                 text(device.code.clone())
                     .font(k.ty.mono)
-                    .color(k.c.text_base)
+                    .color(k.c.text_accent)
                     .selectable(true),
             );
         let (code, url) = (device.code.clone(), device.url.clone());
         let buttons = row()
-            .gap(8.0)
+            .center_y()
+            .gap(12.0)
             .child(cancel())
-            .child(
-                Button::new("Open page")
-                    .variant(ButtonVariant::Outline)
-                    .on_press_tx(move |_: &mut State, tx: &mut Tx| drop(tx.open_url(&url)))
-                    .build(k),
-            )
+            .child(action_link(
+                k,
+                "Open page",
+                "Open page",
+                false,
+                false,
+                None,
+                move |_, tx| drop(tx.open_url(&url)),
+            ))
             .child(
                 Button::new("Copy code")
                     .variant(ButtonVariant::Neutral)
                     .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&code))
                     .build(k),
             );
-        rows.push(status_row(info, buttons));
+        rows.push(inline_row(info, buttons));
         return rows;
     }
     let (says, paste) = match &state.browser {
         Some(_) => (
             "Finish signing in in your browser.",
             state.prompt.is_some().then(|| {
-                Button::new("Paste code")
-                    .variant(ButtonVariant::Ghost)
-                    .on_press(State::paste_sign_in_code)
-                    .build(k)
+                action_link(k, "Paste code", "Paste code", false, false, None, |s, _| {
+                    s.paste_sign_in_code();
+                })
             }),
         ),
         None => ("Signing in…", None),
     };
-    rows.push(status_row(
+    rows.push(inline_row(
         line(k, says.to_owned(), k.c.text_base),
-        row().gap(8.0).children(paste).child(cancel()),
+        row().center_y().gap(12.0).children(paste).child(cancel()),
     ));
     rows
 }
@@ -709,7 +812,7 @@ fn resources(page: &SettingsPage, k: &Kit) -> El {
         (ResourceKind::Skills, "Skills", "skills"),
         (ResourceKind::Extensions, "Extensions", "extensions"),
     ];
-    let mut out = col().w_full().gap(12.0);
+    let mut out = col().w_full().gap(28.0);
     let mut any = false;
     for (kind, label, kind_id) in kinds {
         let groups = group_by(list.iter().filter(|r| r.kind == kind), |r| r.group.as_str());
@@ -717,28 +820,63 @@ fn resources(page: &SettingsPage, k: &Kit) -> El {
             continue;
         }
         any = true;
-        out = out.child(caption(k, label));
+        let total: usize = groups.iter().map(|(_, items)| items.len()).sum();
+        let active: usize = groups
+            .iter()
+            .flat_map(|(_, items)| items.iter())
+            .filter(|r| r.enabled)
+            .count();
+
+        let mut blocks = col().w_full().gap(20.0).pt(12.0);
         for (source, items) in groups {
             let enabled = items.iter().filter(|r| r.enabled).count();
-            let rows = items
+            let toggles: Vec<El> = items
                 .iter()
                 .map(|r| {
                     let path = r.path.clone();
-                    let pick = Switch::new(r.enabled)
-                        .hide_label()
-                        .label(format!("Load {}", r.name))
-                        .disabled(page.resource_saving)
-                        .on_toggle(move |s: &mut State| s.toggle_resource(kind, &path))
-                        .build(k);
-                    compact(k, &r.name, None, pick).key(r.path.clone())
+                    toggle_item(
+                        k,
+                        &r.name,
+                        format!("Load {}", r.name),
+                        r.enabled,
+                        page.resource_saving,
+                        move |s: &mut State| s.toggle_resource(kind, &path),
+                    )
+                    .key(r.path.clone())
                 })
                 .collect();
-            let label =
-                list_label(k, source, Some(format!("{enabled} of {}", items.len()))).help(source);
-            out = out.child(
-                group(k, vec![label, divided(k, rows)]).key(format!("resource-{kind_id}-{source}")),
+            let source_bar = row()
+                .w_full()
+                .center_y()
+                .gap(8.0)
+                .child(
+                    text(source)
+                        .font(k.ty.mono)
+                        .color(k.c.text_muted)
+                        .truncate()
+                        .help(source),
+                )
+                .child(
+                    text(format!("{enabled} of {}", items.len()))
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_faint),
+                );
+            blocks = blocks.child(
+                col()
+                    .key(format!("resource-{kind_id}-{source}"))
+                    .w_full()
+                    .gap(6.0)
+                    .child(source_bar)
+                    .child(toggle_grid(toggles)),
             );
         }
+        out = out.child(section(
+            k,
+            label,
+            Some(format!("{active} of {total} active")),
+            None,
+            blocks,
+        ));
     }
     if !any {
         return failed(k, "No skills or extensions found.".to_owned());
@@ -746,111 +884,85 @@ fn resources(page: &SettingsPage, k: &Kit) -> El {
     out
 }
 
-fn mcp(page: &SettingsPage, k: &Kit) -> El {
+fn mcp(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
     let state = &page.mcp;
+    let busy_all = state.op.is_busy() || state.sign_in.is_running();
+    let refresh = if state.op.is_loading() {
+        busy(14.0, k)
+    } else {
+        action_link(k, "Refresh", "Refresh", false, busy_all, None, |s, _| {
+            s.load_mcp_servers();
+        })
+    };
     let list = match &state.list {
-        None => return loading(k),
+        None => return (loading(k), None),
         Some(Err(why)) => {
-            return col()
+            let body = col()
                 .w_full()
-                .gap(10.0)
+                .gap(12.0)
                 .child(failed(k, format!("Couldn't list pi's MCP servers: {why}")))
                 .child(
-                    row().pl(4.0).child(
+                    row().child(
                         Button::new("Try again")
                             .variant(ButtonVariant::Outline)
-                            .disabled(state.op.is_busy() || state.sign_in.is_running())
+                            .disabled(busy_all)
                             .on_press(State::load_mcp_servers)
                             .build(k),
                     ),
                 );
+            return (body, None);
         }
         Some(Ok(list)) => list,
     };
 
-    let mut out = col().w_full().gap(12.0);
+    let mut out = col().w_full().gap(20.0);
     if !list.errors.is_empty() {
         let rows = list
             .errors
             .iter()
-            .map(|err| {
-                row()
-                    .w_full()
-                    .px(PAD)
-                    .py(8.0)
-                    .child(line(k, err.clone(), k.c.danger.fg))
-            })
+            .map(|err| row().w_full().child(line(k, err.clone(), k.c.danger.fg)))
             .collect();
-        out = out.child(group(k, rows));
+        out = out.child(inset(k, rows));
     }
 
     if list.servers.is_empty() {
         if list.errors.is_empty() {
-            out = out
-                .child(failed(
-                    k,
-                    "No MCP servers configured. Add them to ~/.pi/agent/mcp.json.".to_owned(),
-                ))
-                .child(
-                    row().pl(4.0).child(
-                        Button::new("Refresh")
-                            .variant(ButtonVariant::Outline)
-                            .disabled(state.op.is_busy() || state.sign_in.is_running())
-                            .on_press(State::load_mcp_servers)
-                            .build(k),
-                    ),
-                );
+            out = out.child(failed(
+                k,
+                "No MCP servers configured. Add them to ~/.pi/agent/mcp.json.".to_owned(),
+            ));
         }
-        return out;
+        return (out, Some(refresh));
     }
 
     let enabled = list.servers.iter().filter(|s| s.enabled).count();
-    let header_action = if state.op.is_loading() {
-        busy(14.0, k)
-    } else {
-        Button::new("Refresh")
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
-            .disabled(state.op.is_busy() || state.sign_in.is_running())
-            .on_press(State::load_mcp_servers)
-            .build(k)
-    };
-    let header = row()
-        .w_full()
-        .px(PAD)
-        .py(6.0)
-        .center_y()
-        .gap(8.0)
-        .child(
-            text(format!("{enabled} of {} enabled", list.servers.len()))
-                .font(k.ty.text_small_medium)
-                .color(k.c.text_muted)
-                .grow(1.0)
-                .min_w(0.0),
-        )
-        .child(header_action);
-
     let mut rows = Vec::with_capacity(list.servers.len());
     for server in &list.servers {
-        rows.push(mcp_row(page, server, k));
         let active_for_server =
             state.sign_in.state.provider.as_deref() == Some(server.name.as_str());
+        let mut entry = col().w_full().child(mcp_row(page, server, k));
         if active_for_server {
-            rows.extend(mcp_sign_in_rows(page, &server.name, k));
+            entry = entry.child(
+                col()
+                    .w_full()
+                    .pb(8.0)
+                    .child(inset(k, mcp_sign_in_rows(page, &server.name, k))),
+            );
         }
+        rows.push(entry);
     }
 
-    out.child(
-        col()
-            .key("mcp-servers")
-            .w_full()
-            .radius(k.radius.lg)
-            .fill(k.c.layer_01)
-            .border(1.0, k.c.border_muted)
-            .child(header)
-            .child(el().w_full().h(1.0).fill(k.c.border_muted))
-            .child(divided(k, rows)),
-    )
+    let body = out.child(
+        section(
+            k,
+            "Configured servers",
+            Some(format!("{enabled} of {} enabled", list.servers.len())),
+            None,
+            divided_rows(k, rows),
+        )
+        .key("mcp-servers"),
+    );
+    (body, Some(refresh))
 }
 
 fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
@@ -862,6 +974,11 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
     let busy_all = signing_in_any || mcp.op.is_busy();
 
     let status = mcp_status(server, k);
+    let name_color = if server.enabled {
+        k.c.text_base
+    } else {
+        k.c.text_faint
+    };
     let top = row()
         .w_full()
         .center_y()
@@ -869,7 +986,7 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
         .child(
             text(server.name.as_str())
                 .font(k.ty.ui)
-                .color(k.c.text_base)
+                .color(name_color)
                 .truncate(),
         )
         .child(status);
@@ -886,8 +1003,8 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
     };
     let mut info = col().grow(1.0).min_w(0.0).gap(2.0).child(top).child(
         text(subtitle)
-            .font(k.ty.text_small)
-            .color(k.c.text_muted)
+            .font(k.ty.mono)
+            .color(k.c.text_faint)
             .truncate()
             .help(server.transport.clone()),
     );
@@ -904,7 +1021,7 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
         );
     }
 
-    let mut controls = row().center_y().gap(8.0);
+    let mut controls = row().center_y().gap(12.0);
     if server.oauth && server.auth_provider.is_none() {
         if signing_out_this {
             controls = controls.child(busy(16.0, k));
@@ -912,50 +1029,59 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
             if server.enabled && server.state == McpState::NeedsAuth {
                 if server.has_stored_auth {
                     let name = server.name.clone();
-                    controls = controls.child(
-                        Button::new("Sign out")
-                            .variant(ButtonVariant::Outline)
-                            .disabled(busy_all)
-                            .on_press(move |s: &mut State| s.mcp_sign_out(&name))
-                            .build(k),
-                    );
+                    controls = controls.child(action_link(
+                        k,
+                        "Sign out",
+                        "Sign out",
+                        true,
+                        busy_all,
+                        None,
+                        move |s, _| s.mcp_sign_out(&name),
+                    ));
                 }
                 let name = server.name.clone();
-                controls = controls.child(
-                    Button::new("Sign in")
-                        .variant(ButtonVariant::Neutral)
-                        .disabled(busy_all)
-                        .on_press(move |s: &mut State| s.start_mcp_sign_in(&name, false))
-                        .build(k),
-                );
+                controls = controls.child(action_link(
+                    k,
+                    "Sign in",
+                    "Sign in",
+                    false,
+                    busy_all,
+                    None,
+                    move |s, _| s.start_mcp_sign_in(&name, false),
+                ));
             } else if server.enabled && server.has_stored_auth {
                 let reauth_name = server.name.clone();
                 let out_name = server.name.clone();
                 controls = controls
-                    .child(
-                        Button::new("Re-auth")
-                            .variant(ButtonVariant::Outline)
-                            .help("Sign in again in your browser")
-                            .disabled(busy_all)
-                            .on_press(move |s: &mut State| s.start_mcp_sign_in(&reauth_name, true))
-                            .build(k),
-                    )
-                    .child(
-                        Button::new("Sign out")
-                            .variant(ButtonVariant::Outline)
-                            .disabled(busy_all)
-                            .on_press(move |s: &mut State| s.mcp_sign_out(&out_name))
-                            .build(k),
-                    );
+                    .child(action_link(
+                        k,
+                        "Re-auth",
+                        "Re-auth",
+                        true,
+                        busy_all,
+                        Some("Sign in again in your browser".to_owned()),
+                        move |s, _| s.start_mcp_sign_in(&reauth_name, true),
+                    ))
+                    .child(action_link(
+                        k,
+                        "Sign out",
+                        "Sign out",
+                        true,
+                        busy_all,
+                        None,
+                        move |s, _| s.mcp_sign_out(&out_name),
+                    ));
             } else if !server.enabled && server.has_stored_auth {
                 let name = server.name.clone();
-                controls = controls.child(
-                    Button::new("Sign out")
-                        .variant(ButtonVariant::Outline)
-                        .disabled(busy_all)
-                        .on_press(move |s: &mut State| s.mcp_sign_out(&name))
-                        .build(k),
-                );
+                controls = controls.child(action_link(
+                    k,
+                    "Sign out",
+                    "Sign out",
+                    true,
+                    busy_all,
+                    None,
+                    move |s, _| s.mcp_sign_out(&name),
+                ));
             }
         }
     }
@@ -969,15 +1095,17 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
         .build(k);
     controls = controls.child(toggle);
 
-    status_row(info, controls).key(format!("mcp-{}", server.name))
+    entity_row(info, controls).key(format!("mcp-{}", server.name))
 }
 
 fn mcp_status(server: &McpServer, k: &Kit) -> El {
     let mut badge = row().center_y().gap(5.0);
     if !server.enabled || server.state == McpState::Disabled {
-        return badge
-            .child(dot(k.c.icon_muted))
-            .child(text("Disabled").font(k.ty.text_small).color(k.c.text_muted));
+        return badge.child(dot(k.c.icon_muted)).child(
+            text("Disabled")
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted),
+        );
     }
     match server.state {
         McpState::Connected => {
@@ -988,7 +1116,7 @@ fn mcp_status(server: &McpServer, k: &Kit) -> El {
             };
             badge = badge
                 .child(dot(k.c.success.icon))
-                .child(text(count).font(k.ty.text_small).color(k.c.text_muted));
+                .child(text(count).font(k.ty.text_xsmall).color(k.c.text_muted));
             if !server.tools.is_empty() {
                 badge = badge.help(server.tools.join(", "));
             }
@@ -996,21 +1124,21 @@ fn mcp_status(server: &McpServer, k: &Kit) -> El {
         }
         McpState::NeedsAuth => badge.child(dot(k.c.warning.icon)).child(
             text("Needs sign-in")
-                .font(k.ty.text_small)
+                .font(k.ty.text_xsmall)
                 .color(k.c.warning.fg),
         ),
         McpState::Failed => badge
             .child(dot(k.c.danger.icon))
-            .child(text("Failed").font(k.ty.text_small).color(k.c.danger.fg)),
+            .child(text("Failed").font(k.ty.text_xsmall).color(k.c.danger.fg)),
         McpState::Connecting => badge.child(busy(12.0, k)).child(
             text("Connecting…")
-                .font(k.ty.text_small)
+                .font(k.ty.text_xsmall)
                 .color(k.c.text_muted),
         ),
         McpState::Disconnected | McpState::Closed | McpState::Disabled | McpState::Unknown => {
             badge.child(dot(k.c.icon_muted)).child(
                 text("Disconnected")
-                    .font(k.ty.text_small)
+                    .font(k.ty.text_xsmall)
                     .color(k.c.text_muted),
             )
         }
@@ -1027,14 +1155,13 @@ fn mcp_sign_in_rows(page: &SettingsPage, server: &str, k: &Kit) -> Vec<El> {
             let why = result.error.as_deref().unwrap_or("pi didn't say why");
             line(k, format!("Couldn't sign in: {why}"), k.c.danger.fg)
         };
-        return vec![status_row(notice, el())];
+        return vec![inline_row(notice, el())];
     }
 
     let cancel = || {
-        Button::new("Cancel")
-            .variant(ButtonVariant::Outline)
-            .on_press(State::close_mcp_sign_in)
-            .build(k)
+        action_link(k, "Cancel", "Cancel", true, false, None, |s, _| {
+            s.close_mcp_sign_in();
+        })
     };
     if flow.paste
         && let Some(prompt) = &state.prompt
@@ -1064,34 +1191,58 @@ fn mcp_sign_in_rows(page: &SettingsPage, server: &str, k: &Kit) -> Vec<El> {
             .on_press(State::answer_mcp_sign_in)
             .build(k);
         return vec![
-            wide(k, label, field),
-            status_row(el().grow(1.0), row().gap(8.0).child(cancel()).child(next)),
+            wide_row(k, label, None, field),
+            inline_row(
+                el().grow(1.0),
+                row().center_y().gap(12.0).child(cancel()).child(next),
+            ),
         ];
     }
 
-    let mut buttons = row().gap(8.0);
+    let mut buttons = row().center_y().gap(10.0);
     let says = if let Some(url) = &state.browser {
         let page_url = url.clone();
-        buttons = buttons.child(
-            Button::new("Open page")
-                .variant(ButtonVariant::Outline)
-                .on_press_tx(move |_: &mut State, tx: &mut Tx| drop(tx.open_url(&page_url)))
-                .build(k),
-        );
+        buttons = buttons.child(action_link(
+            k,
+            "Open page",
+            "Open page",
+            false,
+            false,
+            None,
+            move |_, tx| drop(tx.open_url(&page_url)),
+        ));
         if state.prompt.is_some() {
-            buttons = buttons.child(
-                Button::new("Paste URL")
-                    .variant(ButtonVariant::Ghost)
-                    .on_press(State::paste_mcp_redirect_url)
-                    .build(k),
-            );
+            buttons = buttons.child(link_sep(k)).child(action_link(
+                k,
+                "Paste URL",
+                "Paste URL",
+                false,
+                false,
+                None,
+                |s, _| s.paste_mcp_redirect_url(),
+            ));
         }
+        buttons = buttons.child(link_sep(k));
         "Finish signing in in your browser."
     } else {
         "Signing in…"
     };
     buttons = buttons.child(cancel());
-    vec![status_row(line(k, says.to_owned(), k.c.text_base), buttons)]
+    vec![inline_row(line(k, says.to_owned(), k.c.text_base), buttons)]
+}
+
+fn appearance(s: &State, k: &Kit) -> El {
+    section(
+        k,
+        "Theme",
+        None,
+        None,
+        col()
+            .w_full()
+            .pt(4.0)
+            .child(accents(s, k))
+            .child(text_size(s, k)),
+    )
 }
 
 fn accents(s: &State, k: &Kit) -> El {
@@ -1121,13 +1272,19 @@ fn accents(s: &State, k: &Kit) -> El {
                 .child(el().size(18.0, 18.0).radius(9.0).fill(color).a11y_hidden())
                 .items_center()
                 .justify_center()
+                .cursor(Cursor::Pointer)
                 .help(accent.name())
                 .on_press(move |s: &mut State| {
                     s.prefs.borrow_mut().accent = accent;
                     s.save_prefs();
                 })
         }));
-    compact(k, "Accent color", None, choices)
+    setting_row(
+        k,
+        "Accent color",
+        Some("Used for links, active indicators, and focus rings."),
+        choices,
+    )
 }
 
 fn text_size(s: &State, k: &Kit) -> El {
@@ -1139,37 +1296,23 @@ fn text_size(s: &State, k: &Kit) -> El {
     .width(Some(CONTROL))
     .on_pick(|s: &mut State, i, _| s.set_text_size(TextSize::ALL[i]))
     .build(k);
-    wide(k, "Text size", picker)
+    wide_row(
+        k,
+        "Text size",
+        Some("Scales chat messages and interface labels."),
+        picker,
+    )
 }
 
-fn general(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> Vec<El> {
+fn general(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
     let at_login = page.settings.as_ref().is_some_and(|s| s.open_at_login);
     let expanded = page.settings.as_ref().is_some_and(|s| s.expand_tools);
-    let tools = wide(
-        k,
-        "Tool calls",
-        SegmentedControl::new(&["Collapsed", "Expanded"], Some(usize::from(expanded)))
-            .width(Some(CONTROL))
-            .on_pick(|s: &mut State, i, _| s.change_settings(|v| v.expand_tools = i == 1))
-            .build(k),
-    );
-    let login = LOGIN_ITEM.then(|| {
-        compact(
-            k,
-            "Open at login",
-            None,
-            Switch::new(at_login)
-                .hide_label()
-                .label("Open at login")
-                .on_toggle(|s: &mut State| {
-                    s.change_settings(|v| v.open_at_login = !v.open_at_login)
-                })
-                .build(k),
-        )
-    });
-    let shortcut = wide(
+    let conflict = shortcut_conflict(s, page);
+    let shortcut = wide_row(
         k,
         "Quick window",
+        conflict
+            .then_some("Another app uses this shortcut. Record another to use the quick window."),
         ShortcutRecorder::new("shortcut", &page.shortcut, |s: &mut State| {
             &mut s
                 .settings_page_mut()
@@ -1182,9 +1325,33 @@ fn general(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>)
         .width(CONTROL)
         .build(k),
     );
-    let send = wide(
+    let login = LOGIN_ITEM.then(|| {
+        setting_row(
+            k,
+            "Open at login",
+            None,
+            Switch::new(at_login)
+                .hide_label()
+                .label("Open at login")
+                .on_toggle(|s: &mut State| {
+                    s.change_settings(|v| v.open_at_login = !v.open_at_login)
+                })
+                .build(k),
+        )
+    });
+    let tools = wide_row(
+        k,
+        "Tool calls",
+        None,
+        SegmentedControl::new(&["Collapsed", "Expanded"], Some(usize::from(expanded)))
+            .width(Some(CONTROL))
+            .on_pick(|s: &mut State, i, _| s.change_settings(|v| v.expand_tools = i == 1))
+            .build(k),
+    );
+    let send = wide_row(
         k,
         "Send while working",
+        None,
         SegmentedControl::new(
             &["Queue", "Steer"],
             Some(usize::from(page.settings.as_ref().is_some_and(
@@ -1203,26 +1370,33 @@ fn general(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>)
         })
         .build(k),
     );
-    std::iter::once(shortcut)
-        .chain(unregistered(s, page, k))
-        .chain(login)
-        .chain([tools, send, background_model(s, page, k, layer)])
-        .collect()
+
+    col()
+        .w_full()
+        .gap(28.0)
+        .child(section(
+            k,
+            "Window",
+            None,
+            None,
+            col().w_full().pt(4.0).child(shortcut).children(login),
+        ))
+        .child(section(
+            k,
+            "Chat",
+            None,
+            None,
+            col()
+                .w_full()
+                .pt(4.0)
+                .child(tools)
+                .child(send)
+                .child(background_model(s, page, k, layer)),
+        ))
 }
 
-fn unregistered(s: &State, page: &SettingsPage, k: &Kit) -> Option<El> {
-    let saved = s.prefs.borrow().shortcut.is_some();
-    if !saved || s.hotkey.get().is_some() || page.shortcut.is_recording() {
-        return None;
-    }
-    Some(
-        row().w_full().px(PAD).py(8.0).child(
-            text("Another app uses this shortcut. Record another to use the quick window.")
-                .font(k.ty.text_small)
-                .color(k.c.text_muted)
-                .wrap(),
-        ),
-    )
+fn shortcut_conflict(s: &State, page: &SettingsPage) -> bool {
+    s.prefs.borrow().shortcut.is_some() && s.hotkey.get().is_none() && !page.shortcut.is_recording()
 }
 
 fn background_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El {
@@ -1252,7 +1426,7 @@ fn background_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>
         s.change_settings(|v| v.sidecar_model = model);
     })
     .build(k, layer);
-    compact(
+    setting_row(
         k,
         "Background model",
         Some("Names chats and cleans up dictation."),
@@ -1266,14 +1440,6 @@ fn missing_model(s: &State, model: Option<&str>) -> String {
         (Some(model), Some(_)) => format!("{model} (unavailable)"),
         (Some(model), None) => model.to_owned(),
     }
-}
-
-fn caption(k: &Kit, title: &str) -> El {
-    text(title.to_owned())
-        .font(k.ty.text_small_medium)
-        .color(k.c.text_muted)
-        .pl(4.0)
-        .pt(8.0)
 }
 
 fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El {
@@ -1342,7 +1508,7 @@ fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El
         s.change_settings(|v| v.gui_thinking = Some(level));
     })
     .build(k, layer);
-    compact(
+    setting_row(
         k,
         "Model",
         Some(if COMPUTER_USE {
@@ -1422,30 +1588,30 @@ fn reviewer(
     })
     .on_choose_reasoning(move |s: &mut State, level| set_thinking(s, index, level))
     .build(k, layer);
-    let remove = IconButton::new(&icons::CLOSE)
-        .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
-        .label(format!("Remove {name}"))
-        .help("Remove")
-        .on_press(move |s: &mut State| {
+    let remove = action_link(
+        k,
+        "Remove",
+        format!("Remove {name}"),
+        true,
+        false,
+        Some("Remove".to_owned()),
+        move |s, _| {
             s.change_settings(|v| {
                 if index < v.second_opinion_reviewers.len() {
                     v.second_opinion_reviewers.remove(index);
                 }
             });
-        })
-        .build(k);
+        },
+    );
     row()
         .w_full()
-        .px(PAD)
-        .py(8.0)
-        .min_h(44.0)
+        .min_h(34.0)
         .center_y()
         .gap(ORDER_GAP)
         .children(numbered.then(|| {
             text(format!("{}", index + 1))
-                .font(k.ty.text_small)
-                .color(k.c.text_muted)
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_faint)
                 .w(ORDER_W)
         }))
         .child(picker)
@@ -1487,15 +1653,12 @@ fn add_reviewer(
     // After a pick, the new reviewer's row takes this picker's state and shows its effort.
     .on_choose_reasoning(move |s: &mut State, level| set_thinking(s, index, level))
     .build(k, layer);
-    // Lines the button's icon up with the reviewers' model marks, past their numbers if any.
     let numbered = index > 1;
     let indent = if numbered { ORDER_W + ORDER_GAP } else { 0.0 };
     row()
         .w_full()
-        .pl(PAD - 2.0 + indent)
-        .pr(PAD)
-        .py(8.0)
-        .min_h(44.0)
+        .pl(indent)
+        .min_h(34.0)
         .center_y()
         .child(picker)
 }
@@ -1531,11 +1694,11 @@ fn review_model(s: &State, model: &str) -> Option<ReviewModel> {
     })
 }
 
-/// Each tool's group shows its model pickers while it's on. The setup tour leaves `pickers` out,
+/// Each tool's section shows its model pickers while it's on. The setup tour leaves `pickers` out,
 /// since it has no model list yet.
 fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut Vec<El>)>) -> El {
     let on = |get: fn(&crate::data::Settings) -> bool| page.settings.as_ref().is_some_and(get);
-    let routing = compact(
+    let routing = setting_row(
         k,
         "Tool routing",
         Some("Points the agent to the right tool for each job."),
@@ -1545,7 +1708,7 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
             .on_toggle(|s: &mut State| s.change_settings(|v| v.tool_routing = !v.tool_routing))
             .build(k),
     );
-    let background_jobs = compact(
+    let background_jobs = setting_row(
         k,
         "Background jobs",
         Some(
@@ -1575,39 +1738,54 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
             "{about} Chats try reviewers in order, from another model family first, such as GPT for a Claude chat."
         ),
     };
-    let mut review = vec![compact(
+    let mut review_body = col().w_full().pt(4.0).child(setting_row(
         k,
-        "Second opinion",
+        "Peer review",
         Some(&hint),
         Switch::new(second_opinion)
             .hide_label()
             .label("Second opinion")
             .on_toggle(|s: &mut State| s.change_settings(|v| v.second_opinion = !v.second_opinion))
             .build(k),
-    )];
+    ));
     if second_opinion && let Some((s, layer)) = &mut pickers {
-        review.extend(reviewers(s, page, k, layer));
+        review_body = review_body.child(inset(k, reviewers(s, page, k, layer)));
     }
 
-    let mut gui = gui_tool(page, k, GuiTool::Browser);
+    let mut gui_body = col()
+        .w_full()
+        .pt(4.0)
+        .children(gui_tool(page, k, GuiTool::Browser));
     if COMPUTER_USE {
-        gui.extend(gui_tool(page, k, GuiTool::Computer));
+        gui_body = gui_body.children(gui_tool(page, k, GuiTool::Computer));
     }
     if on(|v| v.browser_use || v.computer_use)
         && let Some((s, layer)) = &mut pickers
     {
-        gui.push(gui_model(s, page, k, layer));
+        gui_body = gui_body.child(gui_model(s, page, k, layer));
     }
     if let Some(why) = &page.tools.failed {
-        gui.push(error_line(k, &format!("Couldn't check the tools: {why}")));
+        gui_body = gui_body.child(error_line(k, &format!("Couldn't check the tools: {why}")));
     }
+
+    let gui_heading = if COMPUTER_USE {
+        "Browser and computer"
+    } else {
+        "Browser"
+    };
 
     col()
         .w_full()
-        .gap(12.0)
-        .child(group(k, vec![routing, background_jobs]))
-        .child(group(k, review))
-        .child(group(k, gui))
+        .gap(28.0)
+        .child(section(
+            k,
+            "Workflow",
+            None,
+            None,
+            col().w_full().pt(4.0).child(routing).child(background_jobs),
+        ))
+        .child(section(k, "Second opinion", None, None, review_body))
+        .child(section(k, gui_heading, None, None, gui_body))
 }
 
 fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
@@ -1648,16 +1826,21 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
             .on_toggle(move |s: &mut State| s.toggle_gui_tool(tool))
             .build(k)
     };
-    let mut rows = vec![compact(k, label, Some(hint), control)];
+    let mut rows = vec![setting_row(k, label, Some(hint), control)];
+    let mut extra = Vec::new();
     if tools.confirm == Some(tool) {
         let buttons = row()
-            .gap(8.0)
-            .child(
-                Button::new("Cancel")
-                    .variant(ButtonVariant::Outline)
-                    .on_press(State::cancel_gui_setup)
-                    .build(k),
-            )
+            .center_y()
+            .gap(12.0)
+            .child(action_link(
+                k,
+                "Cancel",
+                "Cancel",
+                true,
+                false,
+                None,
+                |s, _| s.cancel_gui_setup(),
+            ))
             .child(
                 Button::new("Install")
                     .variant(ButtonVariant::Neutral)
@@ -1670,44 +1853,58 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
             .wrap()
             .grow(1.0)
             .min_w(0.0);
-        rows.push(status_row(question, buttons));
+        extra.push(inline_row(question, buttons));
     }
     if let Some(pairing) = tools.pairing.as_ref().filter(|_| tool == GuiTool::Browser) {
-        let code = pairing.code.clone();
+        let code_copy = pairing.code.clone();
         let buttons = row()
-            .gap(8.0)
-            .child(
-                Button::new("Cancel")
-                    .variant(ButtonVariant::Outline)
-                    .on_press(State::cancel_gui_setup)
-                    .build(k),
-            )
+            .center_y()
+            .gap(12.0)
+            .child(action_link(
+                k,
+                "Cancel",
+                "Cancel",
+                true,
+                false,
+                None,
+                |s, _| s.cancel_gui_setup(),
+            ))
             .child(
                 Button::new("Copy code")
                     .variant(ButtonVariant::Neutral)
-                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&code))
+                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&code_copy))
                     .build(k),
             );
-        let code = text(format!("Code: {}", pairing.code))
-            .font(k.ty.ui)
-            .color(k.c.text_base)
-            .wrap()
+        let info = col()
             .grow(1.0)
-            .min_w(0.0);
-        rows.push(with_hint(
-            status_row(code, buttons),
-            k,
-            "Add browse from the Chrome Web Store, then enter the code on its page. If it's already added, open its options and choose Pair with a code.",
-        ));
+            .min_w(0.0)
+            .gap(3.0)
+            .child(
+                row()
+                    .center_y()
+                    .gap(6.0)
+                    .child(text("Code:").font(k.ty.ui).color(k.c.text_base))
+                    .child(
+                        text(pairing.code.clone())
+                            .font(k.ty.mono)
+                            .color(k.c.text_accent)
+                            .selectable(true),
+                    ),
+            )
+            .child(
+                text("Add browse from the Chrome Web Store, then enter the code on its page. If it's already added, open its options and choose Pair with a code.")
+                    .font(k.ty.text_small)
+                    .color(k.c.text_muted)
+                    .wrap(),
+            );
+        extra.push(inline_row(info, buttons));
     }
     match &tools.outcome {
-        Some((ended, Outcome::Done)) if *ended == tool => rows.push(
-            row().w_full().px(PAD).py(8.0).child(
-                text(done)
-                    .font(k.ty.text_small)
-                    .color(k.c.success.fg)
-                    .wrap(),
-            ),
+        Some((ended, Outcome::Done)) if *ended == tool => extra.push(
+            text(done)
+                .font(k.ty.text_small)
+                .color(k.c.success.fg)
+                .wrap(),
         ),
         Some((ended, Outcome::Failed { error, log })) if *ended == tool => {
             let why = text(format!("Couldn't set up {}: {error}", label.to_lowercase()))
@@ -1717,14 +1914,22 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
                 .grow(1.0)
                 .min_w(0.0);
             let copy = log.clone().map(|log| {
-                Button::new("Copy log")
-                    .variant(ButtonVariant::Outline)
-                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&log))
-                    .build(k)
+                action_link(
+                    k,
+                    "Copy log",
+                    "Copy log",
+                    false,
+                    false,
+                    None,
+                    move |_, tx| tx.copy(&log),
+                )
             });
-            rows.push(status_row(why, row().children(copy)));
+            extra.push(inline_row(why, row().children(copy)));
         }
         _ => {}
+    }
+    if !extra.is_empty() {
+        rows.push(inset(k, extra));
     }
     rows
 }
@@ -1732,16 +1937,16 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
 fn error_line(k: &Kit, why: &str) -> El {
     row()
         .w_full()
-        .px(PAD)
         .py(8.0)
         .child(text(why).font(k.ty.text_small).color(k.c.danger.fg).wrap())
 }
 
-fn phone(page: &SettingsPage, k: &Kit) -> El {
+fn phone(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
     let notify = page.settings.as_ref().map_or(Notify::Away, |v| v.notify);
-    let notify = wide(
+    let notify = wide_row(
         k,
         "Send notifications",
+        None,
         SegmentedControl::new(
             &["When I'm away", "Always"],
             Some(usize::from(notify == Notify::Always)),
@@ -1753,56 +1958,60 @@ fn phone(page: &SettingsPage, k: &Kit) -> El {
         })
         .build(k),
     );
-    let mut out = col().w_full().gap(12.0);
+    let mut header_action = None;
+    let mut out = col().w_full().gap(28.0);
     match &page.phone.state {
         None => {
-            out = out.child(group(k, vec![loading(k)]));
+            out = out.child(loading(k));
             if let Some(why) = &page.phone.error {
                 out = out.child(error_line(k, why));
             }
         }
         Some(state) => {
             let pairing = state.pairing.as_ref();
-            let connection = match &state.link {
+            let (relay_badge, relay_body) = match &state.link {
                 Some(link) => relay_status(link, k),
-                None => relay_field(page, pairing.is_none(), k),
+                None => (None, relay_field(page, pairing.is_none(), k)),
             };
-            out = out.child(group(k, vec![connection]));
-            if let Some(why) = &page.phone.error {
-                out = out.child(error_line(k, why));
-            }
-            let mut header = row().w_full().center_y().pl(4.0).pt(8.0).gap(6.0).child(
-                text("Linked phones")
-                    .font(k.ty.text_small_medium)
-                    .color(k.c.text_muted),
-            );
+            out = out.child(section(
+                k,
+                "Relay",
+                None,
+                relay_badge,
+                col()
+                    .w_full()
+                    .pt(4.0)
+                    .child(relay_body)
+                    .children(page.phone.error.as_deref().map(|why| error_line(k, why))),
+            ));
+
             if !state.phones.is_empty() {
-                header = header
-                    .child(
-                        text(state.phones.len().to_string())
-                            .font(k.ty.text_small)
-                            .color(k.c.text_faint),
-                    )
-                    .child(rune::spacer())
-                    .child(
-                        Button::new("Link phone")
-                            .icon(&icons::PLUS)
-                            .variant(ButtonVariant::Ghost)
-                            .control_size(ControlSize::Small)
-                            .help("Show a QR code to scan with another phone")
-                            .disabled(pairing.is_some())
-                            .on_press(State::link_phone)
-                            .build(k),
-                    );
+                header_action = Some(action_link(
+                    k,
+                    "+ Link phone",
+                    "Link phone",
+                    false,
+                    pairing.is_some(),
+                    Some("Show a QR code to scan with another phone".to_owned()),
+                    |s, _| s.link_phone(),
+                ));
             }
-            out = out.child(header);
+
+            let count_meta = (!state.phones.is_empty()).then(|| {
+                if state.phones.len() == 1 {
+                    "1 linked".to_owned()
+                } else {
+                    format!("{} linked", state.phones.len())
+                }
+            });
+            let mut phones_body = col().w_full().pt(4.0);
             if !state.phones.is_empty() {
                 let phones = state
                     .phones
                     .iter()
                     .map(|id| linked_phone(k, id, page.phone.confirm_unlink.as_deref() == Some(id)))
                     .collect();
-                out = out.child(group(k, phones));
+                phones_body = phones_body.child(divided_rows(k, phones));
             } else if pairing.is_none() {
                 let add = Button::new("Link phone")
                     .icon(&icons::PLUS)
@@ -1810,42 +2019,55 @@ fn phone(page: &SettingsPage, k: &Kit) -> El {
                     .help("Show a QR code to scan with your phone")
                     .on_press(State::link_phone)
                     .build(k);
-                out = out.child(group(
+                phones_body = phones_body.child(setting_row(
                     k,
-                    vec![compact(
-                        k,
-                        "No phones linked",
-                        Some("Scan a QR code to follow chats from your phone."),
-                        add,
-                    )],
+                    "No phones linked",
+                    Some("Scan a QR code to follow chats from your phone."),
+                    add,
                 ));
             }
             if let Some(pairing) = pairing {
-                out = out.child(group(k, vec![pairing_block(page, pairing, k)]));
+                phones_body = phones_body.child(pairing_block(page, pairing, k));
             }
+            out = out.child(section(k, "Linked phones", count_meta, None, phones_body));
         }
     }
-    out.child(caption(k, "Notifications"))
-        .child(group(k, vec![notify]))
+    let body = out.child(section(
+        k,
+        "Notifications",
+        None,
+        None,
+        col().w_full().pt(4.0).child(notify),
+    ));
+    (body, header_action)
 }
 
-fn relay_status(link: &RelayLink, k: &Kit) -> El {
-    let (color, status, detail) = match link.status {
-        LinkStatus::Connected => (k.c.success.icon, "Relay connected", None),
-        LinkStatus::Connecting => (k.c.warning.icon, "Relay connecting…", None),
+fn relay_status(link: &RelayLink, k: &Kit) -> (Option<El>, El) {
+    let (color, badge_label, title, detail) = match link.status {
+        LinkStatus::Connected => (
+            k.c.success.icon,
+            "Connected",
+            "Relay connected",
+            Some("End-to-end encrypted sync between this Mac and your phones."),
+        ),
+        LinkStatus::Connecting => (k.c.warning.icon, "Connecting…", "Relay connecting…", None),
         LinkStatus::Rejected => (
             k.c.danger.icon,
+            "Rejected",
             "Relay rejected this Mac",
             Some("Link a phone again."),
         ),
     };
-    let mut info = col().grow(1.0).min_w(0.0).gap(2.0).child(
-        row()
-            .gap(8.0)
-            .center_y()
-            .child(dot(color))
-            .child(text(status).font(k.ty.ui).color(k.c.text_base).truncate()),
+    let badge = row().center_y().gap(5.0).child(dot(color)).child(
+        text(badge_label)
+            .font(k.ty.text_xsmall)
+            .color(k.c.text_muted),
     );
+    let mut info = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(2.0)
+        .child(text(title).font(k.ty.ui).color(k.c.text_base).truncate());
     if let Some(why) = link.error.as_deref().or(detail) {
         info = info.child(
             text(why.to_owned())
@@ -1859,11 +2081,11 @@ fn relay_status(link: &RelayLink, k: &Kit) -> El {
         el()
     } else {
         text(address.to_owned())
-            .font(k.ty.text_small)
+            .font(k.ty.mono)
             .color(k.c.text_muted)
             .truncate()
     };
-    status_row(info, trailing)
+    (Some(badge), entity_row(info, trailing))
 }
 
 fn linked_phone(k: &Kit, id: &str, confirm: bool) -> El {
@@ -1873,19 +2095,16 @@ fn linked_phone(k: &Kit, id: &str, confirm: bool) -> El {
     } else {
         name
     };
-    let badge = el()
-        .size(28.0, 28.0)
-        .radius(7.0)
-        .fill(k.c.layer_02)
-        .center()
-        .child(icon(&icons::PHONE, 14.0).color(k.c.icon_muted))
-        .a11y_hidden();
     let info = row()
         .grow(1.0)
         .min_w(0.0)
         .center_y()
         .gap(10.0)
-        .child(badge)
+        .child(
+            icon(&icons::PHONE, 15.0)
+                .color(k.c.icon_muted)
+                .a11y_hidden(),
+        )
         .child(
             text(label)
                 .font(k.ty.ui)
@@ -1897,13 +2116,17 @@ fn linked_phone(k: &Kit, id: &str, confirm: bool) -> El {
     let phone = id.to_owned();
     let buttons = if confirm {
         row()
-            .gap(8.0)
-            .child(
-                Button::new("Cancel")
-                    .variant(ButtonVariant::Outline)
-                    .on_press(|s: &mut State| s.confirm_unlink(None))
-                    .build(k),
-            )
+            .center_y()
+            .gap(12.0)
+            .child(action_link(
+                k,
+                "Cancel",
+                "Cancel",
+                true,
+                false,
+                None,
+                |s, _| s.confirm_unlink(None),
+            ))
             .child(
                 Button::new("Unlink")
                     .variant(ButtonVariant::Danger)
@@ -1911,28 +2134,19 @@ fn linked_phone(k: &Kit, id: &str, confirm: bool) -> El {
                     .build(k),
             )
     } else {
-        row().child(
-            Button::new("Unlink")
-                .variant(ButtonVariant::Outline)
-                .on_press(move |s: &mut State| s.confirm_unlink(Some(phone.clone())))
-                .build(k),
-        )
+        row().child(action_link(
+            k,
+            "Unlink",
+            "Unlink",
+            true,
+            false,
+            None,
+            move |s, _| s.confirm_unlink(Some(phone.clone())),
+        ))
     };
-    status_row(info, buttons)
+    entity_row(info, buttons)
         .key(format!("phone-{id}"))
         .help(id)
-}
-
-fn status_row(info: El, buttons: El) -> El {
-    row()
-        .w_full()
-        .px(PAD)
-        .py(8.0)
-        .min_h(44.0)
-        .center_y()
-        .gap(12.0)
-        .child(info)
-        .child(buttons)
 }
 
 fn host(relay: &str) -> &str {
@@ -1954,14 +2168,18 @@ fn relay_field(page: &SettingsPage, editable: bool, k: &Kit) -> El {
         })
         .on_submit(|s: &mut State, _| s.link_phone())
         .build(k);
-    wide(k, "Relay", input)
+    wide_row(
+        k,
+        "Relay address",
+        Some("Used to pair and sync with Piron on your phone."),
+        input,
+    )
 }
 
 fn pairing_block(page: &SettingsPage, pairing: &Pairing, k: &Kit) -> El {
-    let cancel = Button::new("Cancel")
-        .variant(ButtonVariant::Outline)
-        .on_press(State::stop_linking_phone)
-        .build(k);
+    let cancel = action_link(k, "Cancel", "Cancel", true, false, None, |s, _| {
+        s.stop_linking_phone();
+    });
     let body = match pairing {
         Pairing::Waiting { url } => {
             // White around the code, like paper, so cameras find it in dark mode too.
@@ -1984,14 +2202,14 @@ fn pairing_block(page: &SettingsPage, pairing: &Pairing, k: &Kit) -> El {
                 .build(k);
             col()
                 .items_center()
-                .gap(10.0)
+                .gap(12.0)
                 .child(tile)
                 .child(
                     text("Scan with your phone's camera, or copy the link")
                         .font(k.ty.ui)
                         .color(k.c.text_base),
                 )
-                .child(row().gap(8.0).child(cancel).child(copy))
+                .child(row().center_y().gap(12.0).child(cancel).child(copy))
         }
         Pairing::Failed { error } => col()
             .items_center()
@@ -2003,7 +2221,7 @@ fn pairing_block(page: &SettingsPage, pairing: &Pairing, k: &Kit) -> El {
                     .wrap(),
             )
             .child(
-                row().gap(8.0).child(cancel).child(
+                row().center_y().gap(12.0).child(cancel).child(
                     Button::new("Try again")
                         .variant(ButtonVariant::Neutral)
                         .on_press(State::link_phone)
@@ -2012,16 +2230,33 @@ fn pairing_block(page: &SettingsPage, pairing: &Pairing, k: &Kit) -> El {
             ),
         Pairing::Starting | Pairing::Linked => col().items_center().gap(10.0).child(busy(18.0, k)),
     };
-    row().w_full().px(PAD).py(16.0).justify_center().child(body)
+    row().w_full().py(18.0).justify_center().child(body)
 }
 
 fn about(s: &State, page: &SettingsPage, k: &Kit) -> El {
+    let check_action = match &page.update {
+        Update::Latest | Update::Failed { .. } => Some(action_link(
+            k,
+            "Check for updates",
+            "Check for updates",
+            true,
+            false,
+            Some("Checks for new versions of Piron and pi.".to_owned()),
+            |s, _| s.check_updates(),
+        )),
+        Update::Checking | Update::Installing(_) | Update::Available(_) => None,
+    };
     col()
         .w_full()
-        .gap(12.0)
+        .gap(20.0)
         .child(about_hero(k))
-        .child(caption(k, "Software update"))
-        .child(group(k, vec![piron_update(page, k), pi_about(s, k)]))
+        .child(section(
+            k,
+            "Software update",
+            None,
+            check_action,
+            divided_rows(k, vec![piron_update(page, k), pi_about(s, k)]),
+        ))
         .child(help(k))
 }
 
@@ -2047,7 +2282,7 @@ fn about_hero(k: &Kit) -> El {
         .child(
             text("A calm home for your coding agents.")
                 .font(k.ty.text_small)
-                .color(k.c.text_muted),
+                .color(k.c.text_faint),
         )
 }
 
@@ -2071,15 +2306,19 @@ fn piron_update(page: &SettingsPage, k: &Kit) -> El {
         Update::Available(version) => {
             let notes = version.clone();
             row()
-                .gap(8.0)
-                .child(
-                    Button::new("Release notes")
-                        .variant(ButtonVariant::Outline)
-                        .on_press_tx(move |s: &mut State, tx: &mut Tx| {
-                            s.open_release_notes(&notes, tx);
-                        })
-                        .build(k),
-                )
+                .center_y()
+                .gap(12.0)
+                .child(action_link(
+                    k,
+                    "Release notes",
+                    "Release notes",
+                    false,
+                    false,
+                    None,
+                    move |s, tx| {
+                        s.open_release_notes(&notes, tx);
+                    },
+                ))
                 .child(
                     Button::new("Update now")
                         .variant(ButtonVariant::Neutral)
@@ -2087,13 +2326,7 @@ fn piron_update(page: &SettingsPage, k: &Kit) -> El {
                         .build(k),
                 )
         }
-        Update::Latest | Update::Failed { .. } => row().child(
-            Button::new("Check for updates")
-                .variant(ButtonVariant::Outline)
-                .help("Checks for new versions of Piron and pi.")
-                .on_press(State::check_updates)
-                .build(k),
-        ),
+        Update::Latest | Update::Failed { .. } => row(),
         Update::Checking | Update::Installing(_) => row().child(busy(16.0, k)),
     };
     state_row(k, title, hint, actions)
@@ -2101,10 +2334,17 @@ fn piron_update(page: &SettingsPage, k: &Kit) -> El {
 
 fn pi_about(s: &State, k: &Kit) -> El {
     let check_again = || {
-        Button::new("Check again")
-            .variant(ButtonVariant::Outline)
-            .on_press(State::check_pi_info)
-            .build(k)
+        action_link(
+            k,
+            "Check again",
+            "Check again",
+            true,
+            false,
+            None,
+            |s, _| {
+                s.check_pi_info();
+            },
+        )
     };
     let install = || {
         Button::new("Install pi")
@@ -2114,10 +2354,15 @@ fn pi_about(s: &State, k: &Kit) -> El {
     };
     let copy_log = |log: &Option<String>| {
         log.clone().map(|log| {
-            Button::new("Copy log")
-                .variant(ButtonVariant::Outline)
-                .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&log))
-                .build(k)
+            action_link(
+                k,
+                "Copy log",
+                "Copy log",
+                true,
+                false,
+                None,
+                move |_, tx| tx.copy(&log),
+            )
         })
     };
     match &s.setup.pi {
@@ -2150,12 +2395,21 @@ fn pi_about(s: &State, k: &Kit) -> El {
                 ),
                 Some(Update::Failed { message, log }) => (
                     Some(Hint::Error(message.clone())),
-                    row().gap(8.0).children(copy_log(log)).child(
-                        Button::new("Try again")
-                            .variant(ButtonVariant::Outline)
-                            .on_press(State::check_pi_update)
-                            .build(k),
-                    ),
+                    row()
+                        .center_y()
+                        .gap(12.0)
+                        .children(copy_log(log))
+                        .child(action_link(
+                            k,
+                            "Try again",
+                            "Try again",
+                            false,
+                            false,
+                            None,
+                            |s, _| {
+                                s.check_pi_update();
+                            },
+                        )),
                 ),
             };
             state_row(k, format!("pi {}", info.version), hint, actions)
@@ -2164,7 +2418,11 @@ fn pi_about(s: &State, k: &Kit) -> El {
             k,
             "pi isn't installed".to_owned(),
             Some(Hint::Plain("Piron needs pi to run agents.".to_owned())),
-            row().gap(8.0).child(check_again()).child(install()),
+            row()
+                .center_y()
+                .gap(12.0)
+                .child(check_again())
+                .child(install()),
         ),
         PiState::Installing => state_row(
             k,
@@ -2179,7 +2437,8 @@ fn pi_about(s: &State, k: &Kit) -> El {
             "pi".to_owned(),
             Some(Hint::Error(message.clone())),
             row()
-                .gap(8.0)
+                .center_y()
+                .gap(12.0)
                 .children(copy_log(log))
                 .child(check_again())
                 .child(install()),
@@ -2188,7 +2447,6 @@ fn pi_about(s: &State, k: &Kit) -> El {
 }
 
 fn help(k: &Kit) -> El {
-    let sep = || text("·").font(k.ty.ui).color(k.c.text_faint);
     row()
         .w_full()
         .justify_center()
@@ -2201,7 +2459,7 @@ fn help(k: &Kit) -> El {
             "Install pi, sign in to a provider, and enable agent tools.",
             |s, _| s.open_setup_tour(),
         ))
-        .child(sep())
+        .child(link_sep(k))
         .child(help_link(
             k,
             "Release notes",
@@ -2210,7 +2468,7 @@ fn help(k: &Kit) -> El {
                 s.open_release_notes(crate::VERSION, tx);
             },
         ))
-        .child(sep())
+        .child(link_sep(k))
         .child(help_link(
             k,
             "Report a bug",
@@ -2235,6 +2493,49 @@ fn help_link(
         .on_link(move |s: &mut State, _, tx| on_press(s, tx))
 }
 
+fn link_sep(k: &Kit) -> El {
+    text("·").font(k.ty.ui).color(k.c.text_faint)
+}
+
+fn action_link(
+    k: &Kit,
+    label: &'static str,
+    a11y_label: impl Into<String>,
+    subtle: bool,
+    disabled: bool,
+    help: Option<String>,
+    on_press: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    let font = if subtle {
+        k.ty.text_xsmall
+    } else {
+        k.ty.text_small
+    };
+    let color = if disabled || subtle {
+        k.c.text_faint
+    } else {
+        k.c.text_muted
+    };
+    let base = text(label)
+        .font(font)
+        .color(color)
+        .role("button")
+        .label(a11y_label);
+    if disabled {
+        return base.disabled(true);
+    }
+    let mut link = Link::new(0..label.len(), label).hover(
+        LinkPaint::new()
+            .color(k.c.text_base)
+            .underline(k.c.text_base),
+    );
+    if let Some(tip) = help {
+        link = link.help(tip);
+    }
+    base.link(link)
+        .on_link(move |s: &mut State, _, tx| on_press(s, tx))
+}
+
 enum Hint {
     Plain(String),
     Error(String),
@@ -2248,7 +2549,7 @@ fn state_row(k: &Kit, title: String, hint: Option<Hint>, actions: El) -> El {
         };
         text(line).font(k.ty.text_small).color(color).wrap()
     });
-    status_row(
+    entity_row(
         col()
             .grow(1.0)
             .min_w(0.0)
@@ -2275,76 +2576,122 @@ fn group_by<'a, T>(
     groups
 }
 
-fn divided(k: &Kit, rows: Vec<El>) -> El {
+fn hairline(k: &Kit) -> El {
+    el().w_full().h(1.0).fill(k.c.border_muted)
+}
+
+fn section(k: &Kit, title: &str, meta: Option<String>, trailing: Option<El>, body: El) -> El {
+    col()
+        .w_full()
+        .child(
+            row()
+                .w_full()
+                .pb(8.0)
+                .center_y()
+                .gap(12.0)
+                .child(
+                    text(title.to_owned())
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base)
+                        .grow(1.0),
+                )
+                .children(meta.map(|m| text(m).font(k.ty.text_xsmall).color(k.c.text_faint)))
+                .children(trailing),
+        )
+        .child(hairline(k))
+        .child(body)
+}
+
+fn divided_rows(k: &Kit, rows: Vec<El>) -> El {
     let mut list = col().w_full();
     for (i, line) in rows.into_iter().enumerate() {
         if i > 0 {
-            list = list.child(el().w_full().h(1.0).fill(k.c.border_muted));
+            list = list.child(hairline(k));
         }
         list = list.child(line);
     }
     list
 }
 
-fn list_label(k: &Kit, title: &str, detail: Option<String>) -> El {
+fn inset(k: &Kit, rows: Vec<El>) -> El {
     row()
         .w_full()
-        .px(PAD)
-        .py(8.0)
+        .items_stretch()
+        .pl(2.0)
+        .py(4.0)
+        .gap(16.0)
+        .child(el().w(1.0).fill(k.c.border_base))
+        .child(col().grow(1.0).min_w(0.0).gap(10.0).children(rows))
+}
+
+fn toggle_grid(items: Vec<El>) -> El {
+    let mut grid = col().w_full().gap(2.0);
+    let mut iter = items.into_iter();
+    while let Some(left) = iter.next() {
+        let right = iter.next().unwrap_or_else(|| el().grow(1.0).min_w(0.0));
+        grid = grid.child(row().w_full().gap(16.0).child(left).child(right));
+    }
+    grid
+}
+
+fn toggle_item(
+    k: &Kit,
+    label: &str,
+    a11y_label: String,
+    enabled: bool,
+    disabled: bool,
+    on_toggle: impl Fn(&mut State) + 'static,
+) -> El {
+    let indicator = el()
+        .size(14.0, 14.0)
+        .center()
+        .a11y_hidden()
+        .child(if enabled {
+            icon(&icons::CHECK, 13.0).color(k.c.bg_accent)
+        } else {
+            el().size(4.5, 4.5).radius(2.25).fill(k.c.border_strong)
+        });
+    let mut name = text(label.to_owned())
+        .font(k.ty.ui)
+        .color(if enabled {
+            k.c.text_base
+        } else {
+            k.c.text_faint
+        })
+        .truncate()
+        .grow(1.0)
+        .min_w(0.0);
+    if !enabled {
+        name = name.strike(0, label.len(), Some(k.c.text_faint.alpha(0.45)));
+    }
+    let mut item = row()
+        .grow(1.0)
+        .min_w(0.0)
+        .px(6.0)
+        .py(6.0)
+        .min_h(32.0)
+        .radius(7.0)
         .center_y()
-        .gap(8.0)
-        .child(
-            text(title)
-                .font(k.ty.text_small_medium)
-                .color(k.c.text_muted)
-                .truncate()
-                .grow(1.0)
-                .min_w(0.0),
-        )
-        .children(detail.map(|d| text(d).font(k.ty.text_small).color(k.c.text_muted)))
+        .gap(9.0)
+        .role("switch")
+        .label(a11y_label)
+        .checked(enabled)
+        .disabled(disabled)
+        .focusable(!disabled)
+        .focus_ring(2.0, 2.0, k.c.border_focus)
+        .help(label)
+        .child(indicator)
+        .child(name);
+    if !disabled {
+        item = item
+            .cursor(Cursor::Pointer)
+            .hover_fill(k.c.hover)
+            .on_press(on_toggle);
+    }
+    item
 }
 
-fn group(k: &Kit, rows: Vec<El>) -> El {
-    divided(k, rows)
-        .radius(k.radius.lg)
-        .fill(k.c.layer_01)
-        .border(1.0, k.c.border_muted)
-}
-
-fn wide(k: &Kit, label: &str, control: El) -> El {
-    row()
-        .w_full()
-        .px(PAD)
-        .py(8.0)
-        .min_h(44.0)
-        .center_y()
-        .gap(12.0)
-        .child(
-            text(label.to_owned())
-                .font(k.ty.ui)
-                .color(k.c.text_base)
-                .wrap()
-                .w(LABEL)
-                // A larger text size narrows the card, so the label wraps rather than push
-                // the control out of it.
-                .min_w(0.0)
-                .shrink(),
-        )
-        .child(row().grow(1.0).justify_end().child(control))
-}
-
-fn with_hint(line: El, k: &Kit, hint: &str) -> El {
-    col().w_full().child(line).child(
-        text(hint.to_owned())
-            .font(k.ty.text_small)
-            .color(k.c.text_muted)
-            .wrap()
-            .px(PAD)
-            .pb(10.0),
-    )
-}
-
-fn compact(k: &Kit, label: &str, hint: Option<&str>, control: El) -> El {
+fn setting_row(k: &Kit, label: &str, hint: Option<&str>, control: El) -> El {
     let hint = hint.map(|h| {
         text(h.to_owned())
             .font(k.ty.text_small)
@@ -2353,14 +2700,14 @@ fn compact(k: &Kit, label: &str, hint: Option<&str>, control: El) -> El {
     });
     row()
         .w_full()
-        .px(PAD)
-        .py(8.0)
-        .min_h(44.0)
+        .py(10.0)
+        .min_h(42.0)
         .center_y()
-        .gap(12.0)
+        .gap(16.0)
         .child(
             col()
                 .grow(1.0)
+                .min_w(0.0)
                 .gap(2.0)
                 .child(
                     text(label.to_owned())
@@ -2371,4 +2718,55 @@ fn compact(k: &Kit, label: &str, hint: Option<&str>, control: El) -> El {
                 .children(hint),
         )
         .child(control)
+}
+
+fn wide_row(k: &Kit, label: &str, hint: Option<&str>, control: El) -> El {
+    let hint = hint.map(|h| {
+        text(h.to_owned())
+            .font(k.ty.text_small)
+            .color(k.c.text_muted)
+            .wrap()
+    });
+    row()
+        .w_full()
+        .py(10.0)
+        .min_h(42.0)
+        .center_y()
+        .gap(16.0)
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .shrink()
+                .gap(2.0)
+                .child(
+                    text(label.to_owned())
+                        .font(k.ty.ui)
+                        .color(k.c.text_base)
+                        .wrap(),
+                )
+                .children(hint),
+        )
+        .child(row().justify_end().child(control))
+}
+
+fn entity_row(info: El, controls: El) -> El {
+    row()
+        .w_full()
+        .py(11.0)
+        .min_h(44.0)
+        .center_y()
+        .gap(14.0)
+        .child(info)
+        .child(controls)
+}
+
+fn inline_row(info: El, actions: El) -> El {
+    row()
+        .w_full()
+        .min_h(30.0)
+        .center_y()
+        .gap(12.0)
+        .child(info)
+        .child(actions)
 }
