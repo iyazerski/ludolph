@@ -169,6 +169,28 @@ pub fn error_summary(raw: &str) -> String {
         .join(" ")
 }
 
+/// A missing, wrong, or expired credential, as pi and the provider SDKs word it. Sending again
+/// can't fix these, but a new key or sign-in in Model providers can.
+pub fn is_auth_error(raw: &str) -> bool {
+    let raw = raw.to_lowercase();
+    raw.starts_with("401 ")
+        || raw.starts_with("401:")
+        || raw.contains("(401)")
+        || [
+            "no api key",
+            "incorrect api key",
+            "invalid api key",
+            "invalid x-api-key",
+            "invalid_api_key",
+            "api key not valid",
+            "api key expired",
+            "authentication_error",
+            "oauth token",
+        ]
+        .iter()
+        .any(|phrase| raw.contains(phrase))
+}
+
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
@@ -272,6 +294,26 @@ mod tests {
             ("503 no available server\n", "503 no available server"),
         ] {
             assert_eq!(error_summary(raw), expected);
+        }
+    }
+
+    #[test]
+    fn auth_errors_cover_bad_keys_and_expired_sign_ins_only() {
+        for raw in [
+            "OpenAI API error (401): Incorrect API key provided: sk-proj-****-123.",
+            r#"401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#,
+            "API key not valid. Please pass a valid API key.",
+            "No API key found for \"anthropic\"",
+            "OpenAI OAuth token request failed (400): invalid_grant",
+        ] {
+            assert!(is_auth_error(raw), "{raw}");
+        }
+        for raw in [
+            r#"429 {"type":"error","error":{"type":"rate_limit_error","message":"Slow down."}}"#,
+            "503 no available server",
+            "bifrost API error (402): Budget exceeded",
+        ] {
+            assert!(!is_auth_error(raw), "{raw}");
         }
     }
 }

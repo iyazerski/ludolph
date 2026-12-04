@@ -1053,6 +1053,28 @@
         dl.querySelector('use').setAttribute('href', links[os].icon);
         dl.querySelector('span').textContent = links[os].name;
         document.getElementById('dl-note').innerHTML = links[os].note;
+        if (os === 'mac') onIntelMac(function () {
+          document.getElementById('hero-actions').hidden = true;
+          document.getElementById('dl-note').innerHTML = 'This Mac looks like it has an Intel chip, and Piron needs Apple silicon (M1 or later). <a href="' + links.mac.href + '">Download anyway</a>.';
+        });
+      }
+
+      // Browsers report every Mac as Intel in the user agent. Chromium tells the real CPU, and
+      // other browsers may name the GPU; Safari says only "Apple GPU", so it never matches.
+      function onIntelMac(then) {
+        var hints = navigator.userAgentData;
+        if (hints && hints.getHighEntropyValues) {
+          hints.getHighEntropyValues(['architecture']).then(function (v) {
+            if (v.architecture === 'x86') then();
+          }).catch(function () {});
+          return;
+        }
+        try {
+          var gl = document.createElement('canvas').getContext('webgl');
+          var info = gl && gl.getExtension('WEBGL_debug_renderer_info');
+          var gpu = gl ? gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) : '';
+          if (/Intel|AMD|Radeon|NVIDIA/i.test(gpu) && !/Apple M\d/i.test(gpu)) then();
+        } catch (e) {}
       }
 
       document.querySelectorAll('.copy').forEach(function (btn) {
