@@ -340,6 +340,16 @@ pub struct ChatDetails {
 pub struct PullRequest {
     pub url: String,
     pub label: String,
+    pub state: Option<PrState>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PrState {
+    Open,
+    Draft,
+    Merged,
+    Closed,
 }
 
 #[derive(Debug, Deserialize)]

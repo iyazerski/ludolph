@@ -413,7 +413,11 @@ def prompt(command):
               "isError": False, "timestamp": now()}
     emit({"type": "message_end", "message": result})
     write(result)
-    done = answer([{"type": "text", "text": "Done."}], "stop", 1500)
+    reply = "Done."
+    if command["message"] == "prs":
+        reply = ("Opened https://github.com/acme/repo/pull/7, https://github.com/acme/repo/pull/8, "
+                "https://github.com/acme/repo/pull/9 and https://bitbucket.org/acme/web/pull-requests/3.")
+    done = answer([{"type": "text", "text": reply}], "stop", 1500)
     emit({"type": "message_end", "message": done})
     write(done)
     emit({"type": "compaction_start", "reason": "threshold"})

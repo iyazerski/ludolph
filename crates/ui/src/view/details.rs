@@ -1,10 +1,11 @@
+use rune::color::hex;
 use rune::{El, Link, ScrollSpec, Span, TextStyle, Tx, col, icon, rich, row, text};
 use rune_kit::{IconButton, IconButtonVariant, Kit};
 
 use super::icons;
 use super::widgets::{busy, head, head_titles, hide_button};
 use crate::app::{Existing, State, Window};
-use crate::data::{ChatDetails, QuotaWindow};
+use crate::data::{ChatDetails, PrState, QuotaWindow};
 use crate::labels::{context_readout, quota_reset, quota_used};
 
 pub fn toggle(s: &State, k: &Kit) -> El {
@@ -163,6 +164,7 @@ fn content(mut body: El, details: &ChatDetails, k: &Kit) -> El {
                 .gap(8.0)
                 .center_y()
                 .child(icon(icons::pr_host(&pr.url), 14.0).color(k.c.icon_faint))
+                .children(pr.state.map(pr_state))
                 .child(
                     rich(label.clone(), Vec::new())
                         .font(k.ty.small)
@@ -223,6 +225,19 @@ fn content(mut body: El, details: &ChatDetails, k: &Kit) -> El {
                 .wrap()
                 .label("Session totals: compactions, context used of the model's window, and cost in US dollars"),
         )
+}
+
+/// GitHub's dark-theme colours, since Piron is dark only.
+fn pr_state(state: PrState) -> El {
+    let (glyph, colour, label) = match state {
+        PrState::Open => (&icons::PR_OPEN, "#3fb950", "Open"),
+        PrState::Draft => (&icons::PR_DRAFT, "#9198a1", "Draft"),
+        PrState::Merged => (&icons::PR_MERGED, "#ab7df8", "Merged"),
+        PrState::Closed => (&icons::PR_CLOSED, "#f85149", "Closed"),
+    };
+    icon(glyph, 14.0)
+        .color(hex(colour).unwrap_or_else(|| panic!("bad colour {colour}")))
+        .label(label)
 }
 
 pub(super) fn limit(window: &QuotaWindow, now: chrono::DateTime<chrono::Utc>, k: &Kit) -> El {

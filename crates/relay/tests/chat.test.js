@@ -94,7 +94,7 @@ for (const fails of [false, true]) {
 }
 
 
-test("chat details show the context used and the provider's usage limits", async () => {
+test("chat details show PR states, the context used, and the provider's usage limits", async () => {
   const window = new Window({ url: "https://relay.example/#/m/mac/chat/test/details" });
   const { document } = window;
   document.body.innerHTML = '<div id="app"></div><div id="toasts"></div>';
@@ -113,7 +113,12 @@ test("chat details show the context used and the provider's usage limits", async
   const link = await seal.derive("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8");
   seal.links = () => new Promise(() => {});
   const details = {
-    compactions: 0, pullRequests: [], spent: { tokens: 2_000_000, cost: 0.5 }, changes: null,
+    compactions: 0,
+    pullRequests: [
+      { url: "https://github.com/acme/repo/pull/7", label: "acme/repo #7", state: "merged" },
+      { url: "https://bitbucket.org/acme/web/pull-requests/3", label: "acme/web #3", state: null },
+    ],
+    spent: { tokens: 2_000_000, cost: 0.5 }, changes: null,
     contextUsage: { tokens: 1500, window: 10000 },
     quota: [
       { label: "5h", used: 0.12, resetsAt: Date.now() + 3 * 3600_000 + 60_000 },
@@ -142,6 +147,8 @@ test("chat details show the context used and the provider's usage limits", async
     });
     runInContext("links.set('mac', link); store.machines = [{id: 'mac', name: 'Mac', status: {online: true}}]; route()", context);
     await drawn;
+    expect([...document.querySelectorAll(".pr-link")].map(a => [a.textContent, a.querySelector(".pr-state")?.getAttribute("class")]))
+      .toEqual([["acme/repo #7", "i pr-state merged"], ["acme/web #3", undefined]]);
     const limits = [...document.querySelectorAll(".limit")];
     expect(limits.map(l => [...l.querySelectorAll(".limit-head span")].map(s => s.textContent))).toEqual([["5h", "12% used"], ["Week", "$160.00 of $200.00"]]);
     expect(limits[0].querySelector("p").textContent).toBe("Resets in 3h");

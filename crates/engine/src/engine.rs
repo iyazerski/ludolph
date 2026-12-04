@@ -22,6 +22,7 @@ use crate::mcp;
 use crate::models::{Available, Catalog, Model, Sources};
 use crate::pi::{Event, Options, Pi, Session};
 use crate::pi_setup;
+use crate::pull_requests;
 use crate::quota;
 pub use crate::relay::SecretStore;
 use crate::relay::{self, DEFAULT_RELAY, Link, LinkStatus, Pairing, Phone, Phones};
@@ -59,6 +60,8 @@ pub struct Config {
     pub app: Option<PathBuf>,
     pub extensions: PathBuf,
     pub secrets: SecretStore,
+    /// The GitHub CLI, for PR states.
+    pub gh: PathBuf,
 }
 
 impl Config {
@@ -113,6 +116,7 @@ struct Inner {
     mcp_servers: tokio::sync::Mutex<()>,
     sign_in: SignIn,
     mcp_sign_in: SignIn,
+    pull_requests: pull_requests::States,
 }
 
 impl Drop for Inner {
@@ -416,6 +420,7 @@ impl Engine {
             mcp_servers: tokio::sync::Mutex::default(),
             sign_in: SignIn::default(),
             mcp_sign_in: SignIn::default(),
+            pull_requests: pull_requests::States::new(config.gh.clone()),
             config,
         }));
         drop(start.send(Arc::downgrade(&engine.0)));
@@ -849,12 +854,13 @@ impl Engine {
             )
         };
         let transcripts = self.0.transcripts.clone();
-        let details =
+        let mut details =
             tokio::task::spawn_blocking(move || match path.filter(|path| path.exists()) {
                 Some(path) => transcripts.lock().expect("lock poisoned").details(&path),
                 None => Ok(transcript::Details::default()),
             })
             .await??;
+        self.0.pull_requests.fill(&mut details.pull_requests).await;
         Ok((details, spent, quota))
     }
 

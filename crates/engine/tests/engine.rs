@@ -33,6 +33,16 @@ async fn engine(dir: &Path, idle: Duration) -> Engine {
     );
     std::fs::write(&wrapper, script).unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let gh = dir.join("gh");
+    let script = r#"#!/bin/sh
+case "$3" in
+  */pull/7) echo '{"state":"MERGED","isDraft":false}' ;;
+  */pull/8) echo '{"state":"OPEN","isDraft":true}' ;;
+  *) exit 1 ;;
+esac
+"#;
+    std::fs::write(&gh, script).unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
     let config = Config {
         pi: wrapper,
         sessions_dir: sessions,
@@ -43,6 +53,7 @@ async fn engine(dir: &Path, idle: Duration) -> Engine {
         app: Some(dir.join("Piron.app")),
         extensions: dir.join("extensions"),
         secrets: SecretStore::File,
+        gh,
     };
     Engine::start(config)
         .await
@@ -567,6 +578,36 @@ async fn chat_details_show_the_providers_quota() {
             {"label": "5h", "used": 0.0, "resetsAt": null},
             {"label": "Week", "used": 0.25, "resetsAt": 4102444800000_i64},
         ])
+    );
+    engine.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_details_show_pr_states_from_github() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+    let id = engine.create(dir.path()).await.unwrap();
+
+    engine.send(&id, "prs", Vec::new()).await.unwrap();
+    last_reply(&engine, &id).await;
+    let details = tool(&engine, "chat_details", json!({"chat": id}))
+        .await
+        .unwrap();
+    let states: Vec<_> = details["pullRequests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pr| (pr["label"].as_str().unwrap(), pr["state"].clone()))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            ("acme/repo #7", json!("merged")),
+            ("acme/repo #8", json!("draft")),
+            ("acme/repo #9", json!(null)),
+            ("acme/web #3", json!(null)),
+        ],
+        "gh failures and Bitbucket PRs show no state"
     );
     engine.shutdown().await.unwrap();
 }
@@ -3176,6 +3217,7 @@ async fn delete_racing_with_send_does_not_poison_engine() {
         app: Some(dir.path().join("Piron.app")),
         extensions: dir.path().join("extensions"),
         secrets: SecretStore::File,
+        gh: dir.path().join("gh"),
     })
     .await
     .unwrap();
