@@ -2324,6 +2324,17 @@ fn pairing_block(page: &SettingsPage, pairing: &Pairing, k: &Kit) -> El {
 }
 
 fn about(s: &State, page: &SettingsPage, k: &Kit) -> El {
+    let browser = page
+        .settings
+        .as_ref()
+        .is_some_and(|settings| settings.browser_use)
+        .then(|| gui_tool_about(page, GuiTool::Browser, k));
+    let computer = (COMPUTER_USE
+        && page
+            .settings
+            .as_ref()
+            .is_some_and(|settings| settings.computer_use))
+    .then(|| gui_tool_about(page, GuiTool::Computer, k));
     col()
         .w_full()
         .gap(20.0)
@@ -2333,7 +2344,9 @@ fn about(s: &State, page: &SettingsPage, k: &Kit) -> El {
                 .w_full()
                 .child(hairline(k))
                 .child(piron_update(page, k))
-                .child(pi_about(s, k)),
+                .child(pi_about(s, k))
+                .children(browser)
+                .children(computer),
         )
         .child(help(k))
 }
@@ -2405,7 +2418,7 @@ fn piron_update(page: &SettingsPage, k: &Kit) -> El {
             "Check for updates",
             true,
             false,
-            Some("Checks for new versions of Piron and pi.".to_owned()),
+            Some("Checks for new versions of Piron, pi, and enabled tools.".to_owned()),
             |s, _| s.check_updates(),
         )),
         Update::Checking | Update::Installing(_) => row().child(busy(16.0, k)),
@@ -2525,6 +2538,105 @@ fn pi_about(s: &State, k: &Kit) -> El {
                 .child(install()),
         ),
     }
+}
+
+fn gui_tool_about(page: &SettingsPage, tool: GuiTool, k: &Kit) -> El {
+    let name = match tool {
+        GuiTool::Browser => "browse",
+        GuiTool::Computer => "cua-driver",
+    };
+    let open_agent_tools = || {
+        row().child(action_link(
+            k,
+            "Agent tools",
+            "Open Agent tools",
+            false,
+            false,
+            None,
+            |s, _| s.show_settings_section(Section::AgentTools),
+        ))
+    };
+    let retry_actions = |log: &Option<String>| {
+        row()
+            .center_y()
+            .gap(12.0)
+            .children(log.clone().map(|log| {
+                action_link(
+                    k,
+                    "Copy log",
+                    "Copy log",
+                    true,
+                    false,
+                    None,
+                    move |_, tx| tx.copy(&log),
+                )
+            }))
+            .child(action_link(
+                k,
+                "Try again",
+                "Try again",
+                false,
+                false,
+                None,
+                move |s, _| s.check_gui_tool_update(tool, true),
+            ))
+    };
+    let entry = page.tools.update(tool);
+    if entry.missing {
+        return state_row(
+            k,
+            format!("{name} isn't installed"),
+            Some(Hint::Plain("Set it up in Agent tools.".to_owned())),
+            open_agent_tools(),
+        );
+    }
+    let Some(version) = &entry.version else {
+        return match &entry.state {
+            Some(Update::Failed { message, log }) => state_row(
+                k,
+                name.to_owned(),
+                Some(Hint::Error(message.clone())),
+                retry_actions(log),
+            ),
+            _ => state_row(
+                k,
+                format!("Checking {name}…"),
+                None,
+                row().child(busy(16.0, k)),
+            ),
+        };
+    };
+    let (hint, actions) = match &entry.state {
+        None => (None, row()),
+        Some(Update::Checking) => (
+            Some(Hint::Plain("Checking for updates…".to_owned())),
+            row().child(busy(16.0, k)),
+        ),
+        Some(Update::Latest) if entry.needs_permissions => (
+            Some(Hint::Plain(
+                "Up to date. Re-grant permissions in Agent tools.".to_owned(),
+            )),
+            open_agent_tools(),
+        ),
+        Some(Update::Latest) => (Some(Hint::Plain("Up to date".to_owned())), row()),
+        Some(Update::Available(next)) => (
+            Some(Hint::Plain(format!("Version {next} is available."))),
+            row().child(
+                Button::new(format!("Update {name}"))
+                    .variant(ButtonVariant::Neutral)
+                    .on_press(move |s: &mut State| s.update_gui_tool(tool))
+                    .build(k),
+            ),
+        ),
+        Some(Update::Installing(next)) => (
+            Some(Hint::Plain(format!("Updating to {next}…"))),
+            row().child(busy(16.0, k)),
+        ),
+        Some(Update::Failed { message, log }) => {
+            (Some(Hint::Error(message.clone())), retry_actions(log))
+        }
+    };
+    state_row(k, format!("{name} {version}"), hint, actions)
 }
 
 fn help(k: &Kit) -> El {

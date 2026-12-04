@@ -57,6 +57,8 @@ pub enum Tool {
     SetSettings,
     AgentToolStatus,
     SetUpAgentTool,
+    CheckAgentToolUpdate,
+    UpdateAgentTool,
     ListResources,
     SetResource,
     ListMcpServers,
@@ -87,6 +89,8 @@ impl Tool {
                 | Self::SetSettings
                 | Self::AgentToolStatus
                 | Self::SetUpAgentTool
+                | Self::CheckAgentToolUpdate
+                | Self::UpdateAgentTool
                 | Self::ListResources
                 | Self::SetResource
                 | Self::ListMcpServers
@@ -144,6 +148,8 @@ impl FromStr for Tool {
             "set_settings" => Self::SetSettings,
             "agent_tool_status" => Self::AgentToolStatus,
             "set_up_agent_tool" => Self::SetUpAgentTool,
+            "check_agent_tool_update" => Self::CheckAgentToolUpdate,
+            "update_agent_tool" => Self::UpdateAgentTool,
             "list_resources" => Self::ListResources,
             "set_resource" => Self::SetResource,
             "list_mcp_servers" => Self::ListMcpServers,
@@ -277,6 +283,16 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
             let args: AgentToolArgs = parse(args)?;
             Ok(serde_json::to_value(args.tool.set_up().await)?)
         }
+        Tool::CheckAgentToolUpdate => {
+            let args: CheckAgentToolUpdateArgs = parse(args)?;
+            Ok(serde_json::to_value(
+                args.tool.check_update(args.force).await,
+            )?)
+        }
+        Tool::UpdateAgentTool => {
+            let args: AgentToolArgs = parse(args)?;
+            Ok(serde_json::to_value(args.tool.update().await)?)
+        }
         Tool::ListResources => engine.resources(None).await,
         Tool::SetResource => engine.resources(Some(&parse(args)?)).await,
         Tool::ListMcpServers => Ok(serde_json::to_value(engine.mcp_servers().await?)?),
@@ -356,6 +372,14 @@ fn parse<T: DeserializeOwned>(args: Value) -> Result<T> {
 #[serde(deny_unknown_fields)]
 struct AgentToolArgs {
     tool: GuiTool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CheckAgentToolUpdateArgs {
+    tool: GuiTool,
+    #[serde(default)]
+    force: bool,
 }
 
 #[derive(Deserialize)]

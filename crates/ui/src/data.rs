@@ -651,6 +651,27 @@ pub enum Setup {
     Failed { error: String, log: Option<String> },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolUpdateCheck {
+    pub installed: Option<String>,
+    pub available: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum ToolUpdateOutcome {
+    Done {
+        version: Option<String>,
+        status: ToolStatus,
+    },
+    Failed {
+        error: String,
+        log: Option<String>,
+    },
+}
+
 /// Only a macOS engine has computer use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct ToolStatuses {
