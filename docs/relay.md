@@ -15,7 +15,7 @@ What the relay still sees: which Macs a phone uses, when, and how much. It can b
 
 ## Linking
 
-Phones are linked only from the Mac. The relay gives a single-use code, valid for 10 minutes and kept only in memory. A phone signs in with a passkey, since a home-screen web app doesn't share Safari's cookies. The first link on a relay with no passkey sets the relay up, so link a phone right after it starts. Removing the last phone also has the relay forget the Mac.
+Phones are linked only from Piron on the computer. The relay gives a single-use code, valid for 10 minutes and kept only in memory. A phone signs in with a discoverable passkey, since a home-screen web app doesn't share Safari's cookies. The relay is multi-tenant: each user's passkeys, sessions, linked computers, and push subscriptions are isolated under their own user id. Pairing an unlinked computer while signed out creates a new account; pairing an already-linked computer only authorizes its owning account. Removing the last phone also has the relay forget the computer.
 
 ## Calls that must run once
 

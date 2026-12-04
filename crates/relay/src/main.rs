@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use axum::extract::{DefaultBodyLimit, Path, Query, Request, State, WebSocketUpgrade};
+use axum::extract::{DefaultBodyLimit, Extension, Path, Query, Request, State, WebSocketUpgrade};
 use axum::http::{Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -26,11 +26,12 @@ use piron_relay_proto::{CONNECT_PATH, PAIR_PATH, Sealed};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use url::Url;
+use uuid::Uuid;
 use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential};
 
 use auth::Auth;
 use hub::Hub;
-use pair::Pairings;
+use pair::{ClaimError, Code, Pairings};
 use push::{Payload, Push, Subscription};
 
 /// Allow photos plus base64 and sealing overhead; the engine accepts 24 MiB frames.
@@ -147,8 +148,8 @@ async fn main() -> Result<()> {
         origin: opts.public_url.origin().ascii_serialization(),
         store,
     };
-    if !app.store.has_passkey() {
-        eprintln!("no passkey yet: link a phone from a Mac's Piron Settings to make one");
+    if !app.store.has_any_passkey() {
+        eprintln!("no passkeys yet: link a phone from Piron Settings to get started");
     }
     let mut router = Router::new();
     for &(path, mime, bytes) in ASSETS {
@@ -230,22 +231,26 @@ async fn check_origin(State(app): State<App>, request: Request, next: Next) -> R
     next.run(request).await
 }
 
-async fn require_session(State(app): State<App>, request: Request, next: Next) -> Response {
-    if signed_in(&app, &CookieJar::from_headers(request.headers())) {
+#[derive(Clone, Copy)]
+struct UserId(Uuid);
+
+async fn require_session(State(app): State<App>, mut request: Request, next: Next) -> Response {
+    if let Some(user) = session_user(&app, &CookieJar::from_headers(request.headers())) {
+        request.extensions_mut().insert(UserId(user));
         next.run(request).await
     } else {
         failure(StatusCode::UNAUTHORIZED, "sign in first")
     }
 }
 
-fn signed_in(app: &App, jar: &CookieJar) -> bool {
-    auth::session_cookie(jar).is_some_and(|t| app.store.session_valid(t))
+fn session_user(app: &App, jar: &CookieJar) -> Option<Uuid> {
+    auth::session_cookie(jar).and_then(|t| app.store.session_user(t))
 }
 
 async fn auth_status(State(app): State<App>, jar: CookieJar) -> Response {
     Json(json!({
-        "signedIn": signed_in(&app, &jar),
-        "hasPasskey": app.store.has_passkey(),
+        "signedIn": session_user(&app, &jar).is_some(),
+        "hasPasskey": app.store.has_any_passkey(),
     }))
     .into_response()
 }
@@ -260,12 +265,27 @@ async fn register_start(
     jar: CookieJar,
     Json(body): Json<RegisterStart>,
 ) -> Response {
+    let current = session_user(&app, &jar);
     let code = body.pair.as_deref().and_then(|c| app.pairings.code(c));
-    let allowed = code.is_some_and(|c| c.known || !app.store.has_passkey());
-    if !signed_in(&app, &jar) && !allowed {
-        return failure(StatusCode::FORBIDDEN, "sign in with your passkey first");
-    }
-    respond(app.auth.start_register(&app.store))
+    let target = match (code, current) {
+        // An already-linked computer only adds passkeys to its own owner.
+        (
+            Some(Code {
+                owner: Some(owner), ..
+            }),
+            _,
+        ) => owner,
+        (_, Some(user)) => user,
+        // A new computer with no active session starts a fresh account on this relay.
+        (Some(Code { owner: None, .. }), None) => Uuid::new_v4(),
+        (None, None) => {
+            return failure(
+                StatusCode::FORBIDDEN,
+                "scan a pairing code from Piron first",
+            );
+        }
+    };
+    respond(app.auth.start_register(&app.store, target))
 }
 
 #[derive(Deserialize)]
@@ -277,29 +297,46 @@ async fn pairing(State(app): State<App>, jar: CookieJar, Json(body): Json<PairCo
     let Some(code) = app.pairings.code(&body.code) else {
         return failure(StatusCode::NOT_FOUND, "this code expired");
     };
+    let current = session_user(&app, &jar);
+    let signed_in = match (code.owner, current) {
+        (Some(owner), Some(user)) => owner == user,
+        (None, Some(_)) => true,
+        (_, None) => false,
+    };
     Json(json!({
         "name": code.name,
         "known": code.known,
-        "hasPasskey": app.store.has_passkey(),
-        "signedIn": signed_in(&app, &jar),
+        "hasPasskey": app.store.has_any_passkey(),
+        "signedIn": signed_in,
     }))
     .into_response()
 }
 
-async fn claim_pairing(State(app): State<App>, Json(body): Json<PairCode>) -> Response {
-    let Some(mut claim) = app.pairings.claim(&body.code) else {
-        return failure(StatusCode::NOT_FOUND, "this code expired");
+async fn claim_pairing(
+    State(app): State<App>,
+    Extension(UserId(user)): Extension<UserId>,
+    Json(body): Json<PairCode>,
+) -> Response {
+    let mut claim = match app.pairings.claim_for(&body.code, user) {
+        Ok(claim) => claim,
+        Err(ClaimError::NotFound) => return failure(StatusCode::NOT_FOUND, "this code expired"),
+        Err(ClaimError::WrongOwner) => {
+            return failure(
+                StatusCode::FORBIDDEN,
+                "this computer is linked to another passkey; sign in with that passkey or create a new one for it",
+            );
+        }
     };
     let (machine, token) = match claim.machine.take() {
         Some(machine) => (machine, None),
-        None => match app.store.add_machine(&claim.name) {
+        None => match app.store.add_machine(user, &claim.name) {
             Ok((machine, token)) => (machine, Some(token)),
             Err(e) => return failure(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
         },
     };
     let new = token.is_some();
     if !claim.finish(token) && new {
-        // The Mac left before it got its token, so nothing can use the record.
+        // The computer left before it got its token, so nothing can use the record.
         drop(app.store.remove_machine(&machine.id));
         return failure(StatusCode::GONE, "the Mac stopped waiting");
     }
@@ -321,12 +358,12 @@ async fn register_finish(
     let result = app
         .auth
         .finish_register(&app.store, &body.flow, &body.credential)
-        .and_then(|()| app.store.new_session());
+        .and_then(|user| app.store.new_session(user));
     signed_in_response(jar, result)
 }
 
 async fn login_start(State(app): State<App>, Json(_): Json<Value>) -> Response {
-    respond(app.auth.start_login(&app.store))
+    respond(app.auth.start_login())
 }
 
 async fn login_finish(
@@ -337,7 +374,7 @@ async fn login_finish(
     let result = app
         .auth
         .finish_login(&app.store, &body.flow, &body.credential)
-        .and_then(|()| app.store.new_session());
+        .and_then(|user| app.store.new_session(user));
     signed_in_response(jar, result)
 }
 
@@ -357,10 +394,14 @@ async fn logout(State(app): State<App>, jar: CookieJar) -> Response {
     (auth::clear_cookie(jar), Json(json!({ "ok": true }))).into_response()
 }
 
-async fn machines(State(app): State<App>, Json(_): Json<Value>) -> Response {
+async fn machines(
+    State(app): State<App>,
+    Extension(UserId(user)): Extension<UserId>,
+    Json(_): Json<Value>,
+) -> Response {
     let list: Vec<Value> = app
         .store
-        .machines()
+        .machines_for(user)
         .into_iter()
         .map(|m| {
             let mut value = json!(m);
@@ -376,17 +417,30 @@ struct MachineId {
     id: String,
 }
 
-async fn remove_machine(State(app): State<App>, Json(body): Json<MachineId>) -> Response {
-    let result = app.store.remove_machine(&body.id);
-    app.hub.drop_machine(&body.id);
-    done(result)
+async fn remove_machine(
+    State(app): State<App>,
+    Extension(UserId(user)): Extension<UserId>,
+    Json(body): Json<MachineId>,
+) -> Response {
+    match app.store.remove_machine_for(user, &body.id) {
+        Ok(true) => {
+            app.hub.drop_machine(&body.id);
+            done(Ok(()))
+        }
+        Ok(false) => failure(StatusCode::NOT_FOUND, "unknown machine"),
+        Err(e) => done(Err(e)),
+    }
 }
 
 async fn call_tool(
     State(app): State<App>,
+    Extension(UserId(user)): Extension<UserId>,
     Path(machine): Path<String>,
     Json(sealed): Json<Sealed>,
 ) -> Response {
+    if !app.store.machine_owned_by(user, &machine) {
+        return failure(StatusCode::NOT_FOUND, "unknown machine");
+    }
     match app.hub.call(&machine, sealed).await {
         Ok(sealed) => Json(json!({ "sealed": sealed })).into_response(),
         Err(error) => failure(StatusCode::BAD_REQUEST, error),
@@ -395,9 +449,13 @@ async fn call_tool(
 
 async fn watch_chat(
     State(app): State<App>,
+    Extension(UserId(user)): Extension<UserId>,
     Path(machine): Path<String>,
     Query(sealed): Query<Sealed>,
 ) -> Response {
+    if !app.store.machine_owned_by(user, &machine) {
+        return failure(StatusCode::NOT_FOUND, "unknown machine");
+    }
     match app.hub.watch(&machine, sealed).await {
         Ok(watch) => {
             let frames = futures_util::stream::unfold(watch, |mut watch| async move {
@@ -443,7 +501,7 @@ async fn connect(
             }
         };
         let notify = move |machine: &Machine, notices: Vec<Sealed>| {
-            let several = store.machine_count() > 1;
+            let several = store.machine_count_for(machine.user) > 1;
             let machine = machine.clone();
             let push = push.clone();
             tokio::spawn(async move {
@@ -476,6 +534,9 @@ fn payload(
     several: bool,
     sub: &Subscription,
 ) -> Option<Payload> {
+    if sub.user.is_some_and(|u| u != machine.user) {
+        return None;
+    }
     let notice = notices.iter().find(|n| sub.phones.contains(&n.phone))?;
     Some(Payload::Notice {
         machine: machine.id.clone(),
@@ -488,8 +549,12 @@ async fn push_key(State(app): State<App>, Json(_): Json<Value>) -> Response {
     Json(json!({ "publicKey": app.push.public_key() })).into_response()
 }
 
-async fn push_subscribe(State(app): State<App>, Json(sub): Json<Subscription>) -> Response {
-    done(app.push.subscribe(sub).await)
+async fn push_subscribe(
+    State(app): State<App>,
+    Extension(UserId(user)): Extension<UserId>,
+    Json(sub): Json<Subscription>,
+) -> Response {
+    done(app.push.subscribe(user, sub).await)
 }
 
 #[derive(Deserialize)]
@@ -497,16 +562,24 @@ struct Endpoint {
     endpoint: String,
 }
 
-async fn push_unsubscribe(State(app): State<App>, Json(e): Json<Endpoint>) -> Response {
-    done(app.push.unsubscribe(&e.endpoint).await)
+async fn push_unsubscribe(
+    State(app): State<App>,
+    Extension(UserId(user)): Extension<UserId>,
+    Json(e): Json<Endpoint>,
+) -> Response {
+    done(app.push.unsubscribe(user, &e.endpoint).await)
 }
 
-async fn push_test(State(app): State<App>, Json(e): Json<Endpoint>) -> Response {
+async fn push_test(
+    State(app): State<App>,
+    Extension(UserId(user)): Extension<UserId>,
+    Json(e): Json<Endpoint>,
+) -> Response {
     let payload = Payload::Test {
         title: "Notifications work".into(),
-        body: "You'll hear from your Macs when a chat finishes or needs you.".into(),
+        body: "You'll hear from your computers when a chat finishes or needs you.".into(),
     };
-    done(app.push.send_to(&e.endpoint, &payload).await)
+    done(app.push.send_to(user, &e.endpoint, &payload).await)
 }
 
 fn respond<T: serde::Serialize>(result: Result<T>) -> Response {
@@ -522,4 +595,43 @@ fn done(result: Result<()>) -> Response {
 
 fn failure(status: StatusCode, error: impl Into<String>) -> Response {
     (status, Json(json!({ "error": error.into() }))).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::push::SubscriptionKeys;
+
+    #[test]
+    fn push_payload_never_crosses_tenants() {
+        let alice = Uuid::new_v4();
+        let bob = Uuid::new_v4();
+        let machine = Machine {
+            id: "m1".into(),
+            name: "Alice Mac".into(),
+            user: alice,
+        };
+        let notices = [Sealed {
+            phone: "p1".into(),
+            data: "sealed".into(),
+        }];
+        let keys = SubscriptionKeys {
+            p256dh: "k".into(),
+            auth: "a".into(),
+        };
+        let bob_sub = Subscription {
+            endpoint: "https://push.example/bob".into(),
+            keys: keys.clone(),
+            phones: vec!["p1".into()],
+            user: Some(bob),
+        };
+        let alice_sub = Subscription {
+            endpoint: "https://push.example/alice".into(),
+            keys,
+            phones: vec!["p1".into()],
+            user: Some(alice),
+        };
+        assert!(payload(&machine, &notices, false, &bob_sub).is_none());
+        assert!(payload(&machine, &notices, false, &alice_sub).is_some());
+    }
 }

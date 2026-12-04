@@ -5,9 +5,11 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use serde::Serialize;
+use serde_json::Value;
 use url::Url;
+use uuid::Uuid;
 use webauthn_rs::prelude::{
-    CreationChallengeResponse, PasskeyAuthentication, PasskeyRegistration, PublicKeyCredential,
+    DiscoverableAuthentication, PasskeyRegistration, PublicKeyCredential,
     RegisterPublicKeyCredential, RequestChallengeResponse, Webauthn, WebauthnBuilder,
 };
 
@@ -19,8 +21,11 @@ const FLOW_TTL: Duration = Duration::from_secs(300);
 const MAX_FLOWS: usize = 64;
 
 enum Flow {
-    Register(PasskeyRegistration),
-    Login(PasskeyAuthentication),
+    Register {
+        user: Uuid,
+        state: PasskeyRegistration,
+    },
+    Login(DiscoverableAuthentication),
 }
 
 struct Pending {
@@ -53,16 +58,20 @@ impl Auth {
         })
     }
 
-    pub fn start_register(&self, store: &Store) -> Result<Started<CreationChallengeResponse>> {
-        let existing = store.credential_ids();
-        let (options, state) = self.webauthn.start_passkey_registration(
-            store.user(),
-            "piron",
-            "Piron",
-            Some(existing),
-        )?;
+    pub fn start_register(&self, store: &Store, user: Uuid) -> Result<Started<Value>> {
+        let existing = store.credential_ids_for(user);
+        let label = format!("piron-{}", &user.simple().to_string()[..6]);
+        let (options, state) =
+            self.webauthn
+                .start_passkey_registration(user, &label, "Piron", Some(existing))?;
+        // Multi-tenant login discovers the passkey without listing every user's credentials.
+        let mut options = serde_json::to_value(options)?;
+        if let Some(selection) = options["publicKey"]["authenticatorSelection"].as_object_mut() {
+            selection.insert("residentKey".into(), Value::String("required".into()));
+            selection.insert("requireResidentKey".into(), Value::Bool(true));
+        }
         Ok(Started {
-            flow: self.keep(Flow::Register(state)),
+            flow: self.keep(Flow::Register { user, state }),
             options,
         })
     }
@@ -72,23 +81,20 @@ impl Auth {
         store: &Store,
         flow: &str,
         credential: &RegisterPublicKeyCredential,
-    ) -> Result<()> {
-        let Some(Flow::Register(state)) = self.take(flow) else {
+    ) -> Result<Uuid> {
+        let Some(Flow::Register { user, state }) = self.take(flow) else {
             bail!("this passkey request expired; try again");
         };
         let passkey = self
             .webauthn
             .finish_passkey_registration(credential, &state)
             .map_err(|e| anyhow!("the passkey wasn't accepted: {e}"))?;
-        store.add_passkey(passkey)
+        store.add_passkey(user, passkey)?;
+        Ok(user)
     }
 
-    pub fn start_login(&self, store: &Store) -> Result<Started<RequestChallengeResponse>> {
-        let passkeys = store.passkeys();
-        if passkeys.is_empty() {
-            bail!("no passkey yet: open the setup link first");
-        }
-        let (options, state) = self.webauthn.start_passkey_authentication(&passkeys)?;
+    pub fn start_login(&self) -> Result<Started<RequestChallengeResponse>> {
+        let (options, state) = self.webauthn.start_discoverable_authentication()?;
         Ok(Started {
             flow: self.keep(Flow::Login(state)),
             options,
@@ -100,15 +106,26 @@ impl Auth {
         store: &Store,
         flow: &str,
         credential: &PublicKeyCredential,
-    ) -> Result<()> {
+    ) -> Result<Uuid> {
         let Some(Flow::Login(state)) = self.take(flow) else {
             bail!("this sign-in expired; try again");
         };
+        let (user_hint, cred_id) = match self
+            .webauthn
+            .identify_discoverable_authentication(credential)
+        {
+            Ok((uid, id)) => (Some(uid), id),
+            Err(_) => (None, credential.get_credential_id()),
+        };
+        let Some((user, passkey)) = store.find_passkey(user_hint, cred_id) else {
+            bail!("unknown passkey");
+        };
         let result = self
             .webauthn
-            .finish_passkey_authentication(credential, &state)
+            .finish_discoverable_authentication_v2(credential, state, &passkey)
             .map_err(|e| anyhow!("the passkey wasn't accepted: {e}"))?;
-        store.update_passkeys(&result)
+        store.update_passkey(user, &result)?;
+        Ok(user)
     }
 
     fn keep(&self, flow: Flow) -> String {

@@ -115,3 +115,49 @@ test("a notice settles its chat in the list before the next poll", async () => {
     await window.happyDOM.close();
   }
 });
+
+test("beforeinstallprompt shows a one-tap install banner and hides once accepted", async () => {
+  const window = new Window({ url: "https://relay.example/#/" });
+  const { document } = window;
+  document.body.innerHTML = '<div id="app"></div><div id="toasts"></div>';
+  const context = createContext({
+    window, document, location: window.location, history: window.history,
+    navigator: window.navigator, localStorage: window.localStorage,
+    Event: window.Event, ResizeObserver: window.ResizeObserver,
+    matchMedia: window.matchMedia.bind(window),
+    setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
+    setInterval: () => 0, clearInterval() {},
+    crypto, TextEncoder, TextDecoder, btoa, atob, AbortSignal, AbortController, URL,
+    PROVIDER_MARKS: {},
+  });
+  runInContext(sealing, context);
+  const seal = runInContext("Seal", context);
+  seal.links = () => new Promise(() => {});
+  context.fetch = async path => path === "/api/machines" ? Response.json({ machines: [] }) : new Promise(() => {});
+  try {
+    runInContext(app, context);
+    runInContext("route()", context);
+    expect(document.querySelector(".install-banner")?.classList.contains("hide")).toBe(true);
+
+    let prompted = false;
+    const event = new window.Event("beforeinstallprompt", { cancelable: true });
+    event.prompt = async () => { prompted = true; };
+    event.userChoice = Promise.resolve({ outcome: "accepted" });
+    window.dispatchEvent(event);
+
+    const banner = document.querySelector(".install-banner");
+    expect(event.defaultPrevented).toBe(true);
+    expect(banner?.classList.contains("hide")).toBe(false);
+    banner.querySelector(".btn").click();
+    await new Promise(resolve => window.setTimeout(resolve, 10));
+    expect(prompted).toBe(true);
+    expect(banner.classList.contains("hide")).toBe(true);
+    expect(window.localStorage.getItem("piron.installDismissed")).toBe("1");
+
+    expect(runInContext("parsePairLink('https://relay.example/#/pair/abc/xyz')", context)).toEqual({ code: "abc", secret: "xyz" });
+    expect(() => runInContext("parsePairLink('https://other.example/#/pair/abc/xyz')", context)).toThrow("other.example");
+  } finally {
+    runInContext("current?.destroy()", context);
+    await window.happyDOM.close();
+  }
+});

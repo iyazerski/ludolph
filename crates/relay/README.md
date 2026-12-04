@@ -41,7 +41,7 @@ In a fork, `.github/workflows/deploy-relay.yml` does the same on each push to `m
 
 ## First use
 
-1. In Piron's Settings (⌘,) on your Mac, set **Relay** to `https://<host>` and choose **Link new phone**.
-2. Scan the QR code with your phone's camera and open the link. Create a passkey, and the Mac connects.
+1. In Piron's Settings (⌘,) → **Phone**, set **Relay** to `https://<host>` and choose **Link phone**.
+2. Scan the QR code with your phone's camera (or copy the link and paste it in the phone app). Create a passkey, and the computer connects.
 
-Whoever links the first phone sets up the relay, so do it right after the relay starts. From then on, a new phone needs a Mac the relay knows, and a new Mac needs a signed-in phone. Add the app to your home screen and sign in there with the same passkey.
+Each person who pairs a new computer gets their own isolated account (passkeys, computers, sessions, and push subscriptions). Adding another phone to an already-linked computer stays under that computer's account, and adding another computer while signed in attaches it to your account. Install the web app to your home screen for standalone mode and push notifications.
