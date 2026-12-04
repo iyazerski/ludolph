@@ -361,11 +361,14 @@ fn providers(
             layer,
         )
     });
-    let body = col()
-        .w_full()
-        .gap(28.0)
-        .children(pending)
-        .children(sections);
+    let mut list_col = col().w_full().gap(18.0);
+    for (i, item) in sections.into_iter().enumerate() {
+        if i > 0 {
+            list_col = list_col.child(hairline(k));
+        }
+        list_col = list_col.child(item);
+    }
+    let body = col().w_full().gap(24.0).children(pending).child(list_col);
     (body, add)
 }
 
@@ -473,7 +476,7 @@ fn provider_sections(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) 
             let body = col()
                 .w_full()
                 .gap(12.0)
-                .pt(12.0)
+                .pt(4.0)
                 .children(limits(page, provider, k))
                 .child(sub_header)
                 .child(list_el);
@@ -521,13 +524,12 @@ fn provider_section(
         .child(
             row()
                 .w_full()
-                .pb(8.0)
+                .pb(6.0)
                 .center_y()
                 .gap(12.0)
                 .child(head_left)
                 .children(trailing),
         )
-        .child(hairline(k))
         .child(body)
 }
 
