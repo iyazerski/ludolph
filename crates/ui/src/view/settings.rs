@@ -1806,7 +1806,9 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
     let routing = setting_row(
         k,
         "Tool routing",
-        Some("Points the agent to the right tool for each job."),
+        Some(
+            "Improves tool selection by guiding the agent to batch calls, keep output bounded, and avoid wasted turns.",
+        ),
         Switch::new(on(|v| v.tool_routing))
             .hide_label()
             .label("Tool routing")
