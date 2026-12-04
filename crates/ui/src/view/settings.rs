@@ -53,11 +53,7 @@ pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>
             header_action = refresh;
             body
         }
-        Section::Phone => loaded(page, k, || {
-            let (body, add) = phone(page, k);
-            header_action = add;
-            body
-        }),
+        Section::Phone => loaded(page, k, || phone(page, k)),
         Section::About => about(s, page, k),
     };
     let title_font = TextStyle {
@@ -1413,8 +1409,11 @@ fn general(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>)
     let shortcut = wide_row(
         k,
         "Quick window",
-        conflict
-            .then_some("Another app uses this shortcut. Record another to use the quick window."),
+        Some(if conflict {
+            "Another app uses this shortcut. Record another to use the quick window."
+        } else {
+            "Global shortcut to open the floating chat window from any app."
+        }),
         ShortcutRecorder::new("shortcut", &page.shortcut, |s: &mut State| {
             &mut s
                 .settings_page_mut()
@@ -1431,7 +1430,9 @@ fn general(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>)
         setting_row(
             k,
             "Open at login",
-            None,
+            Some(
+                "Starts Piron in the background so your phone can connect without opening the app.",
+            ),
             Switch::new(at_login)
                 .hide_label()
                 .label("Open at login")
@@ -2043,7 +2044,7 @@ fn error_line(k: &Kit, why: &str) -> El {
         .child(text(why).font(k.ty.text_small).color(k.c.danger.fg).wrap())
 }
 
-fn phone(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
+fn phone(page: &SettingsPage, k: &Kit) -> El {
     let notify = page.settings.as_ref().map_or(Notify::Away, |v| v.notify);
     let notify = wide_row(
         k,
@@ -2060,7 +2061,6 @@ fn phone(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
         })
         .build(k),
     );
-    let mut header_action = None;
     let mut out = col().w_full().gap(28.0);
     match &page.phone.state {
         None => {
@@ -2087,8 +2087,8 @@ fn phone(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
                     .children(page.phone.error.as_deref().map(|why| error_line(k, why))),
             ));
 
-            if !state.phones.is_empty() {
-                header_action = Some(action_link(
+            let add_phone = (!state.phones.is_empty()).then(|| {
+                action_link(
                     k,
                     "+ Link phone",
                     "Link phone",
@@ -2096,16 +2096,9 @@ fn phone(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
                     pairing.is_some(),
                     Some("Show a QR code to scan with another phone".to_owned()),
                     |s, _| s.link_phone(),
-                ));
-            }
-
-            let count_meta = (!state.phones.is_empty()).then(|| {
-                if state.phones.len() == 1 {
-                    "1 linked".to_owned()
-                } else {
-                    format!("{} linked", state.phones.len())
-                }
+                )
             });
+
             let mut phones_body = col().w_full().pt(4.0);
             if !state.phones.is_empty() {
                 let phones = state
@@ -2131,33 +2124,30 @@ fn phone(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
             if let Some(pairing) = pairing {
                 phones_body = phones_body.child(pairing_block(page, pairing, k));
             }
-            out = out.child(section(k, "Linked phones", count_meta, None, phones_body));
+            out = out.child(section(k, "Linked phones", None, add_phone, phones_body));
         }
     }
-    let body = out.child(section(
+    out.child(section(
         k,
         "Notifications",
         None,
         None,
         col().w_full().pt(4.0).child(notify),
-    ));
-    (body, header_action)
+    ))
 }
 
 fn relay_status(link: &RelayLink, k: &Kit) -> (Option<El>, El) {
-    let (color, badge_label, title, detail) = match link.status {
+    let (color, badge_label, detail) = match link.status {
         LinkStatus::Connected => (
             k.c.success.icon,
             "Connected",
-            "Relay connected",
-            Some("End-to-end encrypted sync between this Mac and your phones."),
+            Some("End-to-end encrypted sync between this device and your phones."),
         ),
-        LinkStatus::Connecting => (k.c.warning.icon, "Connecting…", "Relay connecting…", None),
+        LinkStatus::Connecting => (k.c.warning.icon, "Connecting…", None),
         LinkStatus::Rejected => (
             k.c.danger.icon,
             "Rejected",
-            "Relay rejected this Mac",
-            Some("Link a phone again."),
+            Some("Relay rejected this device. Link a phone again."),
         ),
     };
     let badge = row().center_y().gap(5.0).child(dot(color)).child(
@@ -2165,11 +2155,16 @@ fn relay_status(link: &RelayLink, k: &Kit) -> (Option<El>, El) {
             .font(k.ty.text_xsmall)
             .color(k.c.text_muted),
     );
-    let mut info = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(2.0)
-        .child(text(title).font(k.ty.ui).color(k.c.text_base).truncate());
+    let address = host(&link.relay);
+    let mut info = col().grow(1.0).min_w(0.0).gap(2.0);
+    if !address.is_empty() {
+        info = info.child(
+            text(address.to_owned())
+                .font(k.ty.mono)
+                .color(k.c.text_base)
+                .truncate(),
+        );
+    }
     if let Some(why) = link.error.as_deref().or(detail) {
         info = info.child(
             text(why.to_owned())
@@ -2178,16 +2173,7 @@ fn relay_status(link: &RelayLink, k: &Kit) -> (Option<El>, El) {
                 .wrap(),
         );
     }
-    let address = host(&link.relay);
-    let trailing = if address.is_empty() {
-        el()
-    } else {
-        text(address.to_owned())
-            .font(k.ty.mono)
-            .color(k.c.text_muted)
-            .truncate()
-    };
-    (Some(badge), entity_row(info, trailing))
+    (Some(badge), entity_row(info, el()))
 }
 
 fn linked_phone(k: &Kit, id: &str, confirm: bool) -> El {
@@ -2336,29 +2322,17 @@ fn pairing_block(page: &SettingsPage, pairing: &Pairing, k: &Kit) -> El {
 }
 
 fn about(s: &State, page: &SettingsPage, k: &Kit) -> El {
-    let check_action = match &page.update {
-        Update::Latest | Update::Failed { .. } => Some(action_link(
-            k,
-            "Check for updates",
-            "Check for updates",
-            true,
-            false,
-            Some("Checks for new versions of Piron and pi.".to_owned()),
-            |s, _| s.check_updates(),
-        )),
-        Update::Checking | Update::Installing(_) | Update::Available(_) => None,
-    };
     col()
         .w_full()
         .gap(20.0)
         .child(about_hero(k))
-        .child(section(
-            k,
-            "Software update",
-            None,
-            check_action,
-            divided_rows(k, vec![piron_update(page, k), pi_about(s, k)]),
-        ))
+        .child(
+            col()
+                .w_full()
+                .child(hairline(k))
+                .child(piron_update(page, k))
+                .child(pi_about(s, k)),
+        )
         .child(help(k))
 }
 
@@ -2380,11 +2354,6 @@ fn about_hero(k: &Kit) -> El {
                 .font(k.ty.ui)
                 .color(k.c.text_muted)
                 .selectable(true),
-        )
-        .child(
-            text("A calm home for your coding agents.")
-                .font(k.ty.text_small)
-                .color(k.c.text_faint),
         )
 }
 
@@ -2428,7 +2397,15 @@ fn piron_update(page: &SettingsPage, k: &Kit) -> El {
                         .build(k),
                 )
         }
-        Update::Latest | Update::Failed { .. } => row(),
+        Update::Latest | Update::Failed { .. } => row().child(action_link(
+            k,
+            "Check for updates",
+            "Check for updates",
+            true,
+            false,
+            Some("Checks for new versions of Piron and pi.".to_owned()),
+            |s, _| s.check_updates(),
+        )),
         Update::Checking | Update::Installing(_) => row().child(busy(16.0, k)),
     };
     state_row(k, title, hint, actions)

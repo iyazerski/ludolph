@@ -295,10 +295,9 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
     assert!(in_page("pi 1.7.0"));
     assert!(in_page("Version 1.8.0 is available."));
     assert!(!in_page("About"), "About omits the top section title");
-    assert!(
-        !in_page("pi"),
-        "Piron and pi share the Software update group"
-    );
+    assert!(!in_page("Software update"));
+    assert!(!in_page("A calm home for your coding agents."));
+    assert!(!in_page("pi"));
     assert!(!in_page("Help"));
 
     let setup_link = elements
