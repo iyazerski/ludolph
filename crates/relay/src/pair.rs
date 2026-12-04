@@ -11,6 +11,7 @@ use piron_relay_proto::{PROTOCOL, PairStart, Paired};
 use ring::rand::{SecureRandom, SystemRandom};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
+use uuid::Uuid;
 
 use crate::hub::close;
 use crate::store::Machine;
@@ -32,6 +33,13 @@ struct Waiting {
 pub struct Code {
     pub name: String,
     pub known: bool,
+    pub owner: Option<Uuid>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ClaimError {
+    NotFound,
+    WrongOwner,
 }
 
 pub struct Claim {
@@ -67,12 +75,25 @@ impl Pairings {
         Some(Code {
             name: waiting.name.clone(),
             known: waiting.machine.is_some(),
+            owner: waiting.machine.as_ref().map(|m| m.user),
         })
     }
 
-    pub fn claim(&self, code: &str) -> Option<Claim> {
-        let waiting = self.lock().remove(code).filter(live)?;
-        Some(Claim {
+    pub fn claim_for(&self, code: &str, user: Uuid) -> Result<Claim, ClaimError> {
+        let mut codes = self.lock();
+        match codes.get(code) {
+            Some(waiting) if !live(waiting) => {
+                codes.remove(code);
+                return Err(ClaimError::NotFound);
+            }
+            Some(waiting) if waiting.machine.as_ref().is_some_and(|m| m.user != user) => {
+                return Err(ClaimError::WrongOwner);
+            }
+            None => return Err(ClaimError::NotFound),
+            Some(_) => {}
+        }
+        let waiting = codes.remove(code).expect("checked above");
+        Ok(Claim {
             name: waiting.name,
             machine: waiting.machine,
             linked: waiting.linked,
@@ -194,14 +215,17 @@ mod tests {
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
     >;
 
-    async fn start(pairings: &Arc<Pairings>, name: &str) -> MacSocket {
+    async fn start(pairings: &Arc<Pairings>, name: &str, machine: Option<Machine>) -> MacSocket {
         let serve = pairings.clone();
         let app = axum::Router::new().route(
             "/pair",
             axum::routing::get(move |ws: WebSocketUpgrade| {
                 let pairings = serve.clone();
+                let machine = machine.clone();
                 async move {
-                    ws.on_upgrade(move |socket| async move { pairings.serve(socket, None).await })
+                    ws.on_upgrade(
+                        move |socket| async move { pairings.serve(socket, machine).await },
+                    )
                 }
             }),
         );
@@ -235,7 +259,7 @@ mod tests {
     #[tokio::test]
     async fn a_code_links_its_mac_once() {
         let pairings = Arc::new(Pairings::default());
-        let mut mac = start(&pairings, "Work Mac").await;
+        let mut mac = start(&pairings, "Work Mac", None).await;
         let Some(Paired::Code { code, expires_in }) = next(&mut mac).await else {
             panic!("no code");
         };
@@ -244,8 +268,13 @@ mod tests {
         assert_eq!((shown.name.as_str(), shown.known), ("Work Mac", false));
         assert!(pairings.code("guess").is_none());
 
-        let claim = pairings.claim(&code).unwrap();
-        assert!(pairings.claim(&code).is_none(), "single-use");
+        let user = Uuid::new_v4();
+        let claim = pairings.claim_for(&code, user).unwrap();
+        assert_eq!(
+            pairings.claim_for(&code, user).err(),
+            Some(ClaimError::NotFound),
+            "single-use"
+        );
         assert!(claim.finish(Some("t0ken".into())));
         let linked = Paired::Linked {
             token: Some("t0ken".into()),
@@ -257,7 +286,7 @@ mod tests {
     #[tokio::test]
     async fn a_mac_that_stops_waiting_takes_its_code_away() {
         let pairings = Arc::new(Pairings::default());
-        let mut mac = start(&pairings, "Work Mac").await;
+        let mut mac = start(&pairings, "Work Mac", None).await;
         let Some(Paired::Code { code, .. }) = next(&mut mac).await else {
             panic!("no code");
         };
@@ -269,5 +298,27 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("the code still works");
+    }
+
+    #[tokio::test]
+    async fn a_known_mac_refuses_another_user_without_spending_the_code() {
+        let pairings = Arc::new(Pairings::default());
+        let owner = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let machine = Machine {
+            id: "m1".into(),
+            name: "Owner Mac".into(),
+            user: owner,
+        };
+        let mut mac = start(&pairings, "Owner Mac", Some(machine)).await;
+        let Some(Paired::Code { code, .. }) = next(&mut mac).await else {
+            panic!("no code");
+        };
+        assert_eq!(
+            pairings.claim_for(&code, other).err(),
+            Some(ClaimError::WrongOwner)
+        );
+        let claim = pairings.claim_for(&code, owner).unwrap();
+        assert!(claim.finish(None));
     }
 }

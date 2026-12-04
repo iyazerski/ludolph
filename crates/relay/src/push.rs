@@ -11,6 +11,7 @@ use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::Mutex;
+use uuid::Uuid;
 use web_push_native::Auth;
 use web_push_native::p256::PublicKey;
 
@@ -31,6 +32,8 @@ pub struct Subscription {
     pub keys: SubscriptionKeys,
     #[serde(default)]
     pub phones: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -104,9 +107,10 @@ impl Push {
         B64.encode(self.vapid.public_key().as_ref())
     }
 
-    pub async fn subscribe(&self, subscription: Subscription) -> Result<()> {
+    pub async fn subscribe(&self, user: Uuid, mut subscription: Subscription) -> Result<()> {
         parse_endpoint(&subscription.endpoint)?;
         decode_keys(&subscription.keys)?;
+        subscription.user = Some(user);
         self.update(|subs| {
             subs.retain(|s| s.endpoint != subscription.endpoint);
             subs.push(subscription);
@@ -114,7 +118,14 @@ impl Push {
         .await
     }
 
-    pub async fn unsubscribe(&self, endpoint: &str) -> Result<()> {
+    pub async fn unsubscribe(&self, user: Uuid, endpoint: &str) -> Result<()> {
+        self.update(|subs| {
+            subs.retain(|s| !(s.endpoint == endpoint && s.user.is_none_or(|u| u == user)));
+        })
+        .await
+    }
+
+    async fn remove_expired(&self, endpoint: &str) -> Result<()> {
         self.update(|subs| subs.retain(|s| s.endpoint != endpoint))
             .await
     }
@@ -129,13 +140,13 @@ impl Push {
         Ok(())
     }
 
-    pub async fn send_to(&self, endpoint: &str, payload: &Payload) -> Result<()> {
+    pub async fn send_to(&self, user: Uuid, endpoint: &str, payload: &Payload) -> Result<()> {
         let sub = self
             .subscriptions
             .lock()
             .await
             .iter()
-            .find(|s| s.endpoint == endpoint)
+            .find(|s| s.endpoint == endpoint && s.user.is_none_or(|u| u == user))
             .cloned()
             .context("this browser isn't subscribed")?;
         self.deliver(&sub, payload).await
@@ -179,7 +190,7 @@ impl Push {
             return Ok(());
         }
         if status == reqwest::StatusCode::NOT_FOUND || status == reqwest::StatusCode::GONE {
-            self.unsubscribe(&sub.endpoint).await?;
+            self.remove_expired(&sub.endpoint).await?;
             bail!("subscription expired ({status}); removed it");
         }
         let text = response.text().await.unwrap_or_default();
@@ -273,19 +284,22 @@ mod tests {
             p256dh: push.public_key(),
             auth: B64.encode([7u8; AUTH_SECRET_LEN]),
         };
+        let user = Uuid::new_v4();
         for bad in ["http://127.0.0.1:8080/push", "not a url", "https://"] {
             let sub = Subscription {
                 endpoint: bad.into(),
                 keys: keys.clone(),
                 phones: Vec::new(),
+                user: None,
             };
-            assert!(push.subscribe(sub).await.is_err(), "accepted {bad:?}");
+            assert!(push.subscribe(user, sub).await.is_err(), "accepted {bad:?}");
         }
         let good = Subscription {
             endpoint: "https://fcm.googleapis.com/fcm/send/example".into(),
             keys,
             phones: Vec::new(),
+            user: None,
         };
-        push.subscribe(good).await.unwrap();
+        push.subscribe(user, good).await.unwrap();
     }
 }

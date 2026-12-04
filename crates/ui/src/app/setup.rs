@@ -537,6 +537,16 @@ impl State {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn open_applications(&mut self) {
+        if let Err(error) = setup::open_applications() {
+            self.setup.status = Some(Status::Failed {
+                message: format!("{error:#}"),
+                log: None,
+            });
+        }
+    }
+
     #[cfg(windows)]
     pub fn open_wsl_terminal(&mut self) {
         if let Err(error) = crate::wsl::open_terminal() {

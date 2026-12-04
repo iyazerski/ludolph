@@ -365,6 +365,7 @@ mod tests {
         let mac = Machine {
             id: "m".into(),
             name: "Mac".into(),
+            user: uuid::Uuid::nil(),
         };
         let serve = hub.clone();
         let app = axum::Router::new().route(

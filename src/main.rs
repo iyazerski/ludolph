@@ -70,7 +70,10 @@ fn app(hidden: bool) -> Result<()> {
     #[cfg(target_os = "macos")]
     let start_engine: Option<std::sync::Arc<dyn Fn() + Send + Sync>> = {
         let exe = std::env::current_exe().context("finding the piron binary")?;
-        if engine::bundle_of(&exe).is_some() && std::env::var_os("PIRON_DIR").is_none() {
+        if let Some(bundle) = engine::bundle_of(&exe)
+            && !piron_ui::is_ephemeral_bundle(bundle)
+            && std::env::var_os("PIRON_DIR").is_none()
+        {
             let (home, state_dir) = (home()?, state_dir.clone());
             let start = std::sync::Arc::new(move || {
                 let (home, state_dir) = (home.clone(), state_dir.clone());

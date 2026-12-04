@@ -877,7 +877,7 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
     let subtitle = match (&server.auth_provider, server.state) {
         (Some(provider), McpState::NeedsAuth) => {
             format!(
-                "Sign in to {provider} under Accounts · {}",
+                "Sign in to {provider} under Model providers · {}",
                 server.transport
             )
         }
@@ -1949,7 +1949,7 @@ fn pairing_block(page: &SettingsPage, pairing: &Pairing, k: &Kit) -> El {
         .on_press(State::stop_linking_phone)
         .build(k);
     let body = match pairing {
-        Pairing::Waiting { .. } => {
+        Pairing::Waiting { url } => {
             // White around the code, like paper, so cameras find it in dark mode too.
             let mut tile = el()
                 .size(QR_SIZE + 16.0, QR_SIZE + 16.0)
@@ -1962,16 +1962,22 @@ fn pairing_block(page: &SettingsPage, pairing: &Pairing, k: &Kit) -> El {
                         .pixels_fit(qr.pixels(), SurfaceFit::Fill),
                 );
             }
+            let link = url.clone();
+            let copy = Button::new("Copy link")
+                .variant(ButtonVariant::Neutral)
+                .help("Copy the pairing link to paste into Piron on your phone")
+                .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&link))
+                .build(k);
             col()
                 .items_center()
                 .gap(10.0)
                 .child(tile)
                 .child(
-                    text("Scan with your phone's camera")
+                    text("Scan with your phone's camera, or copy the link")
                         .font(k.ty.ui)
                         .color(k.c.text_base),
                 )
-                .child(cancel)
+                .child(row().gap(8.0).child(cancel).child(copy))
         }
         Pairing::Failed { error } => col()
             .items_center()

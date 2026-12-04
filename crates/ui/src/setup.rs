@@ -40,6 +40,8 @@ pub struct InstallError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
     Checking,
+    #[cfg(target_os = "macos")]
+    NeedsApplications,
     #[cfg(windows)]
     NeedsWsl(String),
     #[cfg(windows)]
@@ -56,6 +58,39 @@ pub enum Status {
     },
 }
 
+/// True when Piron.app is launched directly from a mounted disk image or macOS App Translocation.
+/// Registering launchd against those paths breaks as soon as the DMG is ejected or the Mac reboots.
+#[cfg(target_os = "macos")]
+pub fn is_ephemeral_bundle(bundle: &Path) -> bool {
+    bundle.starts_with("/Volumes")
+        || bundle
+            .components()
+            .any(|part| part.as_os_str() == "AppTranslocation")
+}
+
+#[cfg(target_os = "macos")]
+pub fn open_applications() -> Result<()> {
+    std::process::Command::new("/usr/bin/open")
+        .arg("/Applications")
+        .spawn()
+        .context("opening /Applications")?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn running_from_ephemeral_bundle() -> bool {
+    if std::env::var_os("PIRON_DIR").is_some() {
+        return false;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    exe.ancestors()
+        .nth(3)
+        .filter(|app| app.extension().is_some_and(|e| e == "app"))
+        .is_some_and(is_ephemeral_bundle)
+}
+
 pub async fn inspect() -> Result<Status> {
     #[cfg(windows)]
     {
@@ -63,6 +98,10 @@ pub async fn inspect() -> Result<Status> {
     }
     #[cfg(unix)]
     {
+        #[cfg(target_os = "macos")]
+        if running_from_ephemeral_bundle() {
+            return Ok(Status::NeedsApplications);
+        }
         match find_pi().await {
             Some(_) => Ok(Status::Ready),
             None => Ok(Status::NeedsPi(None)),
@@ -376,6 +415,19 @@ pub(crate) fn plain(output: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn detects_dmg_and_translocated_bundles() {
+        assert!(is_ephemeral_bundle(Path::new("/Volumes/Piron/Piron.app")));
+        assert!(is_ephemeral_bundle(Path::new(
+            "/private/var/folders/ab/cd/T/AppTranslocation/1234/d/Piron.app"
+        )));
+        assert!(!is_ephemeral_bundle(Path::new("/Applications/Piron.app")));
+        assert!(!is_ephemeral_bundle(Path::new(
+            "/Users/alice/Applications/Piron.app"
+        )));
+    }
 
     #[test]
     fn plain_strips_ansi_and_progress_redraws() {

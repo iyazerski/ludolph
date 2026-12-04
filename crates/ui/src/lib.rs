@@ -63,6 +63,9 @@ fn saved_frame(prefs: &Prefs, displays: &[rune::Display]) -> Option<Frame> {
     shown.then_some(frame)
 }
 
+#[cfg(target_os = "macos")]
+pub use setup::is_ephemeral_bundle;
+
 pub const VERSION: &str = match option_env!("PIRON_VERSION") {
     Some(version) => version,
     None => env!("CARGO_PKG_VERSION"),

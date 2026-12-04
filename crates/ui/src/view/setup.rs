@@ -16,6 +16,8 @@ const FOOTER_SIDE: f32 = 150.0;
 pub fn view(s: &State, theme: &'static Theme, layer: &mut Vec<El>) -> El {
     let k = &theme.base;
     match (&s.setup.status, &s.setup.tour) {
+        #[cfg(target_os = "macos")]
+        (Some(status @ Status::NeedsApplications), _) => standalone(status, false, k),
         #[cfg(windows)]
         (
             Some(
@@ -113,7 +115,19 @@ fn tour_view(s: &State, tour: &Tour, theme: &'static Theme, layer: &mut Vec<El>)
 }
 
 fn standalone(status: &Status, can_skip: bool, k: &Kit) -> El {
-    let top_action = if can_skip && matches!(status, Status::NeedsPi(_) | Status::Failed { .. }) {
+    let hide_action = {
+        #[cfg(target_os = "macos")]
+        {
+            matches!(status, Status::NeedsApplications)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    };
+    let top_action = if hide_action {
+        el()
+    } else if can_skip && matches!(status, Status::NeedsPi(_) | Status::Failed { .. }) {
         Button::new("Skip")
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
@@ -421,6 +435,58 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                     .child(busy(16.0, k))
                     .child(text("Checking…").font(k.ty.ui).color(k.c.text_muted)),
             )),
+        #[cfg(target_os = "macos")]
+        Status::NeedsApplications => col()
+            .w_full()
+            .gap(16.0)
+            .child(hero(
+                &icons::FOLDER,
+                None,
+                "Move Piron to Applications",
+                "Piron is running from a disk image or temporary folder. Quit Piron, drag Piron.app into your Applications folder, and open it from there.",
+                k,
+            ))
+            .child(card(
+                k,
+                row()
+                    .w_full()
+                    .px(16.0)
+                    .py(14.0)
+                    .center_y()
+                    .gap(12.0)
+                    .child(
+                        col()
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .gap(2.0)
+                            .child(
+                                text("Applications folder")
+                                    .font(k.ty.ui_medium)
+                                    .color(k.c.text_base),
+                            )
+                            .child(
+                                text("Keeps background agents and updates working after ejecting the installer.")
+                                    .font(k.ty.text_small)
+                                    .color(k.c.text_muted)
+                                    .wrap(),
+                            ),
+                    )
+                    .child(
+                        Button::new("Open Applications")
+                            .variant(ButtonVariant::Contrast)
+                            .on_press(State::open_applications)
+                            .build(k),
+                    ),
+            ))
+            .child(
+                row().w_full().justify_center().child(
+                    Button::new("Quit Piron")
+                        .variant(ButtonVariant::GhostMuted)
+                        .control_size(ControlSize::Small)
+                        .on_press_tx(|_: &mut State, tx: &mut Tx| tx.quit())
+                        .build(k),
+                ),
+            ),
         #[cfg(windows)]
         Status::NeedsWsl(detail) => {
             let subtitle = if detail.is_empty() {

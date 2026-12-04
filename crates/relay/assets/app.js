@@ -216,7 +216,7 @@ async function post(path, body = {}) {
 }
 let links = new Map();
 async function loadLinks() { links = new Map((await Seal.links()).map(l => [l.machine, l])); }
-const NOT_LINKED = "This phone can't open this Mac's chats yet. On the Mac, open Piron's Settings, choose Link new phone, and scan the code.";
+const NOT_LINKED = "This phone can't open this computer's chats yet. Open Piron's Settings → Phone on it, choose Link phone, and scan the QR code or copy the link.";
 
 // Reuse operation ids across retries so a lost reply cannot repeat a mutation.
 const ONCE = new Set(["send_message", "create_chat", "respond_to_input", "edit_queued_message", "delete_queued_message", "steer_queued_message", "resume_queue"]);
@@ -389,7 +389,11 @@ function macNote(m) {
     return h("div", { class: "offline-note" }, h("span", {}, h("b", {}, `${m.name} is offline.`),
       " It may be asleep, or its engine isn't running: open Piron on it."));
   }
-  if (macState(m) === "unlinked") return h("div", { class: "offline-note" }, h("span", {}, NOT_LINKED));
+  if (macState(m) === "unlinked") {
+    return h("div", { class: "offline-note" },
+      h("span", {}, NOT_LINKED),
+      h("button", { class: "btn", onclick: pasteLinkSheet }, "Paste link"));
+  }
   if (store.failed.has(m.id)) {
     return h("div", { class: "offline-note" }, h("span", {}, h("b", {}, `${m.name} isn't answering.`), " Retrying…"));
   }
@@ -819,15 +823,137 @@ function solidOnScroll(scroll, bar, at = 8) {
   return update;
 }
 
-const LINK_HINT = "On your Mac, open Piron's Settings, choose Link new phone, and scan the QR code with this phone's camera.";
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const isIOS = () => /iPhone|iPad|iPod/i.test(navigator.userAgent || "") || (/Macintosh/i.test(navigator.userAgent || "") && navigator.maxTouchPoints > 1);
+const INSTALL_DISMISSED = "piron.installDismissed";
+let installPrompt = null;
+const installListeners = new Set();
+const notifyInstall = () => installListeners.forEach(fn => fn());
+window.addEventListener("beforeinstallprompt", e => {
+  e.preventDefault();
+  installPrompt = e;
+  notifyInstall();
+});
+window.addEventListener("appinstalled", () => {
+  installPrompt = null;
+  localStorage.setItem?.(INSTALL_DISMISSED, "1");
+  notifyInstall();
+});
+async function promptInstall() {
+  if (!installPrompt) return false;
+  const event = installPrompt;
+  installPrompt = null;
+  notifyInstall();
+  await event.prompt();
+  const choice = await event.userChoice.catch(() => null);
+  if (choice?.outcome === "accepted") {
+    localStorage.setItem?.(INSTALL_DISMISSED, "1");
+    return true;
+  }
+  return false;
+}
+
+function installBanner() {
+  const el = h("div", { class: "install-banner hide" });
+  const render = () => {
+    const dismissed = localStorage.getItem?.(INSTALL_DISMISSED) === "1";
+    if (isStandalone() || dismissed || (!installPrompt && !isIOS())) {
+      el.classList.add("hide");
+      el.replaceChildren();
+      return;
+    }
+    el.classList.remove("hide");
+    const dismiss = h("button", { class: "dismiss", "aria-label": "Dismiss", onclick: () => {
+      haptic(4);
+      localStorage.setItem?.(INSTALL_DISMISSED, "1");
+      render();
+    } }, icon("close"));
+    if (installPrompt) {
+      el.replaceChildren(
+        h("img", { src: "/icon-192.png", alt: "" }),
+        h("div", { class: "copy" },
+          h("div", { class: "title" }, "Install Piron app"),
+          h("div", { class: "sub" }, "Open from your home screen without browser tabs.")),
+        h("button", { class: "btn solid", onclick: async () => { haptic(8); await promptInstall(); render(); } }, "Install"),
+        dismiss,
+      );
+    } else {
+      el.replaceChildren(
+        h("img", { src: "/icon-192.png", alt: "" }),
+        h("div", { class: "copy" },
+          h("div", { class: "title" }, "Add Piron to Home Screen"),
+          h("div", { class: "sub" }, "Tap Share, then Add to Home Screen for full-screen mode and notifications.")),
+        dismiss,
+      );
+    }
+  };
+  installListeners.add(render);
+  render();
+  return { el, stop: () => installListeners.delete(render) };
+}
+
+function parsePairLink(raw) {
+  const value = (raw || "").trim();
+  if (!value) throw new Error("Paste the pairing link from Piron's Settings.");
+  let hash = value;
+  if (/^https?:\/\//i.test(value)) {
+    let url;
+    try { url = new URL(value); } catch { throw new Error("That doesn't look like a Piron pairing link."); }
+    if (url.origin !== location.origin) throw new Error(`This link is for ${url.host}, not ${location.host}.`);
+    hash = url.hash;
+  }
+  const idx = hash.indexOf("#/pair/");
+  if (idx < 0) throw new Error("That doesn't look like a Piron pairing link.");
+  const parts = hash.slice(idx + 2).split("/").map(decodeURIComponent);
+  if (parts[0] !== "pair" || !parts[1] || !parts[2]) {
+    throw new Error("The pairing link is incomplete. Copy it again from Piron's Settings.");
+  }
+  return { code: parts[1], secret: parts[2] };
+}
+
+function pasteLinkSheet() {
+  haptic(5);
+  sheet(close => {
+    const input = h("input", {
+      class: "field",
+      type: "url",
+      placeholder: "Paste pairing link…",
+      autocomplete: "off",
+      autocapitalize: "off",
+      spellcheck: "false",
+    });
+    const submit = () => {
+      try {
+        const { code, secret } = parsePairLink(input.value);
+        close();
+        go(`#/pair/${encodeURIComponent(code)}/${encodeURIComponent(secret)}`);
+      } catch (e) {
+        toast({ title: "Couldn't use that link", body: e.message, kind: "error", timeout: 5000 });
+      }
+    };
+    input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submit(); } });
+    setTimeout(() => input.focus(), 50);
+    return [
+      h("h2", {}, "Link a computer"),
+      h("div", { class: "note" }, "In Piron Settings → Phone on your computer, click Link phone, then Copy link and paste it below."),
+      input,
+      h("button", { class: "btn solid full", onclick: submit }, "Link"),
+    ];
+  });
+}
+
+const LINK_HINT = "On your computer, open Piron's Settings → Phone, choose Link phone, and scan the QR code or copy the link.";
 
 function signInView(hasPasskey = true) {
   const btn = h("button", { class: "btn solid" }, icon("key"), "Sign in with passkey");
+  const paste = h("button", { class: "btn", onclick: pasteLinkSheet }, "Paste a pairing link");
+  const actions = h("div", { class: "pair-actions" }, hasPasskey && btn, paste);
   const el = h("div", { class: "view" }, h("div", { class: "signin" },
     h("img", { src: "/icon-192.png", alt: "" }),
     h("h1", {}, "Piron"),
     h("p", {}, hasPasskey ? "Your pi chats, from anywhere." : LINK_HINT),
-    hasPasskey && btn));
+    actions,
+    hasPasskey && h("div", { class: "pair-tip" }, "First time? ", LINK_HINT)));
   btn.addEventListener("click", async () => {
     btn.disabled = true;
     try {
@@ -845,12 +971,14 @@ function signInView(hasPasskey = true) {
 function pairView(code, secret) {
   const text = h("p", {}, "Checking the code…");
   const actions = h("div", { class: "pair-actions" });
+  const tip = h("div", { class: "pair-tip hide" });
   const el = h("div", { class: "view" }, h("div", { class: "signin" },
     h("img", { src: "/icon-192.png", alt: "" }),
-    h("h1", {}, "Link this phone"), text, actions));
+    h("h1", {}, "Link this phone"), text, actions, tip));
   const done = async machine => {
     text.textContent = `Connecting to ${machine.name}…`;
     actions.replaceChildren();
+    tip.classList.add("hide");
     for (let i = 0; i < 20; i++) {
       const { machines } = await post("/api/machines");
       if (machines.find(m => m.id === machine.id)?.status.online) break;
@@ -884,7 +1012,7 @@ function pairView(code, secret) {
   };
   (async () => {
     if (!secret) {
-      text.textContent = "This code is from an older Piron. Update Piron on the Mac, then link again.";
+      text.textContent = "This code is from an older Piron. Update Piron on your computer, then link again.";
       return;
     }
     let info;
@@ -898,12 +1026,19 @@ function pairView(code, secret) {
       try { await claim(); } catch (e) { failed("Couldn't link", e); text.textContent = e.message; }
       return;
     }
-    const canCreate = info.known || !info.hasPasskey;
-    text.textContent = canCreate
-      ? `Use Piron on ${info.name} from this phone. A passkey keeps it signed in; your password manager saves it.`
-      : `Sign in with the passkey you made when you first linked a phone, to add ${info.name}.`;
-    if (canCreate) actions.append(button("Create a passkey", true, () => createPasskey(code), "Couldn't create the passkey"));
-    if (info.hasPasskey) actions.append(button("Sign in with passkey", !canCreate, signInWithPasskey, "Couldn't sign in"));
+    if (info.known) {
+      text.textContent = `Link this phone to ${info.name}. Sign in with your passkey, or create a new passkey if this device doesn't have one.`;
+      if (info.hasPasskey) actions.append(button("Sign in with passkey", true, signInWithPasskey, "Couldn't sign in"));
+      actions.append(button("Create a passkey", !info.hasPasskey, () => createPasskey(code), "Couldn't create the passkey"));
+    } else {
+      text.textContent = `Use Piron on ${info.name} from this phone. A passkey keeps your account signed in; your password manager saves it.`;
+      actions.append(button("Create a passkey", true, () => createPasskey(code), "Couldn't create the passkey"));
+      if (info.hasPasskey) actions.append(button("Sign in with existing passkey", false, signInWithPasskey, "Couldn't sign in"));
+    }
+    if (isIOS() && !isStandalone()) {
+      tip.textContent = "Using iPhone? Add Piron to your Home Screen first (Share → Add to Home Screen), then open it from your Home Screen and tap Paste a pairing link so keys and notifications stay in the app.";
+      tip.classList.remove("hide");
+    }
   })();
   return { kind: "pair", el, destroy() {} };
 }
@@ -931,11 +1066,12 @@ function listView() {
   const macs = h("div", { class: "macs" });
   const input = h("input", { type: "search", placeholder: "Search", value: listState.query, enterkeyhint: "search" });
   const filters = h("div", { class: "filters", role: "radiogroup", "aria-label": "Show" });
+  const install = installBanner();
   const rows = h("div", {}, Array.from({ length: 7 }, () => h("div", { class: "skeleton" })));
   const scroll = h("div", { class: "scroll" },
     h("div", { class: "list-head" }, h("h1", {}, "Chats"), macs),
     h("label", { class: "search" }, icon("search"), input),
-    filters, rows, h("div", { style: { height: "calc(var(--bottom) + 30px)" } }));
+    filters, install.el, rows, h("div", { style: { height: "calc(var(--bottom) + 30px)" } }));
   const offline = offlineBanner();
   const el = h("div", { class: "view" }, scroll, bar, offline.el);
   const updateBar = solidOnScroll(scroll, bar, 40);
@@ -1027,7 +1163,7 @@ function listView() {
     const chats = all.filter(filter.keeps);
     const nodes = [];
     if (!machines.length) {
-      nodes.push(h("div", { class: "empty" }, "No Macs yet. Tap ", icon("more", ""), " and add one."));
+      nodes.push(h("div", { class: "empty" }, "No computers linked yet. Tap ", icon("more", ""), " to add one."));
     }
     const note = sel && macNote(sel);
     if (note) nodes.push(note);
@@ -1068,7 +1204,7 @@ function listView() {
     el,
     mounted() { draw(); scroll.scrollTop = listState.scroll; updateBar(); },
     refresh() { draw(); poll.now(); },
-    destroy() { poll.stop(); offline.stop(); dark.removeEventListener("change", redraw); },
+    destroy() { poll.stop(); offline.stop(); install.stop(); dark.removeEventListener("change", redraw); },
   };
 }
 
@@ -2624,15 +2760,26 @@ function settingsSheet() {
     async function syncPush() {
       if (!pushSupported()) {
         pushRow.disabled = true;
-        pushNote.textContent = "This browser can't get notifications. In Chrome, add the app to your home screen, then try again.";
+        pushNote.textContent = isIOS() && !isStandalone()
+          ? "Add Piron to your Home Screen (Share → Add to Home Screen), then open it from there to enable notifications."
+          : "This browser can't get notifications. Install Piron to your home screen, then try again.";
         return;
       }
       const on = !!(await currentSubscription()) && Notification.permission === "granted";
       toggle.classList.toggle("on", on);
       testRow.classList.toggle("hide", !on);
-      pushNote.textContent = "A Mac stays quiet while you use it, and notifies you once it has had no keyboard or mouse input for 2 minutes.";
+      pushNote.textContent = "Your computer stays quiet while you use it, and notifies you once it has had no keyboard or mouse input for 2 minutes.";
     }
     syncPush();
+
+    const installSection = !isStandalone() && installPrompt
+      ? [h("div", { class: "group" }, itemRow({
+        iconName: "home", label: "Install Piron app", sub: "Add to your home screen as a standalone app",
+        onclick: async () => { haptic(8); close(); await promptInstall(); },
+      }))]
+      : !isStandalone() && isIOS()
+        ? [h("div", { class: "note" }, "For full-screen mode and notifications on iPhone, tap Share → Add to Home Screen.")]
+        : [];
 
     const macRows = (store.machines || []).map(m => itemRow({
       iconName: "laptop", label: m.name,
@@ -2641,11 +2788,16 @@ function settingsSheet() {
       extra: icon("chevRight", "chev"),
       onclick: () => fill(macPage(m, close)),
     }));
+    const linkRow = itemRow({
+      iconName: "plus", label: "Link a computer", sub: "Paste a pairing link from Piron Settings",
+      onclick: () => { close(); pasteLinkSheet(); },
+    });
     return [
       h("h2", {}, "Settings"),
+      ...installSection,
       h("div", { class: "group" }, pushRow, testRow), pushNote,
-      macRows.length ? h("div", { class: "group" }, macRows) : "",
-      h("div", { class: "note" }, "To add a Mac, open Piron's Settings on it and choose Link new phone."),
+      h("div", { class: "group" }, ...macRows, linkRow),
+      h("div", { class: "note" }, "To link a computer, open Piron's Settings → Phone on it, choose Link phone, and scan the QR code or copy the link."),
       h("div", { class: "group" }, itemRow({ iconName: "logout", label: "Sign out", cls: "danger", onclick: async () => {
         await post("/auth/logout").catch(() => {});
         close();
@@ -2656,11 +2808,16 @@ function settingsSheet() {
 }
 
 function macPage(m, close) {
-  const sub = { ready: versions(m), offline: "Offline. Open Piron on it.", unlinked: NOT_LINKED }[macState(m)];
+  const state = macState(m);
+  const sub = { ready: versions(m), offline: "Offline. Open Piron on it.", unlinked: NOT_LINKED }[state];
   return [
     h("h2", {}, m.name),
     h("div", { class: "note", style: { marginTop: "-8px" } }, withBattery(m, sub)),
-    h("div", { class: "group" }, itemRow({ iconName: "trash", label: "Remove this Mac", cls: "danger", onclick: async () => {
+    state === "unlinked" ? h("div", { class: "group" }, itemRow({
+      iconName: "key", label: "Paste pairing link", sub: "Finish linking this phone",
+      onclick: () => { close(); pasteLinkSheet(); },
+    })) : "",
+    h("div", { class: "group" }, itemRow({ iconName: "trash", label: "Remove this computer", cls: "danger", onclick: async () => {
       if (!confirm(`Remove ${m.name}? It disconnects now. To add it again, link this phone from its Settings.`)) return;
       try {
         await post("/api/machines/remove", { id: m.id });
