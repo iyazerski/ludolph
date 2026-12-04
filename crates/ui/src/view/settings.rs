@@ -1545,6 +1545,20 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
             .on_toggle(|s: &mut State| s.change_settings(|v| v.tool_routing = !v.tool_routing))
             .build(k),
     );
+    let background_jobs = compact(
+        k,
+        "Background jobs",
+        Some(
+            "Lets the agent run long commands in the background, notify you, or resume the chat when they finish.",
+        ),
+        Switch::new(on(|v| v.background_jobs))
+            .hide_label()
+            .label("Background jobs")
+            .on_toggle(|s: &mut State| {
+                s.change_settings(|v| v.background_jobs = !v.background_jobs)
+            })
+            .build(k),
+    );
 
     let second_opinion = on(|v| v.second_opinion);
     let saved = page
@@ -1591,7 +1605,7 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
     col()
         .w_full()
         .gap(12.0)
-        .child(group(k, vec![routing]))
+        .child(group(k, vec![routing, background_jobs]))
         .child(group(k, review))
         .child(group(k, gui))
 }

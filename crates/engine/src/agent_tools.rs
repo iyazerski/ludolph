@@ -20,8 +20,12 @@ const BROWSE_STORE: &str =
     "https://chromewebstore.google.com/detail/mfnicocicmmlkpjnaffgihfjhdgjkdjg";
 
 pub fn pi_options(dir: &Path, settings: &Settings) -> (Vec<PathBuf>, Vec<(String, String)>) {
+    // Keep background-jobs.js loaded so /piron-job-result still delivers in-flight continuations.
     let mut extensions = vec![dir.join("background-jobs.js"), dir.join("quota.js")];
     let mut env = Vec::new();
+    if !settings.background_jobs {
+        env.push(("PIRON_BACKGROUND_JOBS".to_owned(), "0".to_owned()));
+    }
     if settings.tool_routing {
         extensions.push(dir.join("routing.js"));
     }

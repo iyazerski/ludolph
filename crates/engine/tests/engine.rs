@@ -1417,7 +1417,7 @@ async fn chats_are_titled_as_soon_as_they_start() {
     let unknown = json!({"guiModel": "fake/none"});
     assert!(tool(&engine, "set_settings", unknown).await.is_err());
     let picked = json!({"sidecarModel": "fake/quick", "notify": "always", "openAtLogin": false, "expandTools": true, "sendBehavior": "queue",
-        "toolRouting": false, "secondOpinion": true, "browserUse": true, "computerUse": false, "guiModel": "fake/quick", "guiThinking": "low",
+        "toolRouting": false, "backgroundJobs": false, "secondOpinion": true, "browserUse": true, "computerUse": false, "guiModel": "fake/quick", "guiThinking": "low",
         "secondOpinionReviewers": [{"model": "fake/gpt-reviewer", "thinking": "high"}], "chatModels": []});
     let saved = tool(&engine, "set_settings", picked.clone()).await.unwrap();
     assert_eq!(saved, picked);
@@ -1455,8 +1455,17 @@ async fn chats_are_titled_as_soon_as_they_start() {
     );
     let kept = Settings::load(&engine.config().state_dir).unwrap();
     assert_eq!(
-        (kept.sidecar_model.as_deref(), kept.notify),
-        (Some("fake/quick"), Notify::Always)
+        (
+            kept.sidecar_model.as_deref(),
+            kept.notify,
+            kept.background_jobs
+        ),
+        (Some("fake/quick"), Notify::Always, false)
+    );
+    let (_, env) = piron_engine::agent_tools::pi_options(dir.path(), &kept);
+    assert!(
+        env.iter()
+            .any(|(k, v)| k == "PIRON_BACKGROUND_JOBS" && v == "0")
     );
 
     let item = piron_engine::login::path(&engine.config().home);

@@ -47,21 +47,23 @@ function call(path: string, chat: string, request: unknown): Promise<unknown> {
 export default function (pi: ExtensionAPI) {
 	const socket = process.env.PIRON_ENGINE_SOCKET;
 	if (!socket) return;
-	pi.registerTool({
-		name: "background_job",
-		label: "Background job",
-		description: "Start, list, inspect, or cancel engine-owned Bash jobs in this chat. Starting returns a job ID immediately. Use notify_user or resume_chat in on_success or on_failure for outcome-specific follow-ups. Cancelled jobs run no further actions.",
-		promptSnippet: "Run long work without blocking this turn, with optional user notices and chat continuation.",
-		promptGuidelines: [
-			"Use the same approval rules as for Bash, including for hooks and continuations.",
-			"When asked to clean up a branch after a PR merges, use on_success.command. Before switching to the default branch and deleting the local branch, verify the PR merged at the expected head and the worktree is clean and still on that branch at that head. Stop if a check fails.",
-		],
-		parameters,
-		async execute(_id, request, _signal, _update, ctx) {
-			const result = await call(socket, ctx.sessionManager.getSessionId(), request);
-			return { content: [{ type: "text", text: JSON.stringify(result) }], details: undefined };
-		},
-	});
+	if (process.env.PIRON_BACKGROUND_JOBS !== "0") {
+		pi.registerTool({
+			name: "background_job",
+			label: "Background job",
+			description: "Start, list, inspect, or cancel engine-owned Bash jobs in this chat. Starting returns a job ID immediately. Use notify_user or resume_chat in on_success or on_failure for outcome-specific follow-ups. Cancelled jobs run no further actions.",
+			promptSnippet: "Run long work without blocking this turn, with optional user notices and chat continuation.",
+			promptGuidelines: [
+				"Use the same approval rules as for Bash, including for hooks and continuations.",
+				"When asked to clean up a branch after a PR merges, use on_success.command. Before switching to the default branch and deleting the local branch, verify the PR merged at the expected head and the worktree is clean and still on that branch at that head. Stop if a check fails.",
+			],
+			parameters,
+			async execute(_id, request, _signal, _update, ctx) {
+				const result = await call(socket, ctx.sessionManager.getSessionId(), request);
+				return { content: [{ type: "text", text: JSON.stringify(result) }], details: undefined };
+			},
+		});
+	}
 	pi.registerCommand(RESULT_COMMAND, {
 		description: "Deliver an engine background job result",
 		async handler(args) {
