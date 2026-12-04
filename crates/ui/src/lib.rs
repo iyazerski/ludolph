@@ -6,6 +6,8 @@ mod dictation;
 mod labels;
 mod log;
 mod markup;
+#[cfg(target_os = "macos")]
+mod menu;
 mod paths;
 mod prefs;
 mod setup;
@@ -178,6 +180,23 @@ pub fn run(opts: Opts) -> Result<()> {
         .windowless()
         .color_scheme(ColorScheme::Dark)
         .unfocused_fps(30.0);
+    // The menu bar shows the items of the app whose window last took focus.
+    #[cfg(target_os = "macos")]
+    let (quick, main) = {
+        let shortcut = prefs
+            .borrow()
+            .shortcut
+            .as_deref()
+            .and_then(|s| s.parse().ok());
+        (
+            menu::items(Window::Quick, None)
+                .into_iter()
+                .fold(quick.standard_menus(), App::menu_item),
+            menu::items(Window::Main, shortcut)
+                .into_iter()
+                .fold(main.standard_menus(), App::menu_item),
+        )
+    };
     let (quick_handle, main_handle) = (quick.handle(), main.handle());
     // Piron has only a dark look; setting it app-wide also themes native surfaces, menus,
     // dialogs, and Windows/Linux chrome under a light system.

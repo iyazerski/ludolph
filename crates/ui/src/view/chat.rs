@@ -12,7 +12,9 @@ use super::{breaks, code, icons, widgets};
 use super::widgets::{
     busy, dot, engine_note, head, head_titles, hide_button, rise, rise_into_view, tones,
 };
-use crate::app::{Answer, ChatPage, Existing, Overlay, QuestionForm, State, Target, Top, Window};
+use crate::app::{
+    Answer, ChatPage, Existing, Overlay, QuestionForm, Section, State, Target, Top, Window,
+};
 use crate::data::{DialogKind, Message, MessageStatus, Part, Role, Run, ToolState};
 use crate::labels::{self, ToolCall, tool_summary};
 use rune::Image;
@@ -450,7 +452,7 @@ fn error_row(page: &Existing, k: &Kit, key: &str, raw: &str, fate: Fate) -> El {
                 Button::new("Open Model providers")
                     .variant(ButtonVariant::GhostMuted)
                     .control_size(ControlSize::Small)
-                    .on_press(State::open_providers)
+                    .on_press(|s: &mut State| s.open_settings_section(Section::Providers))
                     .build(k),
             );
         }
