@@ -202,7 +202,7 @@ pub(super) fn agent_tools_section(page: &SettingsPage, k: &Kit) -> El {
     loaded(page, k, || agent_tools(page, k, None))
 }
 
-const FEATURED_PROVIDERS: [&str; 3] = ["openai", "anthropic", "google"];
+const FEATURED_PROVIDERS: [&str; 4] = ["openai", "anthropic", "google", "github-copilot"];
 
 fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
     let list = match &page.accounts.list {
