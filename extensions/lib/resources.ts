@@ -28,6 +28,34 @@ export interface Change {
 	enabled: boolean;
 }
 
+export async function setPackageEnabled(agentDir: string, cwd: string, packageName: string, enabled: boolean): Promise<boolean> {
+	const settings = SettingsManager.create(cwd, agentDir);
+	const packages = new DefaultPackageManager({ cwd, agentDir, settingsManager: settings, builtinExtensions: BUILTINS });
+	const resolved = await packages.resolve(async () => "skip");
+	const matches = resolved.extensions.filter(
+		r => r.metadata.scope === "user" && r.metadata.origin === "package" && matchesPackageName(r.metadata.source, packageName),
+	);
+	if (matches.length === 0) return false;
+	throwSettingsErrors(settings);
+	for (const item of matches) {
+		switchResource(settings, agentDir, "extensions", item, enabled);
+	}
+	await settings.flush();
+	throwSettingsErrors(settings);
+	return true;
+}
+
+function matchesPackageName(source: string, packageName: string): boolean {
+	if (source.startsWith("npm:")) {
+		const spec = source.slice(4).trim();
+		return spec === packageName || spec.startsWith(`${packageName}@`);
+	}
+	const withoutScheme = source.replace(/^git:/, "");
+	const withoutRef = withoutScheme.replace(/@[^/@:]+$/, "").replace(/\/+$/, "").replace(/\.git$/, "");
+	const last = withoutRef.split(/[/:]/).pop();
+	return last === packageName;
+}
+
 export async function resources(agentDir: string, cwd: string, change?: Change): Promise<Resource[]> {
 	const settings = SettingsManager.create(cwd, agentDir);
 	const packages = new DefaultPackageManager({ cwd, agentDir, settingsManager: settings, builtinExtensions: BUILTINS });

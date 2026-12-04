@@ -14,7 +14,7 @@ use crate::app::{
     Catalog, ModelSelectorState, Outcome, PiState, QR_SIZE, Section, SettingsPage, State, Update,
 };
 use crate::data::{
-    Account, GuiTool, LinkStatus, McpServer, McpState, Model, Notify, Pairing, PromptKind,
+    Account, AgentTool, LinkStatus, McpServer, McpState, Model, Notify, Pairing, PromptKind,
     RelayLink, ResourceKind, ReviewModel, SendBehavior, SignInPrompt, ToolStatus, levels_of,
 };
 use crate::prefs::{Accent, TextSize};
@@ -1806,7 +1806,9 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
     let routing = setting_row(
         k,
         "Tool routing",
-        Some("Points the agent to the right tool for each job."),
+        Some(
+            "Improves tool selection by guiding the agent to batch calls, keep output bounded, and avoid wasted turns.",
+        ),
         Switch::new(on(|v| v.tool_routing))
             .hide_label()
             .label("Tool routing")
@@ -1868,12 +1870,18 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
         out = out.child(section(k, "Second opinion", None, None, review_body));
     }
 
+    let web_body = col()
+        .w_full()
+        .pt(4.0)
+        .children(agent_tool(page, k, AgentTool::Web));
+    out = out.child(section(k, "Web", None, None, web_body));
+
     let mut gui_body = col()
         .w_full()
         .pt(4.0)
-        .children(gui_tool(page, k, GuiTool::Browser));
+        .children(agent_tool(page, k, AgentTool::Browser));
     if COMPUTER_USE {
-        gui_body = gui_body.children(gui_tool(page, k, GuiTool::Computer));
+        gui_body = gui_body.children(agent_tool(page, k, AgentTool::Computer));
     }
     if on(|v| v.browser_use || v.computer_use)
         && let Some((s, layer)) = &mut pickers
@@ -1893,9 +1901,15 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
     out.child(section(k, gui_heading, None, None, gui_body))
 }
 
-fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
+fn agent_tool(page: &SettingsPage, k: &Kit, tool: AgentTool) -> Vec<El> {
     let (label, about, install, done) = match tool {
-        GuiTool::Browser => (
+        AgentTool::Web => (
+            "Web access",
+            "Lets the agent search the web and read pages, PDFs, repos, and videos.",
+            "Install pi-web-access from npm? Searches use your Codex account or Exa by default, until you configure another provider.",
+            "pi-web-access is ready.",
+        ),
+        AgentTool::Browser => (
             "Browser use",
             "Lets the agent use Chrome, Brave, Opera, and other Chromium browsers.",
             if COMPUTER_USE {
@@ -1905,7 +1919,7 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
             },
             "browse is connected to your browser.",
         ),
-        GuiTool::Computer => (
+        AgentTool::Computer => (
             "Computer use",
             "Lets the agent use Mac apps.",
             "Install Cua Driver from cua.ai? It then asks for Accessibility and Screen Recording.",
@@ -1913,8 +1927,13 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
         ),
     };
     let tools = &page.tools;
-    let on = page.settings.as_ref().is_some_and(|v| v.gui_tool(tool));
     let status = tools.status.and_then(|all| all.get(tool));
+    let on = match tool {
+        AgentTool::Web => status == Some(ToolStatus::Ready),
+        AgentTool::Browser | AgentTool::Computer => {
+            page.settings.as_ref().is_some_and(|v| v.gui_tool(tool))
+        }
+    };
     let hint = match status {
         Some(ToolStatus::NeedsPermissions) => "Needs Accessibility and Screen Recording.",
         Some(ToolStatus::Unpaired) => "Needs its browser extension.",
@@ -1928,7 +1947,7 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
             .label(label)
             // Turning it on may install it, so wait until the status says whether it must.
             .disabled(status.is_none() || tools.running.is_some() || tools.pairing.is_some())
-            .on_toggle(move |s: &mut State| s.toggle_gui_tool(tool))
+            .on_toggle(move |s: &mut State| s.toggle_agent_tool(tool))
             .build(k)
     };
     let mut rows = vec![setting_row(k, label, Some(hint), control)];
@@ -1944,12 +1963,12 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
                 true,
                 false,
                 None,
-                |s, _| s.cancel_gui_setup(),
+                |s, _| s.cancel_agent_tool_setup(),
             ))
             .child(
                 Button::new("Install")
                     .variant(ButtonVariant::Neutral)
-                    .on_press(move |s: &mut State| s.set_up_gui_tool(tool))
+                    .on_press(move |s: &mut State| s.set_up_agent_tool(tool))
                     .build(k),
             );
         let question = text(install)
@@ -1960,7 +1979,11 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
             .min_w(0.0);
         extra.push(inline_row(question, buttons));
     }
-    if let Some(pairing) = tools.pairing.as_ref().filter(|_| tool == GuiTool::Browser) {
+    if let Some(pairing) = tools
+        .pairing
+        .as_ref()
+        .filter(|_| tool == AgentTool::Browser)
+    {
         let code_copy = pairing.code.clone();
         let buttons = row()
             .center_y()
@@ -1972,7 +1995,7 @@ fn gui_tool(page: &SettingsPage, k: &Kit, tool: GuiTool) -> Vec<El> {
                 true,
                 false,
                 None,
-                |s, _| s.cancel_gui_setup(),
+                |s, _| s.cancel_agent_tool_setup(),
             ))
             .child(
                 Button::new("Copy code")
@@ -2324,17 +2347,22 @@ fn pairing_block(page: &SettingsPage, pairing: &Pairing, k: &Kit) -> El {
 }
 
 fn about(s: &State, page: &SettingsPage, k: &Kit) -> El {
+    let web = page
+        .tools
+        .status
+        .is_some_and(|status| status.web == ToolStatus::Ready)
+        .then(|| agent_tool_about(page, AgentTool::Web, k));
     let browser = page
         .settings
         .as_ref()
         .is_some_and(|settings| settings.browser_use)
-        .then(|| gui_tool_about(page, GuiTool::Browser, k));
+        .then(|| agent_tool_about(page, AgentTool::Browser, k));
     let computer = (COMPUTER_USE
         && page
             .settings
             .as_ref()
             .is_some_and(|settings| settings.computer_use))
-    .then(|| gui_tool_about(page, GuiTool::Computer, k));
+    .then(|| agent_tool_about(page, AgentTool::Computer, k));
     col()
         .w_full()
         .gap(20.0)
@@ -2345,6 +2373,7 @@ fn about(s: &State, page: &SettingsPage, k: &Kit) -> El {
                 .child(hairline(k))
                 .child(piron_update(page, k))
                 .child(pi_about(s, k))
+                .children(web)
                 .children(browser)
                 .children(computer),
         )
@@ -2540,10 +2569,11 @@ fn pi_about(s: &State, k: &Kit) -> El {
     }
 }
 
-fn gui_tool_about(page: &SettingsPage, tool: GuiTool, k: &Kit) -> El {
+fn agent_tool_about(page: &SettingsPage, tool: AgentTool, k: &Kit) -> El {
     let name = match tool {
-        GuiTool::Browser => "browse",
-        GuiTool::Computer => "cua-driver",
+        AgentTool::Web => "pi-web-access",
+        AgentTool::Browser => "browse",
+        AgentTool::Computer => "cua-driver",
     };
     let open_agent_tools = || {
         row().child(action_link(
@@ -2578,7 +2608,7 @@ fn gui_tool_about(page: &SettingsPage, tool: GuiTool, k: &Kit) -> El {
                 false,
                 false,
                 None,
-                move |s, _| s.check_gui_tool_update(tool, true),
+                move |s, _| s.check_agent_tool_update(tool, true),
             ))
     };
     let entry = page.tools.update(tool);
@@ -2624,7 +2654,7 @@ fn gui_tool_about(page: &SettingsPage, tool: GuiTool, k: &Kit) -> El {
             row().child(
                 Button::new(format!("Update {name}"))
                     .variant(ButtonVariant::Neutral)
-                    .on_press(move |s: &mut State| s.update_gui_tool(tool))
+                    .on_press(move |s: &mut State| s.update_agent_tool(tool))
                     .build(k),
             ),
         ),

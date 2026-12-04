@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::{ModelSelectorState, Page, PiState, State, Window};
 use crate::client::Subscription;
 use crate::data::{
-    Account, GuiTool, LinkStatus, McpList, McpState, Pairing, PhoneLink, PromptKind, QuotaWindow,
+    Account, AgentTool, LinkStatus, McpList, McpState, Pairing, PhoneLink, PromptKind, QuotaWindow,
     RelayLink, Resource, ResourceKind, Settings, Setup, SignIn, ToolStatus, ToolStatuses,
     ToolUpdateCheck, ToolUpdateOutcome,
 };
@@ -198,26 +198,29 @@ pub struct ToolUpdate {
 pub struct Tools {
     pub status: Option<ToolStatuses>,
     pub failed: Option<String>,
-    pub confirm: Option<GuiTool>,
-    pub running: Option<GuiTool>,
+    pub confirm: Option<AgentTool>,
+    pub running: Option<AgentTool>,
     pub pairing: Option<BrowserPairing>,
-    pub outcome: Option<(GuiTool, Outcome)>,
+    pub outcome: Option<(AgentTool, Outcome)>,
+    pub web_update: ToolUpdate,
     pub browser_update: ToolUpdate,
     pub computer_update: ToolUpdate,
 }
 
 impl Tools {
-    pub fn update(&self, tool: GuiTool) -> &ToolUpdate {
+    pub fn update(&self, tool: AgentTool) -> &ToolUpdate {
         match tool {
-            GuiTool::Browser => &self.browser_update,
-            GuiTool::Computer => &self.computer_update,
+            AgentTool::Web => &self.web_update,
+            AgentTool::Browser => &self.browser_update,
+            AgentTool::Computer => &self.computer_update,
         }
     }
 
-    pub fn update_mut(&mut self, tool: GuiTool) -> &mut ToolUpdate {
+    pub fn update_mut(&mut self, tool: AgentTool) -> &mut ToolUpdate {
         match tool {
-            GuiTool::Browser => &mut self.browser_update,
-            GuiTool::Computer => &mut self.computer_update,
+            AgentTool::Web => &mut self.web_update,
+            AgentTool::Browser => &mut self.browser_update,
+            AgentTool::Computer => &mut self.computer_update,
         }
     }
 }
@@ -420,7 +423,7 @@ impl State {
         }
         if section == Section::About {
             self.check_pi_info();
-            self.check_enabled_gui_tool_updates(false);
+            self.check_enabled_agent_tool_updates(false);
         }
         if section == Section::Providers && accounts {
             self.load_accounts();
@@ -779,9 +782,13 @@ impl State {
                     s.fail("Couldn't change pi's settings", e);
                     return s.resources_call("list_resources", json!({}));
                 }
+                let changed = tool == "set_resource" && result.is_ok();
                 if let Some(page) = s.settings_page_mut() {
                     page.resources = Some(result);
                     page.resource_saving = false;
+                }
+                if changed {
+                    s.load_tools();
                 }
             },
         );
@@ -942,32 +949,45 @@ impl State {
     pub fn check_updates(&mut self) {
         self.check_update();
         self.check_pi_update();
-        self.check_enabled_gui_tool_updates(true);
+        self.check_enabled_agent_tool_updates(true);
     }
 
-    pub fn check_enabled_gui_tool_updates(&mut self, force: bool) {
+    pub fn check_enabled_agent_tool_updates(&mut self, force: bool) {
         let Some(page) = self.settings_page() else {
             return;
         };
-        let Some(settings) = &page.settings else {
-            return;
-        };
-        let check = |tool: GuiTool| {
+        let check = |tool: AgentTool| {
             let entry = page.tools.update(tool);
             force || (entry.state.is_none() && !entry.missing)
         };
-        let browser = settings.browser_use && check(GuiTool::Browser);
-        let computer =
-            cfg!(target_os = "macos") && settings.computer_use && check(GuiTool::Computer);
+        let web = page
+            .tools
+            .status
+            .is_some_and(|status| status.web == ToolStatus::Ready)
+            && check(AgentTool::Web);
+        let browser = page
+            .settings
+            .as_ref()
+            .is_some_and(|settings| settings.browser_use)
+            && check(AgentTool::Browser);
+        let computer = cfg!(target_os = "macos")
+            && page
+                .settings
+                .as_ref()
+                .is_some_and(|settings| settings.computer_use)
+            && check(AgentTool::Computer);
+        if web {
+            self.check_agent_tool_update(AgentTool::Web, force);
+        }
         if browser {
-            self.check_gui_tool_update(GuiTool::Browser, force);
+            self.check_agent_tool_update(AgentTool::Browser, force);
         }
         if computer {
-            self.check_gui_tool_update(GuiTool::Computer, force);
+            self.check_agent_tool_update(AgentTool::Computer, force);
         }
     }
 
-    pub fn check_gui_tool_update(&mut self, tool: GuiTool, force: bool) {
+    pub fn check_agent_tool_update(&mut self, tool: AgentTool, force: bool) {
         let Some(page) = self.settings_page_mut() else {
             return;
         };
@@ -1018,7 +1038,7 @@ impl State {
         );
     }
 
-    pub fn update_gui_tool(&mut self, tool: GuiTool) {
+    pub fn update_agent_tool(&mut self, tool: AgentTool) {
         let Some(page) = self.settings_page_mut() else {
             return;
         };
@@ -1263,7 +1283,7 @@ impl State {
                     }
                 }
                 if check_about {
-                    s.check_enabled_gui_tool_updates(false);
+                    s.check_enabled_agent_tool_updates(false);
                 }
             },
         );
@@ -1333,6 +1353,9 @@ impl State {
             "agent_tool_status",
             json!({}),
             |s, result: Result<ToolStatuses, String>, _| {
+                let check_about = s
+                    .settings_page()
+                    .is_some_and(|p| p.section == Section::About);
                 if let Some(page) = s.settings_state_mut() {
                     match result {
                         Ok(status) => {
@@ -1342,14 +1365,26 @@ impl State {
                         Err(e) => page.tools.failed = Some(e),
                     }
                 }
+                if check_about {
+                    s.check_enabled_agent_tool_updates(false);
+                }
             },
         );
     }
 
-    pub fn toggle_gui_tool(&mut self, tool: GuiTool) {
+    pub fn toggle_agent_tool(&mut self, tool: AgentTool) {
         let Some(page) = self.settings_state_mut() else {
             return;
         };
+        if tool == AgentTool::Web {
+            page.tools.outcome = None;
+            return match page.tools.status.map(|status| status.web) {
+                Some(ToolStatus::Ready) => self.set_web_access(false),
+                Some(ToolStatus::Disabled) => self.set_web_access(true),
+                Some(ToolStatus::Missing) => page.tools.confirm = Some(AgentTool::Web),
+                _ => {}
+            };
+        }
         if page.settings.as_ref().is_some_and(|v| v.gui_tool(tool)) {
             return self.change_settings(|v| v.set_gui_tool(tool, false));
         }
@@ -1357,19 +1392,52 @@ impl State {
         match page.tools.status.and_then(|status| status.get(tool)) {
             Some(ToolStatus::Ready) => self.change_settings(|v| v.set_gui_tool(tool, true)),
             Some(ToolStatus::Missing) => page.tools.confirm = Some(tool),
-            Some(ToolStatus::NeedsPermissions | ToolStatus::Unpaired) => self.set_up_gui_tool(tool),
-            None => {}
+            Some(ToolStatus::NeedsPermissions | ToolStatus::Unpaired) => {
+                self.set_up_agent_tool(tool);
+            }
+            Some(ToolStatus::Disabled) | None => {}
         }
     }
 
-    pub fn cancel_gui_setup(&mut self) {
+    fn set_web_access(&mut self, enabled: bool) {
+        let Some(page) = self.settings_state_mut() else {
+            return;
+        };
+        page.tools.confirm = None;
+        page.tools.running = Some(AgentTool::Web);
+        self.api.call(
+            "set_web_access",
+            json!({ "enabled": enabled }),
+            move |s, result: Result<ToolStatus, String>, _| {
+                if let Some(page) = s.settings_state_mut() {
+                    page.tools.running = None;
+                }
+                match result {
+                    Ok(status) => {
+                        if let Some(page) = s.settings_state_mut() {
+                            if let Some(all) = page.tools.status.as_mut() {
+                                all.web = status;
+                            }
+                            page.resources = None;
+                        }
+                    }
+                    Err(error) => {
+                        s.fail("Couldn't change Web access", error);
+                        s.load_tools();
+                    }
+                }
+            },
+        );
+    }
+
+    pub fn cancel_agent_tool_setup(&mut self) {
         if let Some(page) = self.settings_state_mut() {
             page.tools.confirm = None;
             page.tools.pairing = None;
         }
     }
 
-    pub fn set_up_gui_tool(&mut self, tool: GuiTool) {
+    pub fn set_up_agent_tool(&mut self, tool: AgentTool) {
         let Some(page) = self.settings_state_mut() else {
             return;
         };
@@ -1403,6 +1471,7 @@ impl State {
                         }
                         let error = match status {
                             ToolStatus::Ready => None,
+                            ToolStatus::Disabled => Some("It is still disabled in pi's settings."),
                             ToolStatus::NeedsPermissions => {
                                 Some("Accessibility and Screen Recording are still off.")
                             }
@@ -1422,7 +1491,13 @@ impl State {
                 };
                 let done = matches!(outcome, Outcome::Done);
                 page.tools.outcome = Some((tool, outcome));
-                if done {
+                if tool == AgentTool::Web {
+                    if done {
+                        page.resources = None;
+                    } else {
+                        s.load_tools();
+                    }
+                } else if done {
                     s.change_settings(|v| v.set_gui_tool(tool, true));
                 } else {
                     // A failed setup may still have installed the tool.
@@ -1451,7 +1526,7 @@ impl State {
         if Instant::now() >= pairing.until {
             tools.pairing = None;
             tools.outcome = Some((
-                GuiTool::Browser,
+                AgentTool::Browser,
                 Outcome::Failed {
                     error: "the code expired. Turn it on again for a new one.".to_owned(),
                     log: None,
@@ -1473,8 +1548,8 @@ impl State {
                     Ok(status) if status.browser == ToolStatus::Ready => {
                         page.tools.status = Some(status);
                         page.tools.pairing = None;
-                        page.tools.outcome = Some((GuiTool::Browser, Outcome::Done));
-                        s.change_settings(|v| v.set_gui_tool(GuiTool::Browser, true));
+                        page.tools.outcome = Some((AgentTool::Browser, Outcome::Done));
+                        s.change_settings(|v| v.set_gui_tool(AgentTool::Browser, true));
                     }
                     Ok(_) => s.wait_for_pairing(code),
                     Err(e) => {

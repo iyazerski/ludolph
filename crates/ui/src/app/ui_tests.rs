@@ -187,6 +187,7 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
             chat_models: Vec::new(),
         });
         tour.settings.tools.status = Some(ToolStatuses {
+            web: ToolStatus::Missing,
             browser: ToolStatus::Missing,
             computer: Some(ToolStatus::Missing),
         });
@@ -267,6 +268,7 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
 #[test]
 fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
     use crate::app::Update;
+    use crate::data::{ToolStatus, ToolStatuses};
     use crate::setup::PiInfo;
 
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
@@ -300,10 +302,9 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
     assert!(!in_page("pi"));
     assert!(!in_page("Help"));
     assert!(
-        !elements.iter().any(|e| e
-            .text
-            .as_deref()
-            .is_some_and(|t| t.contains("browse") || t.contains("cua-driver"))),
+        !elements.iter().any(|e| e.text.as_deref().is_some_and(|t| {
+            t.contains("pi-web-access") || t.contains("browse") || t.contains("cua-driver")
+        })),
         "disabled agent tools stay hidden on About"
     );
 
@@ -360,6 +361,13 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
         let settings = page.settings.get_or_insert_with(test_settings);
         settings.browser_use = true;
         settings.computer_use = true;
+        page.tools.status = Some(ToolStatuses {
+            web: ToolStatus::Ready,
+            browser: ToolStatus::Ready,
+            computer: Some(ToolStatus::Ready),
+        });
+        page.tools.web_update.version = Some("0.48.0".into());
+        page.tools.web_update.state = Some(Update::Available("0.49.0".into()));
         page.tools.browser_update.version = Some("0.3.0".into());
         page.tools.browser_update.state = Some(Update::Available("0.4.0".into()));
         page.tools.computer_update.version = Some("0.73.0".into());
@@ -367,6 +375,16 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
     });
     settle(&mut ui);
     let updated = ui.elements();
+    assert!(
+        updated
+            .iter()
+            .any(|e| e.text.as_deref() == Some("pi-web-access 0.48.0"))
+    );
+    assert!(
+        updated
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Version 0.49.0 is available."))
+    );
     assert!(
         updated
             .iter()
@@ -1694,8 +1712,35 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
         "scrolling moves the visible scrollbar thumb down: {thumb_before} -> {thumb_after}"
     );
 
-    ui.update(|s, _| s.show_settings_section(Section::AgentTools));
+    ui.update(|s, _| {
+        s.show_settings_section(Section::AgentTools);
+        s.settings_page_mut().unwrap().tools.status = Some(crate::data::ToolStatuses {
+            web: crate::data::ToolStatus::Missing,
+            browser: crate::data::ToolStatus::Missing,
+            computer: Some(crate::data::ToolStatus::Missing),
+        });
+    });
     settle(&mut ui);
+    let web_switch = ui
+        .elements()
+        .into_iter()
+        .find(|e| e.label.as_deref() == Some("Web access"))
+        .expect("Web access toggle shown in Agent tools");
+    click(&mut ui, &web_switch);
+    assert!(
+        ui.elements().iter().any(|e| e
+            .text
+            .as_deref()
+            .is_some_and(|t| t.contains("Install pi-web-access from npm?"))),
+        "toggling missing Web access asks for install confirmation"
+    );
+    let cancel = ui
+        .elements()
+        .into_iter()
+        .find(|e| e.label.as_deref() == Some("Cancel"))
+        .unwrap();
+    click(&mut ui, &cancel);
+    assert!(ui.state.settings_page().unwrap().tools.confirm.is_none());
     assert!(
         ui.elements()
             .iter()

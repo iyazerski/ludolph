@@ -91,4 +91,16 @@ test("exposes computer_use via codemode and merges GUI and web routing into tool
 			expect(result.systemPromptOptions.toolGuidelines.codemode).toEqual([]);
 		});
 	}
+
+	const directWeb = (pi: ExtensionAPI) => {
+		pi.registerTool({ name: "codemode", label: "codemode", description: "", parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) });
+		pi.registerTool({ name: "web_search", label: "web_search", description: "", exposure: "direct", parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) });
+	};
+	await withTestSession([directWeb, routing], async (session) => {
+		const result = await session.extensionRunner.emitBeforeAgentStart(
+			{ messageType: "user", prompt: "hi" },
+			{ cwd: process.cwd(), selectedTools: session.getActiveToolNames() },
+		);
+		expect(result.systemPromptOptions.sections.tool_routing).not.toContain("Web tools (deferred, codemode only)");
+	});
 });

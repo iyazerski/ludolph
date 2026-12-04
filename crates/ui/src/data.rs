@@ -629,7 +629,8 @@ pub struct ReviewModel {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum GuiTool {
+pub enum AgentTool {
+    Web,
     Browser,
     Computer,
 }
@@ -638,6 +639,7 @@ pub enum GuiTool {
 #[serde(rename_all = "camelCase")]
 pub enum ToolStatus {
     Missing,
+    Disabled,
     NeedsPermissions,
     Unpaired,
     Ready,
@@ -675,38 +677,43 @@ pub enum ToolUpdateOutcome {
 /// Only a macOS engine has computer use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct ToolStatuses {
+    pub web: ToolStatus,
     pub browser: ToolStatus,
     pub computer: Option<ToolStatus>,
 }
 
 impl ToolStatuses {
-    pub fn get(&self, tool: GuiTool) -> Option<ToolStatus> {
+    pub fn get(&self, tool: AgentTool) -> Option<ToolStatus> {
         match tool {
-            GuiTool::Browser => Some(self.browser),
-            GuiTool::Computer => self.computer,
+            AgentTool::Web => Some(self.web),
+            AgentTool::Browser => Some(self.browser),
+            AgentTool::Computer => self.computer,
         }
     }
 
-    pub fn set(&mut self, tool: GuiTool, status: ToolStatus) {
+    pub fn set(&mut self, tool: AgentTool, status: ToolStatus) {
         match tool {
-            GuiTool::Browser => self.browser = status,
-            GuiTool::Computer => self.computer = Some(status),
+            AgentTool::Web => self.web = status,
+            AgentTool::Browser => self.browser = status,
+            AgentTool::Computer => self.computer = Some(status),
         }
     }
 }
 
 impl Settings {
-    pub fn gui_tool(&self, tool: GuiTool) -> bool {
+    pub fn gui_tool(&self, tool: AgentTool) -> bool {
         match tool {
-            GuiTool::Browser => self.browser_use,
-            GuiTool::Computer => self.computer_use,
+            AgentTool::Web => false,
+            AgentTool::Browser => self.browser_use,
+            AgentTool::Computer => self.computer_use,
         }
     }
 
-    pub fn set_gui_tool(&mut self, tool: GuiTool, on: bool) {
+    pub fn set_gui_tool(&mut self, tool: AgentTool, on: bool) {
         match tool {
-            GuiTool::Browser => self.browser_use = on,
-            GuiTool::Computer => self.computer_use = on,
+            AgentTool::Web => {}
+            AgentTool::Browser => self.browser_use = on,
+            AgentTool::Computer => self.computer_use = on,
         }
     }
 }
