@@ -218,55 +218,6 @@
       font-size: 13.5px;
       color: var(--muted);
     }
-    .dl-guide {
-      max-width: 560px;
-      margin: 22px auto 0;
-      padding: 18px 20px;
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      background: var(--surface);
-      text-align: left;
-    }
-    .dl-guide-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 10px;
-    }
-    .dl-guide-head strong {
-      font-size: 14.5px;
-      font-weight: 600;
-      color: var(--text);
-    }
-    .dl-guide-close {
-      border: 0;
-      background: transparent;
-      color: var(--muted);
-      font-size: 18px;
-      line-height: 1;
-      padding: 2px 6px;
-      border-radius: 6px;
-      cursor: pointer;
-    }
-    .dl-guide-close:hover {
-      background: var(--dl-btn-bg);
-      color: var(--text);
-    }
-    .dl-guide ol {
-      margin: 0 0 12px;
-      padding-left: 20px;
-      font-size: 14px;
-      line-height: 1.55;
-      color: var(--muted);
-    }
-    .dl-guide li + li { margin-top: 4px; }
-    .dl-guide li strong { color: var(--text); }
-    .dl-guide-alt {
-      margin: 0;
-      font-size: 13px;
-      color: var(--muted);
-    }
     [hidden] { display: none !important; }
 
     /* Hero showcase */
@@ -845,20 +796,6 @@
       <p id="dl-note" class="note">
         macOS 13+ on Apple silicon · Not notarized yet. <a href="#first-launch">First-launch steps</a>.
       </p>
-      <div id="mac-guide" class="dl-guide" hidden>
-        <div class="dl-guide-head">
-          <strong>After downloading Piron.dmg</strong>
-          <button id="mac-guide-close" class="dl-guide-close" type="button" aria-label="Dismiss">×</button>
-        </div>
-        <ol>
-          <li>Open <code>Piron.dmg</code> and drag <strong>Piron</strong> into <strong>Applications</strong>.</li>
-          <li>Open <strong>Piron</strong> once — when macOS says Apple could not verify it, click <strong>Done</strong>.</li>
-          <li>Open <strong>System Settings → Privacy &amp; Security</strong>, scroll down, and click <strong>Open Anyway</strong>.</li>
-        </ol>
-        <p class="dl-guide-alt">
-          Want to skip the macOS warning? Use the <a href="#install">Terminal install command</a> instead — it verifies the release signature automatically.
-        </p>
-      </div>
     </div>
 
     <div class="shot">
@@ -1187,16 +1124,6 @@
         dl.querySelector('use').setAttribute('href', links[os].icon);
         dl.querySelector('span').textContent = links[os].name;
         document.getElementById('dl-note').innerHTML = links[os].note;
-        if (os === 'mac') {
-          var guide = document.getElementById('mac-guide');
-          var showGuide = function () { guide.hidden = false; };
-          dl.addEventListener('click', showGuide);
-          var macRow = document.querySelector('#install-mac .dl-btn');
-          if (macRow) macRow.addEventListener('click', showGuide);
-          document.getElementById('mac-guide-close').addEventListener('click', function () {
-            guide.hidden = true;
-          });
-        }
       }
 
       document.querySelectorAll('.copy').forEach(function (btn) {
