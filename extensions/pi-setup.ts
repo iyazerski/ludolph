@@ -2,10 +2,11 @@ import { getAgentDir, ModelRuntime, SettingsManager, type ExtensionAPI } from "@
 import { accounts, signIn, signOut } from "./lib/accounts.ts";
 import { setMcpEnabled, signInMcp } from "./lib/mcp.ts";
 import { accountQuota } from "./lib/quota.ts";
-import { resources, type Change } from "./lib/resources.ts";
+import { resources, setPackageEnabled, type Change } from "./lib/resources.ts";
 
 type Request =
 	| { topic: "resources"; change?: Change }
+	| { topic: "setWebAccess"; enabled: boolean }
 	| { topic: "accounts" }
 	| { topic: "quota" }
 	| { topic: "signIn"; provider: string; apiKey: boolean }
@@ -26,6 +27,10 @@ export default function (pi: ExtensionAPI) {
 				const request = JSON.parse(args) as Request;
 				if (request.topic === "resources") {
 					answer = { ok: await resources(getAgentDir(), ctx.cwd, request.change) };
+				} else if (request.topic === "setWebAccess") {
+					const found = await setPackageEnabled(getAgentDir(), ctx.cwd, "pi-web-access", Boolean(request.enabled));
+					if (!found) throw new Error("pi-web-access isn't installed in pi's settings");
+					answer = { ok: null };
 				} else if (request.topic === "quota") {
 					answer = { ok: await accountQuota(pi, ctx.modelRegistry) };
 				} else if (request.topic === "setMcpEnabled") {

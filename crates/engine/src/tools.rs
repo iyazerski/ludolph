@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::agent_tools::GuiTool;
+use crate::agent_tools::AgentTool;
 use crate::attachments::Attachment;
 use crate::engine::{
     ChatInfo, Composer, Config, Delivery, Dialog, Engine, JobRequest, Question, Reply, Status,
@@ -57,6 +57,7 @@ pub enum Tool {
     SetSettings,
     AgentToolStatus,
     SetUpAgentTool,
+    SetWebAccess,
     CheckAgentToolUpdate,
     UpdateAgentTool,
     ListResources,
@@ -89,6 +90,7 @@ impl Tool {
                 | Self::SetSettings
                 | Self::AgentToolStatus
                 | Self::SetUpAgentTool
+                | Self::SetWebAccess
                 | Self::CheckAgentToolUpdate
                 | Self::UpdateAgentTool
                 | Self::ListResources
@@ -148,6 +150,7 @@ impl FromStr for Tool {
             "set_settings" => Self::SetSettings,
             "agent_tool_status" => Self::AgentToolStatus,
             "set_up_agent_tool" => Self::SetUpAgentTool,
+            "set_web_access" => Self::SetWebAccess,
             "check_agent_tool_update" => Self::CheckAgentToolUpdate,
             "update_agent_tool" => Self::UpdateAgentTool,
             "list_resources" => Self::ListResources,
@@ -273,25 +276,45 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
         // Piron sets up Cua Driver on macOS only.
         #[cfg(target_os = "macos")]
         Tool::AgentToolStatus => {
-            let (browser, computer) =
-                tokio::join!(GuiTool::Browser.status(), GuiTool::Computer.status());
-            Ok(json!({"browser": browser?, "computer": computer?}))
+            let ctx = engine.agent_tool_context();
+            let (web, browser, computer) = tokio::join!(
+                AgentTool::Web.status(&ctx),
+                AgentTool::Browser.status(&ctx),
+                AgentTool::Computer.status(&ctx),
+            );
+            Ok(json!({"web": web?, "browser": browser?, "computer": computer?}))
         }
         #[cfg(not(target_os = "macos"))]
-        Tool::AgentToolStatus => Ok(json!({"browser": GuiTool::Browser.status().await?})),
+        Tool::AgentToolStatus => {
+            let ctx = engine.agent_tool_context();
+            let (web, browser) =
+                tokio::join!(AgentTool::Web.status(&ctx), AgentTool::Browser.status(&ctx));
+            Ok(json!({"web": web?, "browser": browser?}))
+        }
         Tool::SetUpAgentTool => {
             let args: AgentToolArgs = parse(args)?;
-            Ok(serde_json::to_value(args.tool.set_up().await)?)
+            Ok(serde_json::to_value(
+                engine.set_up_agent_tool(args.tool).await,
+            )?)
+        }
+        Tool::SetWebAccess => {
+            let args: SetWebAccessArgs = parse(args)?;
+            Ok(serde_json::to_value(
+                engine.set_web_access(args.enabled).await?,
+            )?)
         }
         Tool::CheckAgentToolUpdate => {
             let args: CheckAgentToolUpdateArgs = parse(args)?;
+            let ctx = engine.agent_tool_context();
             Ok(serde_json::to_value(
-                args.tool.check_update(args.force).await,
+                args.tool.check_update(&ctx, args.force).await,
             )?)
         }
         Tool::UpdateAgentTool => {
             let args: AgentToolArgs = parse(args)?;
-            Ok(serde_json::to_value(args.tool.update().await)?)
+            Ok(serde_json::to_value(
+                engine.update_agent_tool(args.tool).await,
+            )?)
         }
         Tool::ListResources => engine.resources(None).await,
         Tool::SetResource => engine.resources(Some(&parse(args)?)).await,
@@ -371,13 +394,19 @@ fn parse<T: DeserializeOwned>(args: Value) -> Result<T> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AgentToolArgs {
-    tool: GuiTool,
+    tool: AgentTool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetWebAccessArgs {
+    enabled: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CheckAgentToolUpdateArgs {
-    tool: GuiTool,
+    tool: AgentTool,
     #[serde(default)]
     force: bool,
 }

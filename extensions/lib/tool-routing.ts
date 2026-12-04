@@ -38,7 +38,9 @@ export default function (pi: ExtensionAPI) {
 		const active = pi.getActiveTools();
 		// The list routes work through codemode, so it only applies while codemode is available.
 		if (!active.includes("codemode")) return;
-		const web = webToolsBullet(new Set(pi.getAllTools().map((tool) => tool.name)));
+		const web = webToolsBullet(
+			new Set(pi.getAllTools().filter((tool) => tool.exposure === "deferred").map((tool) => tool.name)),
+		);
 		const lines = [TOOL_ROUTING, ...(active.includes("background_job") ? [BACKGROUND] : []), ...(web ? [web] : [])];
 		const existing = options.sections.tool_routing;
 		options.sections.tool_routing = existing ? `${lines.join("\n")}\n${existing}` : lines.join("\n");

@@ -88,6 +88,7 @@ Piron's pi extensions live in `extensions/` and ship as one JS file each in `Con
 
 - Piron's extensions stay out of pi's own setup, so a terminal pi doesn't load them. Settings that are pi's own, such as sign-in or which skills load, change pi's setup as pi's terminal UI would, so a terminal pi sees them too.
 - The sidecar and the second-opinion reviewer load no extensions. A GUI subagent loads only `gui.js` in its role mode, which adds no subagent tools. So no child can start another.
+- Web access installs `pi-web-access` via `pi install` only after the user confirms, and toggles it in pi's own settings so terminal pi sees the same state.
 - Browser and computer use install browse or Cua Driver only after the user confirms. Both run their MCP server inside a subagent, so a chat's pi doesn't start them until a task needs them.
 - Outside macOS, browse pairs with a code that the app shows, because in WSL the browser is on Windows, where browse can't find or open it. The extension there reaches browse's relay on `127.0.0.1:19988` inside WSL through WSL's localhost forwarding.
 

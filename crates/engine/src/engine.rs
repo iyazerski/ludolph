@@ -1161,6 +1161,65 @@ impl Engine {
             .clone()
     }
 
+    pub fn agent_tool_context(&self) -> agent_tools::ToolContext {
+        agent_tools::ToolContext {
+            pi: self.0.config.pi.clone(),
+            agent_dir: self.0.config.agent_dir(),
+        }
+    }
+
+    pub async fn set_up_agent_tool(&self, tool: agent_tools::AgentTool) -> agent_tools::Setup {
+        let ctx = self.agent_tool_context();
+        if tool != agent_tools::AgentTool::Web {
+            return tool.set_up(&ctx).await;
+        }
+        let _one = self.0.resources.lock().await;
+        let setup = tool.set_up(&ctx).await;
+        if matches!(
+            setup,
+            agent_tools::Setup::Done(agent_tools::Status::Disabled)
+        ) {
+            return match self
+                .pi_setup(json!({"topic": "setWebAccess", "enabled": true}))
+                .await
+            {
+                Ok(_) => match tool.status(&ctx).await {
+                    Ok(status) => agent_tools::Setup::Done(status),
+                    Err(e) => agent_tools::Setup::Failed {
+                        error: format!("{e:#}"),
+                        log: None,
+                    },
+                },
+                Err(e) => agent_tools::Setup::Failed {
+                    error: format!("{e:#}"),
+                    log: None,
+                },
+            };
+        }
+        setup
+    }
+
+    pub async fn update_agent_tool(
+        &self,
+        tool: agent_tools::AgentTool,
+    ) -> agent_tools::UpdateOutcome {
+        let ctx = self.agent_tool_context();
+        if tool == agent_tools::AgentTool::Web {
+            let _one = self.0.resources.lock().await;
+            return tool.update(&ctx).await;
+        }
+        tool.update(&ctx).await
+    }
+
+    pub async fn set_web_access(&self, enabled: bool) -> Result<agent_tools::Status> {
+        let _one = self.0.resources.lock().await;
+        self.pi_setup(json!({"topic": "setWebAccess", "enabled": enabled}))
+            .await?;
+        agent_tools::AgentTool::Web
+            .status(&self.agent_tool_context())
+            .await
+    }
+
     /// The user's skills and extensions, after `change` if given. Chats pick changes up when their
     /// pi next starts.
     pub async fn resources(&self, change: Option<&pi_setup::Change>) -> Result<Value> {

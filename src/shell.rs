@@ -34,6 +34,7 @@ pub unsafe fn adopt_login_env() {
     if let Some(path) = augmented_path(
         std::env::var_os("PATH").as_deref(),
         std::env::var_os("XDG_BIN_HOME").as_deref(),
+        std::env::var_os("XDG_DATA_HOME").as_deref(),
         std::env::var_os("HOME").as_deref(),
     ) {
         // SAFETY: the caller promises there's only this thread.
@@ -44,6 +45,7 @@ pub unsafe fn adopt_login_env() {
 fn augmented_path(
     current: Option<&std::ffi::OsStr>,
     xdg_bin: Option<&std::ffi::OsStr>,
+    xdg_data: Option<&std::ffi::OsStr>,
     home: Option<&std::ffi::OsStr>,
 ) -> Option<std::ffi::OsString> {
     let mut dirs: Vec<PathBuf> = current
@@ -57,6 +59,13 @@ fn augmented_path(
     }
     if let Some(home) = home.filter(|h| !h.is_empty()) {
         extras.push(PathBuf::from(home).join(".local/bin"));
+    }
+    // Piron's pi installer puts a standalone Node.js here when none was installed; keep it as a
+    // fallback so `pi install` / `pi update` can run npm without a shell profile edit.
+    if let Some(dir) = xdg_data.filter(|d| !d.is_empty()) {
+        extras.push(PathBuf::from(dir).join("pi-node/current/bin"));
+    } else if let Some(home) = home.filter(|h| !h.is_empty()) {
+        extras.push(PathBuf::from(home).join(".local/share/pi-node/current/bin"));
     }
     let mut changed = false;
     for extra in extras {
@@ -139,13 +148,14 @@ mod tests {
     use super::augmented_path;
 
     #[test]
-    fn augmented_path_appends_missing_local_bin_without_duplicating() {
+    fn augmented_path_appends_missing_user_bins_without_duplicating() {
         let out = augmented_path(
             Some(OsStr::new("/usr/bin:/bin")),
             None,
+            None,
             Some(OsStr::new("/Users/alice")),
         )
-        .expect("appended ~/.local/bin");
+        .expect("appended user bin folders");
         let parts: Vec<PathBuf> = std::env::split_paths(&out).collect();
         assert_eq!(
             parts,
@@ -153,8 +163,9 @@ mod tests {
                 PathBuf::from("/usr/bin"),
                 PathBuf::from("/bin"),
                 PathBuf::from("/Users/alice/.local/bin"),
+                PathBuf::from("/Users/alice/.local/share/pi-node/current/bin"),
             ]
         );
-        assert!(augmented_path(Some(&out), None, Some(OsStr::new("/Users/alice"))).is_none());
+        assert!(augmented_path(Some(&out), None, None, Some(OsStr::new("/Users/alice"))).is_none());
     }
 }
