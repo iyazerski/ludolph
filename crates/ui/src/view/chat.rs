@@ -136,7 +136,7 @@ fn chat_body(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
                     why,
                     Fate::Ended {
                         attempts: 1,
-                        hint: false,
+                        hint: labels::is_auth_error(why),
                     },
                 ));
             }
@@ -418,27 +418,43 @@ fn error_row(page: &Existing, k: &Kit, key: &str, raw: &str, fate: Fate) -> El {
         .w_full()
         .gap(2.0)
         .child(row().w_full().child(head));
-    const NEXT: &str = "Send a message to try again.";
+    let auth = matches!(fate, Fate::Ended { hint: true, .. }) && labels::is_auth_error(raw);
+    let next = if auth {
+        "Check the API key or sign in again."
+    } else {
+        "Send a message to try again."
+    };
     let note = match fate {
         Fate::Ended {
             attempts: n @ 2..,
             hint: true,
-        } => Some(format!("Failed after {n} attempts. {NEXT}")),
+        } => Some(format!("Failed after {n} attempts. {next}")),
         Fate::Ended {
             attempts: n @ 2..,
             hint: false,
         } => Some(format!("Failed after {n} attempts.")),
-        Fate::Ended { hint: true, .. } => Some(NEXT.to_owned()),
+        Fate::Ended { hint: true, .. } => Some(next.to_owned()),
         _ => None,
     };
     if let Some(note) = note {
-        out = out.child(
+        let mut line = row().w_full().gap(4.0).pl(22.0).center_y().child(
             text(note)
                 .font(k.ty.small)
                 .color(k.c.text_faint)
                 .wrap()
-                .pl(22.0),
+                .shrink()
+                .min_w(0.0),
         );
+        if auth {
+            line = line.child(
+                Button::new("Open Model providers")
+                    .variant(ButtonVariant::GhostMuted)
+                    .control_size(ControlSize::Small)
+                    .on_press(State::open_providers)
+                    .build(k),
+            );
+        }
+        out = out.child(line);
     }
     if open {
         out = out.child(

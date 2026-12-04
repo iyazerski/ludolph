@@ -199,8 +199,8 @@ pub fn picker(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
                 .child(action(
                     k,
                     NEW,
-                    "New project",
-                    &icons::PLUS,
+                    "Open folder…",
+                    &icons::FOLDER_OPEN,
                     active == projects.len(),
                 ))
                 .child(action(

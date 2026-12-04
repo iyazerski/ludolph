@@ -2259,6 +2259,15 @@ fn drag_and_copy(ui: &mut rune::Runtime<State>, from: (f32, f32), to: (f32, f32)
 }
 
 fn single_message_ui(role: Role, source: &str) -> (tokio::runtime::Runtime, rune::Runtime<State>) {
+    message_ui(
+        role,
+        Part::Text {
+            text: source.into(),
+        },
+    )
+}
+
+fn message_ui(role: Role, part: Part) -> (tokio::runtime::Runtime, rune::Runtime<State>) {
     let (rt, mut ui) = runtime(1120.0, Window::Main);
     let mut chat = Existing::new("test".into(), None);
     chat.page = Some(vec![Message {
@@ -2267,9 +2276,7 @@ fn single_message_ui(role: Role, source: &str) -> (tokio::runtime::Runtime, rune
         created_at: 1_700_000_000_000,
         ended_at: 1_700_000_000_000,
         status: MessageStatus::Complete,
-        parts: vec![Part::Text {
-            text: source.into(),
-        }],
+        parts: vec![part],
     }]);
     ui.state.page = Page::Chat(Box::new(ChatPage::new(
         0,
@@ -2278,6 +2285,46 @@ fn single_message_ui(role: Role, source: &str) -> (tokio::runtime::Runtime, rune
     )));
     settle(&mut ui);
     (rt, ui)
+}
+
+#[test]
+fn failed_turns_point_bad_keys_to_model_providers() {
+    let error = |error: &str| Part::Error {
+        error: error.into(),
+        attempts: 1,
+    };
+    let (_rt, ui) = message_ui(Role::Assistant, error("503 no available server"));
+    let elements = ui.elements();
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Send a message to try again."))
+    );
+    assert!(
+        !elements
+            .iter()
+            .any(|e| e.label.as_deref() == Some("Open Model providers"))
+    );
+
+    let (_rt, mut ui) = message_ui(
+        Role::Assistant,
+        error("OpenAI API error (401): Incorrect API key provided: sk-proj-****-123."),
+    );
+    let elements = ui.elements();
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Check the API key or sign in again."))
+    );
+    let open = elements
+        .iter()
+        .find(|e| e.label.as_deref() == Some("Open Model providers"))
+        .unwrap();
+    click(&mut ui, open);
+    assert_eq!(
+        ui.state.settings_page().map(|p| p.section),
+        Some(Section::Providers)
+    );
 }
 
 #[test]

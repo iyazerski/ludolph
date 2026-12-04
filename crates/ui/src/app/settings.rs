@@ -431,6 +431,15 @@ impl State {
         self.open();
     }
 
+    pub fn open_providers(&mut self) {
+        if self.window == Window::Quick {
+            self.api.peer().update(|s, _| s.open_providers());
+            return self.hide();
+        }
+        self.open_settings();
+        self.show_settings_section(Section::Providers);
+    }
+
     pub fn show_settings_section(&mut self, section: Section) {
         let Some(page) = self.settings_page_mut() else {
             return;
