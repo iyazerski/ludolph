@@ -53,17 +53,7 @@ fn quick(s: &State, cx: &Cx<State>) -> El {
         Page::List | Page::Settings(_) => widgets::page(list::view(s, k), "list-page"),
         Page::Chat(page) => chat::view(s, page, k, &mut layer),
     };
-    dialogs::chat_dialog(s, k, &mut layer);
-    popup_menu(s, k, &mut layer);
-    if !s.engine_starting {
-        layer.extend(toast(s, k));
-    }
-    layer.extend(widgets::engine_starting_overlay(
-        s,
-        k,
-        cx.system_reduced_transparency(),
-        CORNER,
-    ));
+    overlays(s, k, cx, CORNER, &mut layer);
     // Rune drops the fill of an element that hosts a native material, so the tint goes on a child.
     let body = col()
         .key("window")
@@ -82,7 +72,21 @@ fn quick(s: &State, cx: &Cx<State>) -> El {
     rune_kit::root(body, layer)
 }
 
-pub(super) fn popup_menu(s: &State, k: &Kit, layer: &mut Vec<El>) {
+pub(super) fn overlays(s: &State, k: &Kit, cx: &Cx<State>, radius: f32, layer: &mut Vec<El>) {
+    dialogs::chat_dialog(s, k, layer);
+    popup_menu(s, k, layer);
+    if !s.engine_starting {
+        layer.extend(toast(s, k));
+    }
+    layer.extend(widgets::engine_starting_overlay(
+        s,
+        k,
+        cx.system_reduced_transparency(),
+        radius,
+    ));
+}
+
+fn popup_menu(s: &State, k: &Kit, layer: &mut Vec<El>) {
     if let Some(req) = &s.popup_menu {
         let _ = Menu::from_popup_menu(
             "popup-fallback",

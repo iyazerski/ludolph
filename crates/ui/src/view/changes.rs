@@ -1,9 +1,9 @@
-use rune::{El, Span, TextStyle, col, icon, rich, row, text};
+use rune::{El, TextStyle, col, icon, row, text};
 use rune_kit::diff::DiffView;
 use rune_kit::{IconButton, IconButtonVariant, Kit};
 
 use super::icons;
-use super::widgets::{busy, head, head_titles, hide_button};
+use super::widgets::{busy, diff_stats, head, head_titles, hide_button};
 use crate::app::{ChangeTarget, Changes, Existing, State, Window};
 use crate::data::TurnChanges;
 
@@ -16,12 +16,6 @@ pub fn button(k: &Kit, counts: &TurnChanges) -> El {
         1 => "1 file".to_owned(),
         n => format!("{n} files"),
     };
-    let stats = format!("+{} −{}", counts.additions, counts.deletions);
-    let plus = stats.find(' ').unwrap_or(stats.len());
-    let spans = vec![
-        Span::new(0, plus).color(k.c.success.fg),
-        Span::new(plus + 1, stats.len()).color(k.c.danger.fg),
-    ];
     let turn = counts.turn.clone();
     let face = row()
         .key("turn-changes")
@@ -43,10 +37,11 @@ pub fn button(k: &Kit, counts: &TurnChanges) -> El {
                 .truncate()
                 .min_w(0.0),
         )
-        .child(rich(stats, spans).font(TextStyle {
-            size: 11.0,
-            ..k.ty.mono
-        }))
+        .child(diff_stats(
+            k,
+            u64::from(counts.additions),
+            u64::from(counts.deletions),
+        ))
         .child(
             icon(&icons::CHEV_DOWN, 12.0)
                 .color(k.c.icon_faint)

@@ -2,7 +2,7 @@ use rune::{Cx, El, col, el, row, text};
 use rune_kit::shell::{SidebarToggle, SplitView, Toolbar};
 use rune_kit::{IconButton, IconButtonVariant, Kit};
 
-use super::{chat, dialogs, icons, settings, sidebar, theme, toast, widgets};
+use super::{chat, icons, settings, sidebar, theme, widgets};
 use crate::app::{ChatPage, Page, State};
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -21,17 +21,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         ),
         Page::List => (el(), Toolbar::new()),
     };
-    dialogs::chat_dialog(s, k, &mut layer);
-    super::popup_menu(s, k, &mut layer);
-    if !s.engine_starting {
-        layer.extend(toast(s, k));
-    }
-    layer.extend(widgets::engine_starting_overlay(
-        s,
-        k,
-        cx.system_reduced_transparency(),
-        0.0,
-    ));
+    super::overlays(s, k, cx, 0.0, &mut layer);
     let menu = match s.settings_page() {
         Some(page) => widgets::page(settings::sidebar(page, panels), "settings-menu"),
         None => widgets::page(sidebar::view(s, panels), "chats-menu"),
