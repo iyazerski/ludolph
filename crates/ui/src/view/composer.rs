@@ -6,7 +6,7 @@ use rune_kit::{
 
 use super::icons;
 use super::model_selector::{ModelSelector, model_options};
-use super::widgets::{busy, markdown_spans};
+use super::widgets::{busy, input_box, markdown_spans};
 use crate::app::{Catalog, ChatPage, Config, LEVELS_KEPT, Pick, Prep, SkillList, State, Voice};
 use crate::data::{Skill, levels_of};
 use crate::markup;
@@ -136,16 +136,12 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         .children(open_link)
         .children(dictate)
         .child(send);
-    let mut field_box = col()
+    let mut field_box = input_box(k)
         .key("composer-box")
-        .w_full()
         .gap(8.0)
         .px(12.0)
         .pt(12.0)
-        .pb(8.0)
-        .radius(16.0)
-        .fill(k.c.text_base.alpha(0.035))
-        .border(1.0, k.c.border_base);
+        .pb(8.0);
     if let Some(edit) = editing {
         let label = if edit.images == 0 {
             "Editing queued message".to_owned()

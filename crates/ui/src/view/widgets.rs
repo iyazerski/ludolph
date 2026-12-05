@@ -60,6 +60,15 @@ pub fn rise_into_view(el: El, shown: bool, show: impl Fn(&mut State) -> bool + '
         })
 }
 
+/// The chat composer's box, which multi-line editors share.
+pub fn input_box(k: &Kit) -> El {
+    col()
+        .w_full()
+        .radius(16.0)
+        .fill(k.c.text_base.alpha(0.035))
+        .border(1.0, k.c.border_base)
+}
+
 pub fn markdown_spans(k: &Kit, shades: Vec<(Range<usize>, Shade)>) -> Vec<Span> {
     shades
         .into_iter()

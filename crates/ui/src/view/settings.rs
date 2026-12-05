@@ -1188,6 +1188,7 @@ fn instructions(page: &SettingsPage, k: &Kit) -> El {
         .spans(markdown_spans(k, shades))
         .label("Instructions")
         .placeholder("Use uv for Python.\nRun the tests before you commit.")
+        .plain()
         .width(None)
         .rows(14)
         .max_height(480.0)
@@ -1206,8 +1207,11 @@ fn instructions(page: &SettingsPage, k: &Kit) -> El {
             }
             save
         })
-        .build(k)
-        .key("instructions-text");
+        .build(k);
+    let area = widgets::input_box(k)
+        .key("instructions-text")
+        .padding(4.0)
+        .child(area);
     let changed = editor.changed();
     let status = match &editor.error {
         Some(why) => line(k, why.clone(), k.c.danger.fg),
