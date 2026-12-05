@@ -376,13 +376,6 @@ impl Engine {
         if let Err(e) = login::apply(&config.home, config.app.as_deref(), settings.open_at_login) {
             eprintln!("login item: {e:#}");
         }
-        // `turns` held patches, which `changes` replaced.
-        match std::fs::remove_dir_all(config.state_dir.join("turns")) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                eprintln!("removing the old turn changes: {e}");
-            }
-            _ => {}
-        }
         let turns = Arc::new(Turns::new(config.state_dir.join("changes"))?);
         // The engine's folder has no `.pi` settings to change the list.
         let catalog = Catalog::new(
@@ -793,18 +786,19 @@ impl Engine {
     async fn finish_run(&self, id: &str) {
         let target = {
             let mut state = self.state();
-            match state.chats.get_mut(id) {
-                Some(chat) if chat.run.as_ref().is_some_and(|run| run.settled) => {
-                    let run = chat.run.as_ref().expect("checked above");
-                    match run.key {
-                        Some(key) => Some((run.before.clone(), key)),
-                        None => {
-                            chat.run = None;
-                            None
-                        }
+            if let Some(chat) = state.chats.get_mut(id)
+                && let Some(run) = &chat.run
+                && run.settled
+            {
+                match run.key {
+                    Some(key) => Some((run.before.clone(), key)),
+                    None => {
+                        chat.run = None;
+                        None
                     }
                 }
-                _ => None,
+            } else {
+                None
             }
         };
         let Some((before, key)) = target else {
@@ -1187,17 +1181,14 @@ impl Engine {
             setup,
             agent_tools::Setup::Done(agent_tools::Status::Disabled)
         ) {
-            return match self
-                .pi_setup(json!({"topic": "setWebAccess", "enabled": true}))
-                .await
+            return match async {
+                self.pi_setup(json!({"topic": "setWebAccess", "enabled": true}))
+                    .await?;
+                tool.status(&ctx).await
+            }
+            .await
             {
-                Ok(_) => match tool.status(&ctx).await {
-                    Ok(status) => agent_tools::Setup::Done(status),
-                    Err(e) => agent_tools::Setup::Failed {
-                        error: format!("{e:#}"),
-                        log: None,
-                    },
-                },
+                Ok(status) => agent_tools::Setup::Done(status),
                 Err(e) => agent_tools::Setup::Failed {
                     error: format!("{e:#}"),
                     log: None,
@@ -2125,9 +2116,7 @@ impl Engine {
                         if let Some(path) = file_of(index, id, chat.draft.as_ref()) {
                             index.refresh_file(&path)?;
                         }
-                        if let Some(running) = chat.process.as_mut() {
-                            running.live.clear_messages();
-                        }
+                        running.live.clear_messages();
                         list_changed = true;
                         view_changed = true;
                     }
