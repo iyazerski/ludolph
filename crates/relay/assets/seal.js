@@ -84,7 +84,7 @@ const Seal = (() => {
   });
 
   return {
-    aad, derive, seal, open,
+    aad, b64, derive, seal, open,
     async link(machine, secret) {
       const { phone, key } = await derive(secret);
       await request((await store("readwrite")).put({ machine, phone, key }));

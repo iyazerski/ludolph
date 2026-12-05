@@ -92,7 +92,7 @@ self.addEventListener("pushsubscriptionchange", event => {
       body: JSON.stringify(body),
     });
     const { publicKey } = await (await post("/push/key", {})).json();
-    const key = Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+    const key = Seal.b64.decode(publicKey);
     const sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
     const phones = (await Seal.links()).map(l => l.phone);
     await post("/push/subscribe", { ...sub.toJSON(), phones });

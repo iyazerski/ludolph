@@ -38,7 +38,7 @@ for (const [name, outcomes, accepted] of [
       if (outcome !== "ok" && outcome !== "pending") {
         return Response.json({ error: outcome }, { status: 503 });
       }
-      const nonce = Uint8Array.from(atob(data.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)).slice(1, 13);
+      const nonce = seal.b64.decode(data).slice(1, 13);
       const result = outcome === "pending" ? { pending: true } : { ok: { delivery: "run" } };
       const sealed = await seal.seal(link.key, seal.aad.reply(nonce), JSON.stringify(result));
       return Response.json({ sealed: sealed.data });
