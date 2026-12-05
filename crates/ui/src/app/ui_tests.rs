@@ -69,6 +69,53 @@ fn click(runtime: &mut Runtime<State>, element: &ElementInfo) {
     settle(runtime);
 }
 
+fn by_key<'a>(elements: &'a [ElementInfo], key: &str) -> Option<&'a ElementInfo> {
+    elements.iter().find(|e| e.key.as_deref() == Some(key))
+}
+
+fn has_label(elements: &[ElementInfo], label: &str) -> bool {
+    elements.iter().any(|e| e.label.as_deref() == Some(label))
+}
+
+fn has_text(elements: &[ElementInfo], text: &str) -> bool {
+    elements.iter().any(|e| e.text.as_deref() == Some(text))
+}
+
+fn click_key(ui: &mut Runtime<State>, key: &str) {
+    let el = by_key(&ui.elements(), key)
+        .unwrap_or_else(|| panic!("missing element with key {key:?}"))
+        .clone();
+    click(ui, &el);
+}
+
+fn click_label(ui: &mut Runtime<State>, label: &str) {
+    let el = ui
+        .elements()
+        .into_iter()
+        .find(|e| e.label.as_deref() == Some(label))
+        .unwrap_or_else(|| panic!("missing element with label {label:?}"));
+    click(ui, &el);
+}
+
+fn test_settings() -> crate::data::Settings {
+    crate::data::Settings {
+        sidecar_model: None,
+        notify: crate::data::Notify::Away,
+        open_at_login: false,
+        expand_tools: false,
+        send_behavior: crate::data::SendBehavior::Queue,
+        tool_routing: true,
+        background_jobs: true,
+        second_opinion: false,
+        second_opinion_reviewers: vec![],
+        browser_use: false,
+        computer_use: false,
+        gui_model: None,
+        gui_thinking: None,
+        chat_models: vec![],
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn setup_explains_engine_consent_and_pi_steps() {
@@ -107,7 +154,7 @@ fn setup_explains_engine_consent_and_pi_steps() {
 
 #[test]
 fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
-    use crate::data::{Account, Notify, SendBehavior, Settings, ToolStatus, ToolStatuses};
+    use crate::data::{Account, Settings, ToolStatus, ToolStatuses};
     use crate::setup::{PiInfo, Status};
 
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
@@ -125,7 +172,7 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
         "Skip",
     ] {
         assert!(
-            elements.iter().any(|e| e.label.as_deref() == Some(label)),
+            has_label(&elements, label),
             "missing step 1 button: {label}"
         );
     }
@@ -137,55 +184,23 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
         });
         s.engine_changed(EngineState::Up);
         let tour = s.setup.tour.as_mut().unwrap();
+        let account = |provider: &str, name: &str, oauth: bool| Account {
+            provider: provider.into(),
+            name: name.into(),
+            oauth,
+            api_key: true,
+            source: None,
+            label: None,
+        };
         tour.settings.accounts.list = Some(Ok(vec![
-            Account {
-                provider: "anthropic".into(),
-                name: "Anthropic".into(),
-                oauth: true,
-                api_key: true,
-                source: None,
-                label: None,
-            },
-            Account {
-                provider: "google".into(),
-                name: "Google".into(),
-                oauth: false,
-                api_key: true,
-                source: None,
-                label: None,
-            },
-            Account {
-                provider: "openai".into(),
-                name: "OpenAI".into(),
-                oauth: true,
-                api_key: true,
-                source: None,
-                label: None,
-            },
-            Account {
-                provider: "openrouter".into(),
-                name: "OpenRouter".into(),
-                oauth: true,
-                api_key: true,
-                source: None,
-                label: None,
-            },
+            account("anthropic", "Anthropic", true),
+            account("google", "Google", false),
+            account("openai", "OpenAI", true),
+            account("openrouter", "OpenRouter", true),
         ]));
         tour.settings.settings = Some(Settings {
-            sidecar_model: None,
-            notify: Notify::Away,
-            open_at_login: false,
-            expand_tools: false,
-            send_behavior: SendBehavior::Queue,
-            tool_routing: true,
-            background_jobs: true,
             second_opinion: true,
-            second_opinion_reviewers: Vec::new(),
-            browser_use: false,
-            computer_use: false,
-            gui_model: None,
-            gui_thinking: None,
-            chat_models: Vec::new(),
+            ..test_settings()
         });
         tour.settings.tools.status = Some(ToolStatuses {
             web: ToolStatus::Missing,
@@ -199,17 +214,8 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
         Some(TourStep::Accounts)
     );
     let elements = ui.elements();
-    assert!(
-        elements
-            .iter()
-            .any(|e| e.text.as_deref() == Some("Sign in to a provider"))
-    );
-    let featured_y = |key: &str| {
-        elements
-            .iter()
-            .find(|e| e.key.as_deref() == Some(key))
-            .map(|e| e.rect[1])
-    };
+    assert!(has_text(&elements, "Sign in to a provider"));
+    let featured_y = |key: &str| by_key(&elements, key).map(|e| e.rect[1]);
     let (openai_y, anthropic_y, google_y) = (
         featured_y("featured-provider-openai").expect("OpenAI shown up front"),
         featured_y("featured-provider-anthropic").expect("Anthropic shown up front"),
@@ -217,51 +223,25 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
     );
     assert!(openai_y < anthropic_y && anthropic_y < google_y);
     assert!(
-        elements
-            .iter()
-            .any(|e| e.label.as_deref() == Some("Other providers")),
+        has_label(&elements, "Other providers"),
         "other providers picker shown below featured providers"
     );
 
-    let next = elements
-        .iter()
-        .find(|e| e.label.as_deref() == Some("Continue"))
-        .unwrap()
-        .clone();
-    click(&mut ui, &next);
+    click_label(&mut ui, "Continue");
     assert_eq!(
         ui.state.setup.tour.as_ref().map(|t| t.step),
         Some(TourStep::AgentTools)
     );
     let elements = ui.elements();
+    assert!(has_text(&elements, "Enable agent tools"));
+    assert!(has_text(&elements, "Tool routing"));
+    assert!(has_text(&elements, "Background jobs"));
     assert!(
-        elements
-            .iter()
-            .any(|e| e.text.as_deref() == Some("Enable agent tools"))
-    );
-    assert!(
-        elements
-            .iter()
-            .any(|e| e.text.as_deref() == Some("Tool routing"))
-    );
-    assert!(
-        elements
-            .iter()
-            .any(|e| e.text.as_deref() == Some("Background jobs"))
-    );
-    assert!(
-        !elements
-            .iter()
-            .any(|e| e.text.as_deref() == Some("Second opinion")),
+        !has_text(&elements, "Second opinion"),
         "Second opinion stays hidden during onboarding"
     );
 
-    let finish = elements
-        .iter()
-        .find(|e| e.label.as_deref() == Some("Start chatting"))
-        .unwrap()
-        .clone();
-    click(&mut ui, &finish);
+    click_label(&mut ui, "Start chatting");
     assert!(ui.state.setup.tour.is_none());
     assert_eq!(ui.state.prefs.borrow().onboarding_done, Some(true));
 }
@@ -1450,25 +1430,6 @@ fn pages_swap_without_showing_through_or_sliding() {
     }
 }
 
-fn test_settings() -> crate::data::Settings {
-    crate::data::Settings {
-        sidecar_model: None,
-        notify: crate::data::Notify::Away,
-        open_at_login: false,
-        expand_tools: false,
-        send_behavior: crate::data::SendBehavior::Queue,
-        tool_routing: true,
-        background_jobs: true,
-        second_opinion: false,
-        second_opinion_reviewers: vec![],
-        browser_use: false,
-        computer_use: false,
-        gui_model: None,
-        gui_thinking: None,
-        chat_models: vec![],
-    }
-}
-
 #[test]
 fn adding_a_provider_shows_its_card_with_the_ways_to_sign_in() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
@@ -1487,36 +1448,25 @@ fn adding_a_provider_shows_its_card_with_the_ways_to_sign_in() {
         }]));
     });
     settle(&mut ui);
-    let find = |ui: &Runtime<State>, key: &str| {
-        ui.elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some(key))
-    };
+    assert!(has_text(
+        &ui.elements(),
+        "No providers yet. Add one to start chatting."
+    ));
+    click_key(&mut ui, "add-provider");
+    click_key(&mut ui, "provider-option-google");
+    let elements = ui.elements();
+    assert!(by_key(&elements, "provider-pending").is_some());
     assert!(
-        ui.elements()
-            .iter()
-            .any(|e| e.text.as_deref() == Some("No providers yet. Add one to start chatting."))
-    );
-    let add = find(&ui, "add-provider").expect("a button adds a provider");
-    click(&mut ui, &add);
-    let google = find(&ui, "provider-option-google").expect("the button opens the provider list");
-    click(&mut ui, &google);
-    assert!(find(&ui, "provider-pending").is_some());
-    assert!(
-        find(&ui, "add-provider").is_none(),
+        by_key(&elements, "add-provider").is_none(),
         "one provider is added at a time"
     );
-    let elements = ui.elements();
     for way in ["Sign in", "Use API key"] {
-        assert!(elements.iter().any(|e| e.label.as_deref() == Some(way)));
+        assert!(has_label(&elements, way));
     }
-    let cancel = elements
-        .iter()
-        .find(|e| e.label.as_deref() == Some("Cancel adding Google"))
-        .unwrap();
-    click(&mut ui, cancel);
-    assert!(find(&ui, "provider-pending").is_none());
-    assert!(find(&ui, "add-provider").is_some());
+    click_label(&mut ui, "Cancel adding Google");
+    let elements = ui.elements();
+    assert!(by_key(&elements, "provider-pending").is_none());
+    assert!(by_key(&elements, "add-provider").is_some());
 }
 
 #[test]
