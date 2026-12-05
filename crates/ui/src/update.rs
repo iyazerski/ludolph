@@ -7,6 +7,7 @@ mod signed;
 #[cfg(windows)]
 mod windows;
 
+use std::fmt::Write as _;
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
@@ -67,24 +68,27 @@ pub fn bug_report_page(pi: Option<&str>) -> String {
         query(crate::VERSION)
     );
     if let Some(pi) = pi {
-        url.push_str(&format!("&pi={}", query(pi)));
+        let _ = write!(url, "&pi={}", query(pi));
     }
     if let Some(macos) = macos_version() {
-        url.push_str(&format!("&macos={}", query(&macos)));
+        let _ = write!(url, "&macos={}", query(&macos));
     }
     url
 }
 
 fn query(value: &str) -> String {
-    value
-        .bytes()
-        .map(|b| match b {
+    let mut out = String::with_capacity(value.len());
+    for b in value.bytes() {
+        match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' | b'_' | b'~' => {
-                char::from(b).to_string()
+                out.push(char::from(b));
             }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
+            _ => {
+                let _ = write!(out, "%{b:02X}");
+            }
+        }
+    }
+    out
 }
 
 fn macos_version() -> Option<String> {

@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use rune::color::hex;
 use rune::{
     Color, Cycle, El, ScrollSpec, Span, Spring, SpringPair, TextStyle, Transition, col, el, icon,
-    row, text, tok,
+    rich, row, text, tok,
 };
 use rune_kit::{IconButton, IconButtonVariant, Kit, ScrollBar, ScrollBarStyle};
 
@@ -187,6 +187,22 @@ pub fn busy(size: f32, k: &Kit) -> El {
         .gap(side * 0.3)
         .center_y()
         .children(dots)
+}
+
+pub fn diff_stats(k: &Kit, additions: u64, deletions: u64) -> El {
+    let stats = format!("+{additions} −{deletions}");
+    let split = stats.find(' ').unwrap_or(stats.len());
+    rich(
+        stats.clone(),
+        vec![
+            Span::new(0, split).color(k.c.success.fg),
+            Span::new(split + 1, stats.len()).color(k.c.danger.fg),
+        ],
+    )
+    .font(TextStyle {
+        size: 11.0,
+        ..k.ty.mono
+    })
 }
 
 pub fn faint(k: &Kit, s: impl Into<String>) -> El {

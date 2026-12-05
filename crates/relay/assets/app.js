@@ -470,10 +470,7 @@ const seen = {
   },
 };
 
-const b64 = {
-  decode: s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)),
-  encode: buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
-};
+const { b64 } = Seal;
 
 async function createPasskey(pair) {
   const { flow, options } = await post("/auth/register/start", { pair });
@@ -697,28 +694,36 @@ function toast({ title, body = "", kind = "info", onclick, timeout = 3800 }) {
 }
 
 let openSheetClose = null;
-function sheet(build) {
-  // The new sheet takes the open one's history entry, so Back still closes one sheet.
+function openOverlay(panel, { delay, keepFirst = false, onClose, build }) {
+  // The new overlay takes the open one's history entry, so Back still closes one.
   const replacing = Boolean(openSheetClose);
   openSheetClose?.(true);
   const root = $("#sheet-root");
   const scrim = h("div", { class: "scrim", onclick: () => close() });
-  const panel = h("div", { class: "sheet glass", role: "dialog" }, h("div", { class: "grab" }));
   let closed = false;
   const close = (fromHistory = false) => {
     if (closed) return;
     closed = true;
     openSheetClose = null;
+    onClose?.();
     for (const el of [scrim, panel]) { el.style.animation = ""; el.classList.add("out"); }
-    setTimeout(() => { scrim.remove(); panel.remove(); }, 230);
+    setTimeout(() => { scrim.remove(); panel.remove(); }, delay);
     if (!fromHistory && history.state?.sheet) history.back();
   };
-  const fill = content => panel.replaceChildren(panel.firstChild, ...[content].flat().filter(c => c != null && c !== false));
+  const fill = content => {
+    const items = [content].flat().filter(c => c != null && c !== false);
+    panel.replaceChildren(...(keepFirst ? [panel.firstChild, ...items] : items));
+  };
   fill(build(close, fill));
   root.append(scrim, panel);
   if (replacing) history.replaceState({ sheet: true }, "");
   else history.pushState({ sheet: true }, "");
   openSheetClose = close;
+  return close;
+}
+function sheet(build) {
+  const panel = h("div", { class: "sheet glass", role: "dialog" }, h("div", { class: "grab" }));
+  const close = openOverlay(panel, { delay: 230, keepFirst: true, build });
   let startY = null;
   panel.addEventListener("touchstart", e => { if (panel.scrollTop <= 0) startY = e.touches[0].clientY; }, { passive: true });
   panel.addEventListener("touchmove", e => {
@@ -737,10 +742,6 @@ function sheet(build) {
   return close;
 }
 function popover(anchor, cls, build) {
-  const replacing = Boolean(openSheetClose);
-  openSheetClose?.(true);
-  const root = $("#sheet-root");
-  const scrim = h("div", { class: "scrim", onclick: () => close() });
   const panel = h("div", { class: `${cls} glass`, role: "dialog" });
   const rect = anchor?.getBoundingClientRect?.();
   if (rect && rect.height > 0 && window.innerHeight > 0) {
@@ -751,24 +752,9 @@ function popover(anchor, cls, build) {
     panel.style.right = "auto";
     panel.style.margin = "0";
   }
-  let closed = false;
   const onKey = e => { if (e.key === "Escape") close(); };
-  const close = (fromHistory = false) => {
-    if (closed) return;
-    closed = true;
-    openSheetClose = null;
-    window.removeEventListener("keydown", onKey);
-    for (const el of [scrim, panel]) { el.style.animation = ""; el.classList.add("out"); }
-    setTimeout(() => { scrim.remove(); panel.remove(); }, 180);
-    if (!fromHistory && history.state?.sheet) history.back();
-  };
-  const fill = content => panel.replaceChildren(...[content].flat().filter(c => c != null && c !== false));
-  fill(build(close, fill));
-  root.append(scrim, panel);
+  const close = openOverlay(panel, { delay: 180, onClose: () => window.removeEventListener("keydown", onKey), build });
   window.addEventListener("keydown", onKey);
-  if (replacing) history.replaceState({ sheet: true }, "");
-  else history.pushState({ sheet: true }, "");
-  openSheetClose = close;
   return close;
 }
 window.addEventListener("popstate", () => openSheetClose?.(true));

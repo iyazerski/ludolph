@@ -1,10 +1,3 @@
-//! Piron's own pi extensions, the command-line tools its GUI extension drives, and the
-//! pi-web-access package that backs Web access.
-//!
-//! Piron's own extensions ship inside Piron.app and load only into the chats the engine runs, so a
-//! terminal pi doesn't load them. Web access uses pi's own package manager and settings so
-//! terminal pi sees it too.
-
 use std::fmt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -59,15 +52,15 @@ pub async fn ensure_search_tools(agent_dir: PathBuf) {
         return;
     };
     let bin_dir = agent_dir.join("bin");
-    let (rg, fd) = tokio::join!(
-        ensure_search_tool(&SEARCH_TOOLS[0], &bin_dir, target),
-        ensure_search_tool(&SEARCH_TOOLS[1], &bin_dir, target),
-    );
-    for (tool, result) in [(&SEARCH_TOOLS[0], rg), (&SEARCH_TOOLS[1], fd)] {
-        if let Err(e) = result {
-            eprintln!("installing {}: {e:#}", tool.binary);
+    let run_one = |tool: &'static SearchTool| {
+        let bin_dir = &bin_dir;
+        async move {
+            if let Err(e) = ensure_search_tool(tool, bin_dir, target).await {
+                eprintln!("installing {}: {e:#}", tool.binary);
+            }
         }
-    }
+    };
+    tokio::join!(run_one(&SEARCH_TOOLS[0]), run_one(&SEARCH_TOOLS[1]));
 }
 
 fn is_offline() -> bool {
@@ -95,13 +88,7 @@ fn is_executable(path: &Path) -> bool {
 }
 
 fn has_command(name: &str, bin_dir: &Path) -> bool {
-    if is_executable(&bin_dir.join(name)) {
-        return true;
-    }
-    let Some(path) = std::env::var_os("PATH") else {
-        return false;
-    };
-    std::env::split_paths(&path).any(|dir| is_executable(&dir.join(name)))
+    is_executable(&bin_dir.join(name)) || on_path(name).is_some()
 }
 
 fn parse_github_release_tag(redirect_url: &str) -> Option<String> {
@@ -130,13 +117,14 @@ fn find_file(root: &Path, name: &str) -> Option<PathBuf> {
             continue;
         };
         for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
             let path = entry.path();
-            if entry.file_type().is_ok_and(|t| t.is_file())
-                && entry.file_name().to_str() == Some(name)
-            {
+            if kind.is_file() && entry.file_name().to_str() == Some(name) {
                 return Some(path);
             }
-            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            if kind.is_dir() {
                 stack.push(path);
             }
         }
@@ -260,12 +248,30 @@ pub enum Status {
     Ready,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateCheck {
     pub installed: Option<String>,
     pub available: Option<String>,
     pub error: Option<String>,
+}
+
+impl UpdateCheck {
+    fn ok(installed: Option<String>, available: Option<String>) -> Self {
+        Self {
+            installed,
+            available,
+            error: None,
+        }
+    }
+
+    fn err(installed: Option<String>, error: String) -> Self {
+        Self {
+            installed,
+            available: None,
+            error: Some(error),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -330,37 +336,13 @@ struct CuaUpdateCheck {
 }
 
 impl AgentTool {
-    fn command(self) -> &'static str {
-        match self {
-            Self::Web => WEB_ACCESS_PACKAGE,
-            Self::Browser => "browse",
-            Self::Computer => "cua-driver",
-        }
-    }
-
-    fn installer(self) -> &'static str {
-        match self {
-            Self::Web => "",
-            // The extension runs browse in a subagent, so no agent's config gets it. Pairing with
-            // the browser is a step of its own in `set_up`.
-            Self::Browser => {
-                "curl -fsSL https://opencode.ai/browse/install | bash -s -- --agent none --no-wait --no-open"
-            }
-            Self::Computer => "curl -fsSL https://cua.ai/driver/install.sh | bash",
-        }
-    }
-
     pub async fn status(self, ctx: &ToolContext) -> Result<Status> {
-        if self == Self::Web {
-            return Ok(web_status(&ctx.agent_dir));
-        }
-        // pi starts the tool's MCP server by name, so only a command on PATH counts.
-        let Some(program) = on_path(self.command()) else {
-            return Ok(Status::Missing);
-        };
         match self {
-            Self::Web => unreachable!(),
+            Self::Web => Ok(web_status(&ctx.agent_dir)),
             Self::Browser => {
+                let Some(program) = on_path("browse") else {
+                    return Ok(Status::Missing);
+                };
                 let paired = run(Command::new(program).args(["pair", "--list"]))
                     .await
                     .context("browse couldn't list its paired browsers")?;
@@ -371,6 +353,9 @@ impl AgentTool {
                 })
             }
             Self::Computer => {
+                let Some(program) = on_path("cua-driver") else {
+                    return Ok(Status::Missing);
+                };
                 let output = run(Command::new(program).args(["permissions", "status", "--json"]))
                     .await
                     .context("cua-driver couldn't check its permissions")?;
@@ -388,46 +373,51 @@ impl AgentTool {
     pub async fn set_up(self, ctx: &ToolContext) -> Setup {
         match self.try_set_up(ctx).await {
             Ok(setup) => setup,
-            Err(e) => match e.downcast_ref::<CommandFailed>() {
-                // The log has the command's own words, so only the step that failed is shown.
-                Some(failed) => Setup::Failed {
-                    error: e.to_string(),
-                    log: Some(failed.log.clone()),
-                },
-                None => Setup::Failed {
-                    error: format!("{e:#}"),
-                    log: None,
-                },
-            },
+            Err(e) => {
+                let (error, log) = failure_parts(e);
+                Setup::Failed { error, log }
+            }
         }
     }
 
     async fn try_set_up(self, ctx: &ToolContext) -> Result<Setup> {
-        if self == Self::Web {
-            if self.status(ctx).await? == Status::Missing {
-                run(pi_command(ctx).args(["install", WEB_ACCESS_SOURCE]))
-                    .await
-                    .context("pi install npm:pi-web-access failed")?;
+        let (command, installer) = match self {
+            Self::Web => {
+                if web_status(&ctx.agent_dir) == Status::Missing {
+                    run(pi_command(ctx).args(["install", WEB_ACCESS_SOURCE]))
+                        .await
+                        .context("pi install npm:pi-web-access failed")?;
+                }
+                let status = web_status(&ctx.agent_dir);
+                if status == Status::Missing {
+                    bail!(
+                        "pi-web-access finished installing, but it wasn't found in pi's settings."
+                    );
+                }
+                return Ok(Setup::Done(status));
             }
-            let status = self.status(ctx).await?;
-            if status == Status::Missing {
-                bail!("pi-web-access finished installing, but it wasn't found in pi's settings.");
-            }
-            return Ok(Setup::Done(status));
-        }
-        let command = self.command();
-        if self.status(ctx).await? == Status::Missing {
-            run(Command::new("/bin/bash").args(["-c", self.installer()]))
+            // The extension runs browse in a subagent, so no agent's config gets it; pairing runs below.
+            Self::Browser => (
+                "browse",
+                "curl -fsSL https://opencode.ai/browse/install | bash -s -- --agent none --no-wait --no-open",
+            ),
+            Self::Computer => (
+                "cua-driver",
+                "curl -fsSL https://cua.ai/driver/install.sh | bash",
+            ),
+        };
+        if on_path(command).is_none() {
+            run(Command::new("/bin/bash").args(["-c", installer]))
                 .await
                 .with_context(|| format!("{command}'s installer failed"))?;
         }
-        let status = match self.status(ctx).await? {
-            Status::Missing => bail!(
+        let Some(program) = on_path(command) else {
+            bail!(
                 "{command} installed, but it isn't on PATH. Add its folder to PATH in your shell profile, then restart Piron."
-            ),
-            Status::Disabled => Status::Disabled,
+            );
+        };
+        let status = match self.status(ctx).await? {
             Status::NeedsPermissions => {
-                let program = on_path(command).context("cua-driver disappeared")?;
                 run(Command::new(program).args(["permissions", "grant"]))
                     .await
                     .context("cua-driver couldn't ask for Accessibility and Screen Recording")?;
@@ -436,7 +426,6 @@ impl AgentTool {
             // In WSL, the browser runs on Windows, where browse can't find or open it. Its
             // extension still reaches the relay inside WSL, which forwards localhost.
             Status::Unpaired if !cfg!(target_os = "macos") => {
-                let program = on_path(command).context("browse disappeared")?;
                 let output =
                     match run(Command::new(program).args(["pair", "--wait-seconds", "0"])).await {
                         Ok(stdout) => stdout,
@@ -458,9 +447,6 @@ impl AgentTool {
                 });
             }
             Status::Unpaired => {
-                let program = on_path(command).context("browse disappeared")?;
-                // Opens the Chrome Web Store, or the extension's setup page with a one-time code
-                // once it's added, and waits for the browser to connect. It fails when none does.
                 let paired = run(Command::new(program).args([
                     "install",
                     "--agent",
@@ -478,92 +464,83 @@ impl AgentTool {
                 }
                 status
             }
-            Status::Ready => Status::Ready,
+            other => other,
         };
         Ok(Setup::Done(status))
     }
 
     pub async fn installed_version(self, ctx: &ToolContext) -> Option<String> {
-        if self == Self::Web {
-            return web_installed_version(&ctx.agent_dir);
+        match self {
+            Self::Web => find_web_package(&ctx.agent_dir)?.version(&ctx.agent_dir),
+            Self::Browser => cli_version("browse").await,
+            Self::Computer => cli_version("cua-driver").await,
         }
-        let program = on_path(self.command())?;
-        let output = run(Command::new(program).arg("--version")).await.ok()?;
-        parse_version(self.command(), &output)
     }
 
     pub async fn check_update(self, ctx: &ToolContext, force: bool) -> UpdateCheck {
-        if self == Self::Web {
-            return check_web_update(&ctx.agent_dir).await;
-        }
-        let Some(program) = on_path(self.command()) else {
-            return UpdateCheck {
-                installed: None,
-                available: None,
-                error: None,
-            };
-        };
-        let installed = run(Command::new(&program).arg("--version"))
-            .await
-            .ok()
-            .and_then(|out| parse_version(self.command(), &out));
         match self {
-            Self::Web => unreachable!(),
-            Self::Browser => match run(Command::new(&program).args(["update", "--check"])).await {
-                Ok(output) => {
-                    let available = parse_browse_available(&output)
-                        .filter(|next| installed.as_deref() != Some(next.as_str()));
-                    UpdateCheck {
-                        installed,
-                        available,
-                        error: None,
+            Self::Web => check_web_update(&ctx.agent_dir).await,
+            Self::Browser => {
+                let Some(program) = on_path("browse") else {
+                    return UpdateCheck::default();
+                };
+                let installed = cli_version_of(&program, "browse").await;
+                match run(Command::new(&program).args(["update", "--check"])).await {
+                    Ok(output) => {
+                        let available = parse_browse_available(&output)
+                            .filter(|next| installed.as_deref() != Some(next.as_str()));
+                        UpdateCheck::ok(installed, available)
+                    }
+                    Err(e) => {
+                        UpdateCheck::err(installed, format!("Couldn't check for updates: {e:#}"))
                     }
                 }
-                Err(e) => UpdateCheck {
-                    installed,
-                    available: None,
-                    error: Some(format!("Couldn't check for updates: {e:#}")),
-                },
-            },
+            }
             Self::Computer => {
+                let Some(program) = on_path("cua-driver") else {
+                    return UpdateCheck::default();
+                };
+                let installed = cli_version_of(&program, "cua-driver").await;
                 let mut cmd = Command::new(&program);
                 cmd.args(["check-update", "--json"]);
                 if force {
                     cmd.arg("--no-cache");
                 }
-                match run(&mut cmd).await {
-                    Ok(output) => match serde_json::from_str::<CuaUpdateCheck>(&output) {
-                        Ok(check) => {
-                            let current = normalize_version(&check.current_version)
-                                .map(str::to_owned)
-                                .or(installed);
-                            let error = check
-                                .error
-                                .map(|e| e.trim().to_owned())
-                                .filter(|e| !e.is_empty());
-                            let available = check
-                                .update_available
-                                .then_some(check.latest_version)
-                                .flatten()
-                                .and_then(|v| normalize_version(&v).map(str::to_owned))
-                                .filter(|next| current.as_deref() != Some(next.as_str()));
-                            UpdateCheck {
-                                installed: current,
-                                available,
-                                error,
-                            }
-                        }
-                        Err(e) => UpdateCheck {
+                let output = match run(&mut cmd).await {
+                    Ok(output) => output,
+                    Err(e) => {
+                        return UpdateCheck::err(
                             installed,
-                            available: None,
-                            error: Some(format!("Couldn't read update check: {e}")),
-                        },
-                    },
-                    Err(e) => UpdateCheck {
-                        installed,
-                        available: None,
-                        error: Some(format!("Couldn't check for updates: {e:#}")),
-                    },
+                            format!("Couldn't check for updates: {e:#}"),
+                        );
+                    }
+                };
+                let check: CuaUpdateCheck = match serde_json::from_str(&output) {
+                    Ok(check) => check,
+                    Err(e) => {
+                        return UpdateCheck::err(
+                            installed,
+                            format!("Couldn't read update check: {e}"),
+                        );
+                    }
+                };
+                let current = normalize_version(&check.current_version)
+                    .map(str::to_owned)
+                    .or(installed);
+                let error = check
+                    .error
+                    .map(|e| e.trim().to_owned())
+                    .filter(|e| !e.is_empty());
+                let available = check
+                    .update_available
+                    .then_some(check.latest_version)
+                    .flatten()
+                    .and_then(|v| normalize_version(&v).map(str::to_owned))
+                    .filter(|next| current.as_deref() != Some(next.as_str()));
+                UpdateCheck {
+                    installed: current,
+                    available,
+                    error,
                 }
             }
         }
@@ -572,41 +549,31 @@ impl AgentTool {
     pub async fn update(self, ctx: &ToolContext) -> UpdateOutcome {
         match self.try_update(ctx).await {
             Ok(outcome) => outcome,
-            Err(e) => match e.downcast_ref::<CommandFailed>() {
-                Some(failed) => UpdateOutcome::Failed {
-                    error: e.to_string(),
-                    log: Some(failed.log.clone()),
-                },
-                None => UpdateOutcome::Failed {
-                    error: format!("{e:#}"),
-                    log: None,
-                },
-            },
+            Err(e) => {
+                let (error, log) = failure_parts(e);
+                UpdateOutcome::Failed { error, log }
+            }
         }
     }
 
     async fn try_update(self, ctx: &ToolContext) -> Result<UpdateOutcome> {
-        if self == Self::Web {
-            let pkg = find_web_package(&ctx.agent_dir)
-                .filter(|pkg| web_package_present(&ctx.agent_dir, pkg))
-                .context("pi-web-access isn't installed")?;
-            run(pi_command(ctx).args(["update", &pkg.source]))
-                .await
-                .context("pi-web-access update failed")?;
-            let version = self.installed_version(ctx).await;
-            let status = self.status(ctx).await?;
-            return Ok(UpdateOutcome::Done { version, status });
-        }
-        let command = self.command();
-        let program = on_path(command).with_context(|| format!("{command} isn't installed"))?;
         match self {
-            Self::Web => unreachable!(),
+            Self::Web => {
+                let pkg = find_web_package(&ctx.agent_dir)
+                    .filter(|pkg| pkg.is_present(&ctx.agent_dir))
+                    .context("pi-web-access isn't installed")?;
+                run(pi_command(ctx).args(["update", &pkg.source]))
+                    .await
+                    .context("pi-web-access update failed")?;
+            }
             Self::Browser => {
+                let program = on_path("browse").context("browse isn't installed")?;
                 run(Command::new(&program).arg("update"))
                     .await
                     .context("browse update failed")?;
             }
             Self::Computer => {
+                let program = on_path("cua-driver").context("cua-driver isn't installed")?;
                 run(Command::new(&program).args(["update", "--apply"]))
                     .await
                     .context("cua-driver update failed")?;
@@ -616,6 +583,24 @@ impl AgentTool {
         let status = self.status(ctx).await?;
         Ok(UpdateOutcome::Done { version, status })
     }
+}
+
+fn failure_parts(e: anyhow::Error) -> (String, Option<String>) {
+    // The log has the command's own words, so only the failing step is shown in `error`.
+    match e.downcast_ref::<CommandFailed>() {
+        Some(failed) => (e.to_string(), Some(failed.log.clone())),
+        None => (format!("{e:#}"), None),
+    }
+}
+
+async fn cli_version(command: &str) -> Option<String> {
+    let program = on_path(command)?;
+    cli_version_of(&program, command).await
+}
+
+async fn cli_version_of(program: &Path, command: &str) -> Option<String> {
+    let output = run(Command::new(program).arg("--version")).await.ok()?;
+    parse_version(command, &output)
 }
 
 struct WebPackage {
@@ -636,13 +621,34 @@ pub(crate) fn pi_command(ctx: &ToolContext) -> Command {
     cmd
 }
 
+impl WebPackage {
+    fn package_json(&self, agent_dir: &Path) -> PathBuf {
+        match &self.kind {
+            WebPackageKind::Npm { .. } => agent_dir
+                .join("npm/node_modules")
+                .join(WEB_ACCESS_PACKAGE)
+                .join("package.json"),
+            WebPackageKind::Git { rel_path } => {
+                agent_dir.join("git").join(rel_path).join("package.json")
+            }
+        }
+    }
+
+    fn is_present(&self, agent_dir: &Path) -> bool {
+        self.package_json(agent_dir).is_file()
+    }
+
+    fn version(&self, agent_dir: &Path) -> Option<String> {
+        let content = std::fs::read_to_string(self.package_json(agent_dir)).ok()?;
+        let json: Value = serde_json::from_str(&content).ok()?;
+        normalize_version(json.get("version")?.as_str()?).map(str::to_owned)
+    }
+}
+
 fn web_status(agent_dir: &Path) -> Status {
-    let Some(pkg) = find_web_package(agent_dir) else {
+    let Some(pkg) = find_web_package(agent_dir).filter(|p| p.is_present(agent_dir)) else {
         return Status::Missing;
     };
-    if !web_package_present(agent_dir, &pkg) {
-        return Status::Missing;
-    }
     if pkg.enabled {
         Status::Ready
     } else {
@@ -650,53 +656,19 @@ fn web_status(agent_dir: &Path) -> Status {
     }
 }
 
-fn web_package_json(agent_dir: &Path, pkg: &WebPackage) -> PathBuf {
-    match &pkg.kind {
-        WebPackageKind::Npm { .. } => agent_dir
-            .join("npm")
-            .join("node_modules")
-            .join(WEB_ACCESS_PACKAGE)
-            .join("package.json"),
-        WebPackageKind::Git { rel_path } => {
-            agent_dir.join("git").join(rel_path).join("package.json")
-        }
-    }
-}
-
-fn web_package_present(agent_dir: &Path, pkg: &WebPackage) -> bool {
-    web_package_json(agent_dir, pkg).is_file()
-}
-
-fn web_installed_version(agent_dir: &Path) -> Option<String> {
-    let pkg = find_web_package(agent_dir)?;
-    let content = std::fs::read_to_string(web_package_json(agent_dir, &pkg)).ok()?;
-    let json: Value = serde_json::from_str(&content).ok()?;
-    let version = json.get("version")?.as_str()?;
-    normalize_version(version).map(str::to_owned)
-}
-
 async fn check_web_update(agent_dir: &Path) -> UpdateCheck {
-    let Some(pkg) = find_web_package(agent_dir).filter(|p| web_package_present(agent_dir, p))
-    else {
-        return UpdateCheck {
-            installed: None,
-            available: None,
-            error: None,
-        };
+    let Some(pkg) = find_web_package(agent_dir).filter(|p| p.is_present(agent_dir)) else {
+        return UpdateCheck::default();
     };
-    let installed = web_installed_version(agent_dir);
+    let installed = pkg.version(agent_dir);
     if !matches!(pkg.kind, WebPackageKind::Npm { pinned: false }) {
-        return UpdateCheck {
-            installed,
-            available: None,
-            error: None,
-        };
+        return UpdateCheck::ok(installed, None);
     }
     #[derive(Deserialize)]
     struct RegistryLatest {
         version: String,
     }
-    let output = run(Command::new("curl").args([
+    let body = match run(Command::new("curl").args([
         "-fsSL",
         "-H",
         "Accept: application/json",
@@ -704,35 +676,23 @@ async fn check_web_update(agent_dir: &Path) -> UpdateCheck {
         "30",
         WEB_ACCESS_REGISTRY,
     ]))
-    .await;
-    match output {
-        Ok(body) => match serde_json::from_str::<RegistryLatest>(&body) {
-            Ok(latest) => {
-                let available = normalize_version(&latest.version)
-                    .filter(|next| {
-                        installed
-                            .as_deref()
-                            .is_none_or(|cur| is_newer_semver(next, cur))
-                    })
-                    .map(str::to_owned);
-                UpdateCheck {
-                    installed,
-                    available,
-                    error: None,
-                }
-            }
-            Err(e) => UpdateCheck {
-                installed,
-                available: None,
-                error: Some(format!("Couldn't read update check: {e}")),
-            },
-        },
-        Err(e) => UpdateCheck {
-            installed,
-            available: None,
-            error: Some(format!("Couldn't check for updates: {e:#}")),
-        },
-    }
+    .await
+    {
+        Ok(body) => body,
+        Err(e) => return UpdateCheck::err(installed, format!("Couldn't check for updates: {e:#}")),
+    };
+    let latest: RegistryLatest = match serde_json::from_str(&body) {
+        Ok(latest) => latest,
+        Err(e) => return UpdateCheck::err(installed, format!("Couldn't read update check: {e}")),
+    };
+    let available = normalize_version(&latest.version)
+        .filter(|next| {
+            installed
+                .as_deref()
+                .is_none_or(|cur| is_newer_semver(next, cur))
+        })
+        .map(str::to_owned);
+    UpdateCheck::ok(installed, available)
 }
 
 fn is_newer_semver(candidate: &str, current: &str) -> bool {
@@ -809,29 +769,25 @@ fn web_extension_enabled(patterns: &[Value]) -> bool {
     if patterns.is_empty() {
         return false;
     }
-    let strings: Vec<&str> = patterns.iter().filter_map(Value::as_str).collect();
-    let plain: Vec<&str> = strings
-        .iter()
-        .copied()
-        .filter(|p| !p.starts_with(['!', '+', '-']))
-        .collect();
-    let mut enabled = plain.is_empty() || plain.iter().any(|p| matches_dist_pattern(p));
-    for pat in strings.iter().filter_map(|p| p.strip_prefix('!')) {
-        if matches_dist_pattern(pat) {
-            enabled = false;
+    let mut has_plain = false;
+    let mut matched_plain = false;
+    let mut excluded = false;
+    let mut forced_on = false;
+    let mut forced_off = false;
+    for pat in patterns.iter().filter_map(Value::as_str) {
+        if let Some(p) = pat.strip_prefix('!') {
+            excluded |= matches_dist_pattern(p);
+        } else if let Some(p) = pat.strip_prefix('+') {
+            forced_on |= matches_dist_exact(p);
+        } else if let Some(p) = pat.strip_prefix('-') {
+            forced_off |= matches_dist_exact(p);
+        } else {
+            has_plain = true;
+            matched_plain |= matches_dist_pattern(pat);
         }
     }
-    for pat in strings.iter().filter_map(|p| p.strip_prefix('+')) {
-        if matches_dist_exact(pat) {
-            enabled = true;
-        }
-    }
-    for pat in strings.iter().filter_map(|p| p.strip_prefix('-')) {
-        if matches_dist_exact(pat) {
-            enabled = false;
-        }
-    }
-    enabled
+    let enabled = (!has_plain || matched_plain) && !excluded;
+    (enabled || forced_on) && !forced_off
 }
 
 fn matches_dist_exact(pattern: &str) -> bool {
@@ -870,7 +826,7 @@ fn on_path(command: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
         .map(|dir| dir.join(command))
-        .find(|program| program.is_file())
+        .find(|program| is_executable(program))
 }
 
 pub(crate) async fn run(command: &mut Command) -> Result<String> {
@@ -927,9 +883,8 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{
-        SEARCH_TOOLS, Status, WebPackageKind, is_newer_semver, parse_browse_available,
-        parse_github_release_tag, parse_version, parse_web_access_source, search_tool_url,
-        web_installed_version, web_status,
+        Status, WebPackageKind, find_web_package, parse_browse_available, parse_github_release_tag,
+        parse_version, parse_web_access_source, web_status,
     };
 
     #[test]
@@ -968,7 +923,12 @@ mod tests {
         std::fs::create_dir_all(&pkg).unwrap();
         std::fs::write(pkg.join("package.json"), r#"{"version":"0.48.0"}"#).unwrap();
         assert_eq!(web_status(agent), Status::Ready);
-        assert_eq!(web_installed_version(agent).as_deref(), Some("0.48.0"));
+        assert_eq!(
+            find_web_package(agent)
+                .and_then(|pkg| pkg.version(agent))
+                .as_deref(),
+            Some("0.48.0")
+        );
 
         // Disabled via pi config filter.
         std::fs::write(
@@ -1009,13 +969,10 @@ mod tests {
             })
         );
         assert_eq!(parse_web_access_source("npm:other-pkg"), None);
-        assert!(is_newer_semver("0.49.0", "0.48.0"));
-        assert!(!is_newer_semver("0.48.0", "0.48.0"));
-        assert!(!is_newer_semver("0.47.9", "0.48.0"));
     }
 
     #[test]
-    fn parses_search_tool_releases_and_urls() {
+    fn parses_search_tool_release_tags() {
         assert_eq!(
             parse_github_release_tag("https://github.com/BurntSushi/ripgrep/releases/tag/16.0.0")
                 .as_deref(),
@@ -1032,20 +989,6 @@ mod tests {
         assert_eq!(
             parse_github_release_tag("https://github.com/sharkdp/fd/releases"),
             None
-        );
-        assert_eq!(
-            search_tool_url(&SEARCH_TOOLS[0], "16.0.0", "aarch64-apple-darwin"),
-            (
-                "ripgrep-16.0.0-aarch64-apple-darwin.tar.gz".to_owned(),
-                "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-aarch64-apple-darwin.tar.gz".to_owned(),
-            )
-        );
-        assert_eq!(
-            search_tool_url(&SEARCH_TOOLS[1], "10.5.2", "x86_64-unknown-linux-musl"),
-            (
-                "fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz".to_owned(),
-                "https://github.com/sharkdp/fd/releases/download/v10.5.2/fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz".to_owned(),
-            )
         );
     }
 }

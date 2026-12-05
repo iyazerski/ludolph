@@ -1,7 +1,5 @@
-mod sources;
-
-pub(crate) use sources::Sources;
-
+use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -160,8 +158,25 @@ impl Catalog {
 
 #[derive(Debug, Clone)]
 pub struct Available {
-    /// pi omits this for its Medium default.
     pub reasoning: String,
     pub models: Arc<Vec<Model>>,
     pub default: Option<String>,
+}
+
+/// File identities and write times, without keeping credentials in memory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Sources([Option<(u64, u64, i64, i64)>; 3]);
+
+impl Sources {
+    fn read(files: &[PathBuf; 3]) -> Result<Self> {
+        let mut revisions = [None; 3];
+        for (slot, path) in revisions.iter_mut().zip(files) {
+            match std::fs::metadata(path) {
+                Ok(meta) => *slot = Some((meta.ino(), meta.len(), meta.mtime(), meta.mtime_nsec())),
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(Self(revisions))
+    }
 }

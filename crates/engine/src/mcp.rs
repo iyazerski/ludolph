@@ -1,9 +1,3 @@
-//! Global MCP server inspection and sign-out through `pi mcp`.
-//!
-//! Settings aren't tied to a project, so commands run from `/` and inspect only
-//! `~/.pi/agent/mcp.json`. OAuth sign-in runs through `pi-setup.js` instead so
-//! Piron's UI opens the browser and handles pasted redirect URLs.
-
 use std::collections::{BTreeMap, HashMap};
 use std::io::ErrorKind;
 use std::path::Path;
@@ -22,6 +16,7 @@ const LOGOUT_TIMEOUT: Duration = Duration::from_secs(30);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpList {
+    #[serde(default)]
     pub servers: Vec<McpServer>,
     #[serde(default)]
     pub errors: Vec<String>,
@@ -34,8 +29,11 @@ pub struct McpServer {
     pub enabled: bool,
     pub state: McpState,
     pub transport: String,
+    #[serde(default)]
     pub tools: Vec<String>,
+    #[serde(default)]
     pub oauth: bool,
+    #[serde(default)]
     pub has_stored_auth: bool,
     pub auth_provider: Option<String>,
     pub error: Option<String>,
@@ -79,32 +77,11 @@ pub enum McpState {
     Unknown,
 }
 
-#[derive(Deserialize)]
-struct PiMcpList {
-    #[serde(default)]
-    servers: Vec<PiMcpServer>,
-    #[serde(default)]
-    errors: Vec<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PiMcpServer {
-    name: String,
-    enabled: bool,
-    state: McpState,
-    transport: String,
-    #[serde(default)]
-    tools: Vec<String>,
-    auth_provider: Option<String>,
-    error: Option<String>,
-}
-
 pub async fn list(program: &Path, agent_dir: &Path) -> Result<McpList> {
     let output = run(program, &["mcp", "list", "--json"], LIST_TIMEOUT).await?;
     // `pi mcp list --json` exits 1 whenever an enabled server isn't connected or a config entry is
     // invalid, while still printing the JSON report to stdout.
-    let parsed: PiMcpList = match serde_json::from_slice(&output.stdout) {
+    let mut list: McpList = match serde_json::from_slice(&output.stdout) {
         Ok(list) => list,
         Err(parse_err) => {
             if !output.status.success() {
@@ -121,37 +98,22 @@ pub async fn list(program: &Path, agent_dir: &Path) -> Result<McpList> {
         .await
         .context("reading MCP auth info")?;
 
-    let mut servers: Vec<McpServer> = parsed
-        .servers
-        .into_iter()
-        .map(|server| {
-            let (oauth, has_stored_auth) = auth_info
-                .get(&server.name)
-                .copied()
-                .unwrap_or((false, false));
-            McpServer {
-                name: server.name,
-                enabled: server.enabled,
-                state: server.state,
-                transport: server.transport,
-                tools: server.tools,
-                oauth,
-                has_stored_auth,
-                auth_provider: server.auth_provider,
-                error: server.error,
-            }
-        })
-        .collect();
-    servers.sort_by(|a, b| {
+    for server in &mut list.servers {
+        let (oauth, has_stored_auth) = auth_info
+            .get(&server.name)
+            .copied()
+            .unwrap_or((false, false));
+        server.oauth = oauth;
+        server.has_stored_auth = has_stored_auth;
+    }
+    list.servers.sort_by(|a, b| {
         a.name
-            .to_lowercase()
-            .cmp(&b.name.to_lowercase())
+            .bytes()
+            .map(|c| c.to_ascii_lowercase())
+            .cmp(b.name.bytes().map(|c| c.to_ascii_lowercase()))
             .then_with(|| a.name.cmp(&b.name))
     });
-    Ok(McpList {
-        servers,
-        errors: parsed.errors,
-    })
+    Ok(list)
 }
 
 pub fn add(agent_dir: &Path, spec: AddMcpServer) -> Result<()> {
@@ -175,17 +137,7 @@ pub fn add(agent_dir: &Path, spec: AddMcpServer) -> Result<()> {
             if parsed.is_none() {
                 bail!("Enter an http:// or https:// URL.");
             }
-            let mut clean_headers = serde_json::Map::new();
-            for (raw_key, raw_value) in headers {
-                let key = raw_key.trim();
-                if key.is_empty() || key.chars().any(char::is_whitespace) {
-                    bail!("Header names can't be empty or contain spaces.");
-                }
-                if raw_value.contains(['\r', '\n']) {
-                    bail!("Header values can't contain line breaks.");
-                }
-                clean_headers.insert(key.to_owned(), Value::String(raw_value));
-            }
+            let clean_headers = clean_kv_map(headers, "Header", false)?;
             let mut obj = serde_json::Map::new();
             obj.insert("url".to_owned(), Value::String(url.to_owned()));
             if !clean_headers.is_empty() {
@@ -198,17 +150,7 @@ pub fn add(agent_dir: &Path, spec: AddMcpServer) -> Result<()> {
             if command.is_empty() {
                 bail!("Enter a command.");
             }
-            let mut clean_env = serde_json::Map::new();
-            for (raw_key, raw_value) in env {
-                let key = raw_key.trim();
-                if key.is_empty() || key.contains('=') || key.chars().any(char::is_whitespace) {
-                    bail!("Environment variable names can't be empty or contain spaces.");
-                }
-                if raw_value.contains(['\r', '\n']) {
-                    bail!("Environment variable values can't contain line breaks.");
-                }
-                clean_env.insert(key.to_owned(), Value::String(raw_value));
-            }
+            let clean_env = clean_kv_map(env, "Environment variable", true)?;
             let mut obj = serde_json::Map::new();
             obj.insert("command".to_owned(), Value::String(command.to_owned()));
             if !args.is_empty() {
@@ -243,22 +185,14 @@ pub fn add(agent_dir: &Path, spec: AddMcpServer) -> Result<()> {
         Err(err) => return Err(err).with_context(|| format!("reading {}", path.display())),
     };
 
-    let servers = match root.get_mut("mcpServers") {
-        Some(Value::Object(servers)) => servers,
-        Some(_) => bail!(
+    let Value::Object(servers) = root
+        .entry("mcpServers")
+        .or_insert_with(|| Value::Object(serde_json::Map::new()))
+    else {
+        bail!(
             "{}: expected an object with an \"mcpServers\" object",
             path.display()
-        ),
-        None => {
-            root.insert(
-                "mcpServers".to_owned(),
-                Value::Object(serde_json::Map::new()),
-            );
-            let Some(Value::Object(servers)) = root.get_mut("mcpServers") else {
-                unreachable!()
-            };
-            servers
-        }
+        );
     };
 
     if servers.contains_key(name) {
@@ -285,6 +219,28 @@ pub fn add(agent_dir: &Path, spec: AddMcpServer) -> Result<()> {
     std::fs::create_dir_all(agent_dir)
         .with_context(|| format!("creating {}", agent_dir.display()))?;
     piron_json_file::save_bytes(&path, &out)
+}
+
+fn clean_kv_map(
+    entries: BTreeMap<String, String>,
+    label: &str,
+    forbid_eq: bool,
+) -> Result<serde_json::Map<String, Value>> {
+    let mut out = serde_json::Map::new();
+    for (raw_key, raw_value) in entries {
+        let key = raw_key.trim();
+        if key.is_empty()
+            || (forbid_eq && key.contains('='))
+            || key.chars().any(char::is_whitespace)
+        {
+            bail!("{label} names can't be empty or contain spaces.");
+        }
+        if raw_value.contains(['\r', '\n']) {
+            bail!("{label} values can't contain line breaks.");
+        }
+        out.insert(key.to_owned(), Value::String(raw_value));
+    }
+    Ok(out)
 }
 
 fn detect_indent(text: &str) -> Option<&str> {

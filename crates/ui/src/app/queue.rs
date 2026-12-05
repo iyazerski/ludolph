@@ -65,12 +65,28 @@ impl State {
     }
 
     pub fn delete_queued(&mut self, id: &str) {
+        self.queued_action(
+            id,
+            "delete_queued_message",
+            "Couldn't remove the queued message",
+        );
+    }
+
+    pub fn steer_queued(&mut self, id: &str) {
+        self.queued_action(
+            id,
+            "steer_queued_message",
+            "Couldn't steer the queued message",
+        );
+    }
+
+    fn queued_action(&mut self, id: &str, tool: &'static str, failed: &'static str) {
         let Some(page) = self.chat() else { return };
         let nav = page.nav;
         let Some(chat) = page.existing() else { return };
         let id = id.to_owned();
         self.api.call(
-            "delete_queued_message",
+            tool,
             json!({"chat": chat.id, "id": id}),
             move |s, result: Result<Value, String>, _| {
                 if result.is_ok()
@@ -80,7 +96,7 @@ impl State {
                     page.cancel_queue_edit();
                 }
                 if let Err(error) = result {
-                    s.fail("Couldn't remove the queued message", error);
+                    s.fail(failed, error);
                 }
             },
         );
@@ -105,27 +121,5 @@ impl State {
         if let Some(page) = self.chat_mut() {
             page.cancel_queue_edit();
         }
-    }
-
-    pub fn steer_queued(&mut self, id: &str) {
-        let Some(page) = self.chat() else { return };
-        let nav = page.nav;
-        let Some(chat) = page.existing() else { return };
-        let id = id.to_owned();
-        self.api.call(
-            "steer_queued_message",
-            json!({"chat": chat.id, "id": id}),
-            move |s, result: Result<Value, String>, _| {
-                if result.is_ok()
-                    && let Some(page) = s.page_at(nav)
-                    && page.queue_edit.as_ref().is_some_and(|edit| edit.id == id)
-                {
-                    page.cancel_queue_edit();
-                }
-                if let Err(error) = result {
-                    s.fail("Couldn't steer the queued message", error);
-                }
-            },
-        );
     }
 }

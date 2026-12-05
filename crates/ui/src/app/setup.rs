@@ -154,15 +154,7 @@ impl State {
                 if !self.engine_up {
                     self.kickstart_engine();
                 }
-                if let Some(tour) = &mut self.setup.tour {
-                    if tour.step == TourStep::Pi {
-                        tour.step = TourStep::Accounts;
-                        self.load_tour_data();
-                    }
-                } else if self.prefs.borrow().needs_onboarding() {
-                    self.setup.tour = Some(Tour::new(TourStep::Accounts));
-                    self.load_tour_data();
-                }
+                self.advance_tour_to_accounts(true);
             }
             _ => {}
         }
@@ -203,15 +195,7 @@ impl State {
                 self.setup.status = Some(Status::Ready);
                 self.setup.dismissed = false;
                 self.kickstart_engine();
-                if let Some(tour) = &mut self.setup.tour {
-                    if tour.step == TourStep::Pi {
-                        tour.step = TourStep::Accounts;
-                        self.load_tour_data();
-                    }
-                } else if self.prefs.borrow().needs_onboarding() && on_setup_screen {
-                    self.setup.tour = Some(Tour::new(TourStep::Accounts));
-                    self.load_tour_data();
-                }
+                self.advance_tour_to_accounts(on_setup_screen);
             }
             Err(error) => {
                 self.setup.pi = PiState::Failed {
@@ -431,21 +415,18 @@ impl State {
         {
             tour.step = TourStep::Accounts;
         }
-        if self.setup.tour.is_some() {
+        self.load_missing_settings_data();
+    }
+
+    fn advance_tour_to_accounts(&mut self, start_if_onboarding: bool) {
+        if let Some(tour) = &mut self.setup.tour {
+            if tour.step == TourStep::Pi {
+                tour.step = TourStep::Accounts;
+                self.load_tour_data();
+            }
+        } else if start_if_onboarding && self.prefs.borrow().needs_onboarding() {
+            self.setup.tour = Some(Tour::new(TourStep::Accounts));
             self.load_tour_data();
-        } else if let Some(page) = self.settings_page() {
-            let need_settings = page.settings.is_none();
-            let need_tools = page.tools.status.is_none();
-            let need_accounts = page.accounts.list.as_ref().is_none_or(Result::is_err);
-            if need_settings {
-                self.load_settings();
-            }
-            if need_tools {
-                self.load_tools();
-            }
-            if need_accounts {
-                self.load_accounts();
-            }
         }
     }
 
@@ -459,27 +440,27 @@ impl State {
     }
 
     fn load_tour_data(&mut self) {
-        if !self.engine_up {
-            return;
+        if self.engine_up && self.setup.tour.is_some() {
+            self.load_missing_settings_data();
         }
-        let Some(tour) = &self.setup.tour else {
+    }
+
+    fn load_missing_settings_data(&mut self) {
+        let Some(page) = self.settings_state() else {
             return;
         };
-        let need_settings = tour.settings.settings.is_none();
-        let need_tools = tour.settings.tools.status.is_none();
-        let need_accounts = tour
-            .settings
-            .accounts
-            .list
-            .as_ref()
-            .is_none_or(Result::is_err);
-        if need_settings {
+        let (settings, tools, accounts) = (
+            page.settings.is_none(),
+            page.tools.status.is_none(),
+            page.accounts.list.as_ref().is_none_or(Result::is_err),
+        );
+        if settings {
             self.load_settings();
         }
-        if need_tools {
+        if tools {
             self.load_tools();
         }
-        if need_accounts {
+        if accounts {
             self.load_accounts();
         }
     }

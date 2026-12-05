@@ -64,14 +64,8 @@ fn tour_view(s: &State, tour: &Tour, theme: &'static Theme, layer: &mut Vec<El>)
     };
 
     let next = match tour.step {
-        TourStep::Pi if pi_ready => Some(
-            Button::new("Continue")
-                .variant(ButtonVariant::Contrast)
-                .on_press(State::tour_next)
-                .build(k),
-        ),
-        TourStep::Pi => None,
-        TourStep::Accounts => Some(
+        TourStep::Pi if !pi_ready => None,
+        TourStep::Pi | TourStep::Accounts => Some(
             Button::new("Continue")
                 .variant(ButtonVariant::Contrast)
                 .on_press(State::tour_next)
@@ -270,6 +264,47 @@ fn card(k: &Kit, child: El) -> El {
         .child(child)
 }
 
+fn action_card(k: &Kit, title: impl Into<String>, detail: &str, action: El) -> El {
+    card(
+        k,
+        row()
+            .w_full()
+            .px(16.0)
+            .py(14.0)
+            .center_y()
+            .gap(12.0)
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(2.0)
+                    .child(text(title).font(k.ty.ui_medium).color(k.c.text_base))
+                    .child(
+                        text(detail)
+                            .font(k.ty.text_small)
+                            .color(k.c.text_muted)
+                            .wrap(),
+                    ),
+            )
+            .child(action),
+    )
+}
+
+fn busy_card(k: &Kit, label: &str) -> El {
+    card(
+        k,
+        row()
+            .w_full()
+            .px(16.0)
+            .py(18.0)
+            .justify_center()
+            .center_y()
+            .gap(10.0)
+            .child(busy(16.0, k))
+            .child(text(label).font(k.ty.ui).color(k.c.text_muted)),
+    )
+}
+
 fn pi_stage(s: &State, k: &Kit) -> El {
     if s.pi_ready() && !matches!(s.setup.status, Some(Status::InstallingPi)) {
         let (title, detail) = match &s.setup.pi {
@@ -339,7 +374,7 @@ fn pi_stage(s: &State, k: &Kit) -> El {
 fn accounts_stage(s: &State, tour: &Tour, theme: &'static Theme, layer: &mut Vec<El>) -> El {
     let k = &theme.base;
     let body = if !s.engine_up {
-        starting_engine(k)
+        busy_card(k, "Starting Piron's engine…")
     } else {
         settings::accounts_section(&tour.settings, &theme.controls, layer)
     };
@@ -359,7 +394,7 @@ fn accounts_stage(s: &State, tour: &Tour, theme: &'static Theme, layer: &mut Vec
 fn agent_tools_stage(s: &State, tour: &Tour, theme: &'static Theme) -> El {
     let k = &theme.base;
     let body = if !s.engine_up {
-        starting_engine(k)
+        busy_card(k, "Starting Piron's engine…")
     } else {
         settings::agent_tools_section(&tour.settings, &theme.controls)
     };
@@ -376,31 +411,19 @@ fn agent_tools_stage(s: &State, tour: &Tour, theme: &'static Theme) -> El {
         .child(body)
 }
 
-fn starting_engine(k: &Kit) -> El {
-    card(
-        k,
-        row()
-            .w_full()
-            .px(16.0)
-            .py(18.0)
-            .justify_center()
-            .center_y()
-            .gap(10.0)
-            .child(busy(16.0, k))
-            .child(
-                text("Starting Piron's engine…")
-                    .font(k.ty.ui)
-                    .color(k.c.text_muted),
-            ),
-    )
-}
-
 fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
     let quiet = |label: &str, action: fn(&mut State)| {
         Button::new(label)
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
             .on_press(action)
+            .build(k)
+    };
+    let pi_instructions = || {
+        Button::new("pi install instructions")
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .on_press_tx(|s: &mut State, tx| s.open_link("https://pi.dev", tx))
             .build(k)
     };
 
@@ -423,18 +446,7 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                 },
                 k,
             ))
-            .child(card(
-                k,
-                row()
-                    .w_full()
-                    .px(16.0)
-                    .py(18.0)
-                    .justify_center()
-                    .center_y()
-                    .gap(10.0)
-                    .child(busy(16.0, k))
-                    .child(text("Checking…").font(k.ty.ui).color(k.c.text_muted)),
-            )),
+            .child(busy_card(k, "Checking…")),
         #[cfg(target_os = "macos")]
         Status::NeedsApplications => col()
             .w_full()
@@ -446,37 +458,14 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                 "Piron is running from a disk image or temporary folder. Quit Piron, drag Piron.app into your Applications folder, and open it from there.",
                 k,
             ))
-            .child(card(
+            .child(action_card(
                 k,
-                row()
-                    .w_full()
-                    .px(16.0)
-                    .py(14.0)
-                    .center_y()
-                    .gap(12.0)
-                    .child(
-                        col()
-                            .grow(1.0)
-                            .min_w(0.0)
-                            .gap(2.0)
-                            .child(
-                                text("Applications folder")
-                                    .font(k.ty.ui_medium)
-                                    .color(k.c.text_base),
-                            )
-                            .child(
-                                text("Keeps background agents and updates working after ejecting the installer.")
-                                    .font(k.ty.text_small)
-                                    .color(k.c.text_muted)
-                                    .wrap(),
-                            ),
-                    )
-                    .child(
-                        Button::new("Open Applications")
-                            .variant(ButtonVariant::Contrast)
-                            .on_press(State::open_applications)
-                            .build(k),
-                    ),
+                "Applications folder",
+                "Keeps background agents and updates working after ejecting the installer.",
+                Button::new("Open Applications")
+                    .variant(ButtonVariant::Contrast)
+                    .on_press(State::open_applications)
+                    .build(k),
             ))
             .child(
                 row().w_full().justify_center().child(
@@ -509,37 +498,14 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                     &subtitle,
                     k,
                 ))
-                .child(card(
+                .child(action_card(
                     k,
-                    row()
-                        .w_full()
-                        .px(16.0)
-                        .py(14.0)
-                        .center_y()
-                        .gap(12.0)
-                        .child(
-                            col()
-                                .grow(1.0)
-                                .min_w(0.0)
-                                .gap(2.0)
-                                .child(
-                                    text("Windows Subsystem for Linux")
-                                        .font(k.ty.ui_medium)
-                                        .color(k.c.text_base),
-                                )
-                                .child(
-                                    text("Opens Windows' WSL installer as administrator.")
-                                        .font(k.ty.text_small)
-                                        .color(k.c.text_muted)
-                                        .wrap(),
-                                ),
-                        )
-                        .child(
-                            Button::new("Install WSL")
-                                .variant(ButtonVariant::Contrast)
-                                .on_press(State::install_wsl)
-                                .build(k),
-                        ),
+                    "Windows Subsystem for Linux",
+                    "Opens Windows' WSL installer as administrator.",
+                    Button::new("Install WSL")
+                        .variant(ButtonVariant::Contrast)
+                        .on_press(State::install_wsl)
+                        .build(k),
                 ))
                 .child(
                     row()
@@ -561,37 +527,14 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                 ),
                 k,
             ))
-            .child(card(
+            .child(action_card(
                 k,
-                row()
-                    .w_full()
-                    .px(16.0)
-                    .py(14.0)
-                    .center_y()
-                    .gap(12.0)
-                    .child(
-                        col()
-                            .grow(1.0)
-                            .min_w(0.0)
-                            .gap(2.0)
-                            .child(
-                                text(format!("Piron engine ({distribution})"))
-                                    .font(k.ty.ui_medium)
-                                    .color(k.c.text_base),
-                            )
-                            .child(
-                                text("Installs to ~/.local/bin inside your default WSL distribution.")
-                                    .font(k.ty.text_small)
-                                    .color(k.c.text_muted)
-                                    .wrap(),
-                            ),
-                    )
-                    .child(
-                        Button::new("Install engine")
-                            .variant(ButtonVariant::Contrast)
-                            .on_press(State::setup_engine)
-                            .build(k),
-                    ),
+                format!("Piron engine ({distribution})"),
+                "Installs to ~/.local/bin inside your default WSL distribution.",
+                Button::new("Install engine")
+                    .variant(ButtonVariant::Contrast)
+                    .on_press(State::setup_engine)
+                    .build(k),
             )),
         #[cfg(windows)]
         Status::InstallingEngine => col()
@@ -604,22 +547,7 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                 "Installing the engine bundled with this version of Piron.",
                 k,
             ))
-            .child(card(
-                k,
-                row()
-                    .w_full()
-                    .px(16.0)
-                    .py(18.0)
-                    .justify_center()
-                    .center_y()
-                    .gap(10.0)
-                    .child(busy(16.0, k))
-                    .child(
-                        text("Waiting for any old engine to stop first…")
-                            .font(k.ty.ui)
-                            .color(k.c.text_muted),
-                    ),
-            )),
+            .child(busy_card(k, "Waiting for any old engine to stop first…")),
         Status::NeedsPi(distribution) => {
             let (title, subtitle) = match distribution {
                 Some(distro) => (
@@ -640,52 +568,21 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                 .center_y()
                 .gap(4.0)
                 .child(quiet("Check again", State::check_setup))
-                .child(
-                    Button::new("pi install instructions")
-                        .variant(ButtonVariant::GhostMuted)
-                        .control_size(ControlSize::Small)
-                        .on_press_tx(|s: &mut State, tx| s.open_link("https://pi.dev", tx))
-                        .build(k),
-                );
+                .child(pi_instructions());
             #[cfg(windows)]
             let links = links.child(quiet("Open WSL terminal", State::open_wsl_terminal));
             col()
                 .w_full()
                 .gap(16.0)
                 .child(hero(&icons::TERMINAL, None, title, &subtitle, k))
-                .child(card(
+                .child(action_card(
                     k,
-                    row()
-                        .w_full()
-                        .px(16.0)
-                        .py(14.0)
-                        .center_y()
-                        .gap(12.0)
-                        .child(
-                            col()
-                                .grow(1.0)
-                                .min_w(0.0)
-                                .gap(2.0)
-                                .child(
-                                    text("pi coding agent")
-                                        .font(k.ty.ui_medium)
-                                        .color(k.c.text_base),
-                                )
-                                .child(
-                                    text(
-                                        "Downloads Node.js 22 if needed and runs pi's official installer.",
-                                    )
-                                    .font(k.ty.text_small)
-                                    .color(k.c.text_muted)
-                                    .wrap(),
-                                ),
-                        )
-                        .child(
-                            Button::new("Install pi")
-                                .variant(ButtonVariant::Contrast)
-                                .on_press(State::install_pi)
-                                .build(k),
-                        ),
+                    "pi coding agent",
+                    "Downloads Node.js 22 if needed and runs pi's official installer.",
+                    Button::new("Install pi")
+                        .variant(ButtonVariant::Contrast)
+                        .on_press(State::install_pi)
+                        .build(k),
                 ))
                 .child(links)
         }
@@ -699,22 +596,7 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                 "Downloading Node.js 22 if needed and running pi's official installer from pi.dev.",
                 k,
             ))
-            .child(card(
-                k,
-                row()
-                    .w_full()
-                    .px(16.0)
-                    .py(18.0)
-                    .justify_center()
-                    .center_y()
-                    .gap(10.0)
-                    .child(busy(16.0, k))
-                    .child(
-                        text("This may take a minute…")
-                            .font(k.ty.ui)
-                            .color(k.c.text_muted),
-                    ),
-            )),
+            .child(busy_card(k, "This may take a minute…")),
         Status::Failed { message, log } => {
             let primary = if in_tour || log.is_some() {
                 Button::new("Install pi")
@@ -740,13 +622,7 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                         .build(k),
                 );
             }
-            links = links.child(
-                Button::new("pi install instructions")
-                    .variant(ButtonVariant::GhostMuted)
-                    .control_size(ControlSize::Small)
-                    .on_press_tx(|s: &mut State, tx| s.open_link("https://pi.dev", tx))
-                    .build(k),
-            );
+            links = links.child(pi_instructions());
             col()
                 .w_full()
                 .gap(16.0)

@@ -1,8 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -49,7 +48,6 @@ impl Default for Settings {
     }
 }
 
-/// A provider-qualified reviewer and its selected pi thinking level.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewModel {
@@ -81,47 +79,10 @@ impl Settings {
     }
 
     pub fn load(state_dir: &Path) -> Result<Self> {
-        let path = Self::path(state_dir);
-        let Some(mut stored) = piron_json_file::load::<Map<String, Value>>(&path)? else {
-            return Ok(Self::default());
-        };
-        // Piron 0.2.22 and earlier kept one Claude and one GPT reviewer.
-        let legacy: Vec<Value> = ["secondOpinionClaude", "secondOpinionGpt"]
-            .into_iter()
-            .filter_map(|key| stored.remove(key))
-            .filter(|reviewer| !reviewer.is_null())
-            .collect();
-        if !legacy.is_empty() {
-            stored.insert("secondOpinionReviewers".to_owned(), legacy.into());
-        }
-        serde_json::from_value(stored.into()).with_context(|| format!("parsing {}", path.display()))
+        Ok(piron_json_file::load(&Self::path(state_dir))?.unwrap_or_default())
     }
 
     pub fn save(&self, state_dir: &Path) -> Result<()> {
         piron_json_file::save(&Self::path(state_dir), self)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn legacy_reviewers_load_in_their_old_order() {
-        let dir = tempfile::tempdir().unwrap();
-        let legacy = r#"{"secondOpinion": true, "secondOpinionClaude": {"model": "anthropic/claude-opus", "thinking": "medium"},
-            "secondOpinionGpt": {"model": "openai/gpt-sol", "thinking": "high"}}"#;
-        std::fs::write(Settings::path(dir.path()), legacy).unwrap();
-        let reviewer = |model: &str, thinking: &str| ReviewModel {
-            model: model.to_owned(),
-            thinking: thinking.to_owned(),
-        };
-        assert_eq!(
-            Settings::load(dir.path()).unwrap().second_opinion_reviewers,
-            [
-                reviewer("anthropic/claude-opus", "medium"),
-                reviewer("openai/gpt-sol", "high")
-            ]
-        );
     }
 }

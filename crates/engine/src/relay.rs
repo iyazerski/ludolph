@@ -538,6 +538,14 @@ async fn send_frame(
         .context("writing to the relay")
 }
 
+async fn send_up(
+    sink: &mut futures_util::stream::SplitSink<Socket, Message>,
+    up: &Up,
+    deadline: Instant,
+) -> Result<()> {
+    send_frame(sink, encode(up)?, deadline).await
+}
+
 async fn serve(
     socket: Socket,
     engine: &Engine,
@@ -549,9 +557,9 @@ async fn serve(
     let mut alerts = engine.alerts();
     let (mut sink, mut stream) = socket.split();
     let mut deadline = Instant::now() + SILENCE_LIMIT;
-    send_frame(&mut sink, encode(&hello())?, deadline).await?;
+    send_up(&mut sink, &hello(), deadline).await?;
     let mut battery = power::battery();
-    send_frame(&mut sink, encode(&Up::Power { battery })?, deadline).await?;
+    send_up(&mut sink, &Up::Power { battery }, deadline).await?;
     let mut calls: JoinSet<Option<Up>> = JoinSet::new();
     let mut watches: JoinSet<()> = JoinSet::new();
     let mut watching: HashMap<u64, AbortHandle> = HashMap::new();
@@ -566,7 +574,7 @@ async fn serve(
                     Some(Ok(Message::Text(body))) => match serde_json::from_str::<Down>(&body) {
                         Ok(Down::Call { id, .. }) if calls.len() >= MAX_QUEUED_CALLS => {
                             let busy = Up::Reply { id, result: Err("this Mac is busy; try again".into()) };
-                            send_frame(&mut sink, encode(&busy)?, deadline).await?;
+                            send_up(&mut sink, &busy, deadline).await?;
                         }
                         Ok(Down::Call { id, sealed }) => {
                             let reply = match phones.open(sealed, Purpose::Call).await {
@@ -577,7 +585,7 @@ async fn serve(
                                 }
                                 Err(e) => Up::Reply { id, result: Err(format!("{e:#}")) },
                             };
-                            send_frame(&mut sink, encode(&reply)?, deadline).await?;
+                            send_up(&mut sink, &reply, deadline).await?;
                         }
                         Ok(Down::Watch { id, sealed }) => {
                             while watches.try_join_next().is_some() {}
@@ -591,7 +599,7 @@ async fn serve(
                                 Ok(opened) => opened,
                                 Err(e) => {
                                     let refused = Up::Frame { id, frame: Err(format!("{e:#}")) };
-                                    send_frame(&mut sink, encode(&refused)?, deadline).await?;
+                                    send_up(&mut sink, &refused, deadline).await?;
                                     continue;
                                 }
                             };
@@ -634,15 +642,15 @@ async fn serve(
                 let now = power::battery();
                 if now != battery {
                     battery = now;
-                    send_frame(&mut sink, encode(&Up::Power { battery })?, deadline).await?;
+                    send_up(&mut sink, &Up::Power { battery }, deadline).await?;
                 }
             }
             Some(Ok(up)) = calls.join_next() => {
                 if let Some(up) = up {
-                    send_frame(&mut sink, encode(&up)?, deadline).await?;
+                    send_up(&mut sink, &up, deadline).await?;
                 }
             }
-            Some(frame) = frames.recv() => send_frame(&mut sink, encode(&frame)?, deadline).await?,
+            Some(frame) = frames.recv() => send_up(&mut sink, &frame, deadline).await?,
             _ = ping.tick() => send_frame(&mut sink, Message::Ping(Bytes::new()), deadline).await?,
         }
     }
@@ -790,23 +798,15 @@ async fn tell(engine: Engine, phones: Arc<Phones>, alert: Alert) -> Option<Up> {
         };
         phones.all().into_iter().map(seal).collect::<Result<_>>()
     };
-    match tokio::time::timeout(NOTICE_TIMEOUT, notice(&engine, &alert)).await {
-        Ok(Ok(notice)) => match notice.map(sealed).transpose() {
-            Ok(notices) => notices.map(|notices| Up::Notify { notices }),
-            Err(e) => {
-                eprintln!("relay: notification for {}: {e:#}", alert.chat);
-                None
-            }
-        },
-        Ok(Err(e)) => {
+    let result = tokio::time::timeout(NOTICE_TIMEOUT, notice(&engine, &alert))
+        .await
+        .map_err(|_| anyhow!("the chat took too long to read"))
+        .and_then(|res| res)
+        .and_then(|notice| notice.map(sealed).transpose());
+    match result {
+        Ok(notices) => notices.map(|notices| Up::Notify { notices }),
+        Err(e) => {
             eprintln!("relay: notification for {}: {e:#}", alert.chat);
-            None
-        }
-        Err(_) => {
-            eprintln!(
-                "relay: notification for {}: the chat took too long to read",
-                alert.chat
-            );
             None
         }
     }
@@ -825,7 +825,7 @@ async fn notice(engine: &Engine, alert: &Alert) -> Result<Option<Notice>> {
     let view = engine.view(&alert.chat, Window::Latest(1)).await?;
     let last = view.page.messages.last();
     let (kind, body) = match alert.kind {
-        AlertKind::Job { .. } => return Ok(None),
+        AlertKind::Job { .. } => unreachable!("job alerts return above"),
         AlertKind::Finished => (NoticeKind::Finished, last.map(text).unwrap_or_default()),
         AlertKind::Failed => {
             let error = last.and_then(error);
@@ -933,11 +933,10 @@ pub fn socket_url(relay: &str, path: &str) -> Result<String> {
 
 /// Permit plaintext tokens only on loopback.
 fn on_this_mac(address: &str) -> bool {
-    let Some(host) = address
-        .parse::<Uri>()
-        .ok()
-        .and_then(|uri| uri.host().map(str::to_owned))
-    else {
+    let Ok(uri) = address.parse::<Uri>() else {
+        return false;
+    };
+    let Some(host) = uri.host() else {
         return false;
     };
     let host = host.trim_start_matches('[').trim_end_matches(']');

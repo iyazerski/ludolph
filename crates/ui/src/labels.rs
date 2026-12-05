@@ -209,11 +209,23 @@ pub fn tool_summary(tools: &[ToolCall]) -> String {
         return format!("Ran {}", plural(scripts, "script", "scripts"));
     }
     let mut edited: Vec<&str> = Vec::new();
-    let (mut commands, mut reads, mut searches, mut fetches, mut todos, mut other) =
-        (0, 0, 0, 0, 0, 0);
+    let (
+        mut commands,
+        mut reads,
+        mut searches,
+        mut fetches,
+        mut todos,
+        mut other,
+        mut failed,
+        mut cancelled,
+    ) = (0, 0, 0, 0, 0, 0, 0, 0);
     for t in &tools {
         if t.state == ToolState::Cancelled {
+            cancelled += 1;
             continue;
+        }
+        if t.state == ToolState::Failed {
+            failed += 1;
         }
         match t.name {
             "bash" => commands += 1,
@@ -234,14 +246,6 @@ pub fn tool_summary(tools: &[ToolCall]) -> String {
             _ => other += 1,
         }
     }
-    let cancelled = tools
-        .iter()
-        .filter(|t| t.state == ToolState::Cancelled)
-        .count();
-    let failed = tools
-        .iter()
-        .filter(|t| t.state == ToolState::Failed)
-        .count();
     let mut parts = Vec::new();
     let mut add = |n: usize, word: &str, one: &str, many: &str| {
         if n > 0 {

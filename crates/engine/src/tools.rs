@@ -2,9 +2,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use anyhow::{Context, Result, anyhow, bail};
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::agent_tools::AgentTool;
@@ -24,7 +24,8 @@ const MAX_MESSAGES: usize = 500;
 const MAX_IMAGES: usize = 8;
 const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Tool {
     ListChats,
     ListChatGroups,
@@ -130,67 +131,13 @@ impl FromStr for Tool {
     type Err = anyhow::Error;
 
     fn from_str(name: &str) -> Result<Self> {
-        Ok(match name {
-            "list_chats" => Self::ListChats,
-            "list_chat_groups" => Self::ListChatGroups,
-            "list_projects" => Self::ListProjects,
-            "chat_view" => Self::ChatView,
-            "tool_output" => Self::ToolOutput,
-            "background_job" => Self::BackgroundJob,
-            "chat_image" => Self::ChatImage,
-            "send_message" => Self::SendMessage,
-            "edit_queued_message" => Self::EditQueuedMessage,
-            "delete_queued_message" => Self::DeleteQueuedMessage,
-            "steer_queued_message" => Self::SteerQueuedMessage,
-            "resume_queue" => Self::ResumeQueue,
-            "create_chat" => Self::CreateChat,
-            "interrupt_chat" => Self::InterruptChat,
-            "take_over_chat" => Self::TakeOverChat,
-            "respond_to_input" => Self::RespondToInput,
-            "rename_chat" => Self::RenameChat,
-            "move_chat" => Self::MoveChat,
-            "delete_chat" => Self::DeleteChat,
-            "turn_changes" => Self::TurnChanges,
-            "chat_details" => Self::ChatDetails,
-            "chat_changes" => Self::ChatChanges,
-            "list_models" => Self::ListModels,
-            "set_chat_model" => Self::SetChatModel,
-            "composer_info" => Self::ComposerInfo,
-            "list_skills" => Self::ListSkills,
-            "polish_dictation" => Self::PolishDictation,
-            "get_settings" => Self::GetSettings,
-            "set_settings" => Self::SetSettings,
-            "agent_tool_status" => Self::AgentToolStatus,
-            "set_up_agent_tool" => Self::SetUpAgentTool,
-            "set_web_access" => Self::SetWebAccess,
-            "check_agent_tool_update" => Self::CheckAgentToolUpdate,
-            "update_agent_tool" => Self::UpdateAgentTool,
-            "list_resources" => Self::ListResources,
-            "set_resource" => Self::SetResource,
-            "install_package" => Self::InstallPackage,
-            "remove_package" => Self::RemovePackage,
-            "get_instructions" => Self::GetInstructions,
-            "save_instructions" => Self::SaveInstructions,
-            "link_instructions" => Self::LinkInstructions,
-            "list_mcp_servers" => Self::ListMcpServers,
-            "add_mcp_server" => Self::AddMcpServer,
-            "set_mcp_server" => Self::SetMcpServer,
-            "mcp_sign_in" => Self::McpSignIn,
-            "mcp_sign_out" => Self::McpSignOut,
-            "list_accounts" => Self::ListAccounts,
-            "account_quota" => Self::AccountQuota,
-            "sign_in" => Self::SignIn,
-            "sign_in_state" => Self::SignInState,
-            "answer_sign_in" => Self::AnswerSignIn,
-            "cancel_sign_in" => Self::CancelSignIn,
-            "sign_out" => Self::SignOut,
-            "get_phone_link" => Self::GetPhoneLink,
-            "link_phone" => Self::LinkPhone,
-            "stop_linking_phone" => Self::StopLinkingPhone,
-            "unlink_phone" => Self::UnlinkPhone,
-            _ => bail!("no tool {name}"),
-        })
+        serde_json::from_value(Value::String(name.to_owned()))
+            .map_err(|_| anyhow!("no tool {name}"))
     }
+}
+
+fn ok(value: impl Serialize) -> Result<Value> {
+    Ok(serde_json::to_value(value)?)
 }
 
 pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
@@ -201,9 +148,7 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
         Tool::ChatView => chat_view(engine, parse(args)?).await,
         Tool::ToolOutput => {
             let args: ToolArgs = parse(args)?;
-            Ok(serde_json::to_value(
-                engine.tool_output(&args.chat, &args.call).await?,
-            )?)
+            ok(engine.tool_output(&args.chat, &args.call).await?)
         }
         Tool::BackgroundJob => {
             #[derive(Deserialize)]
@@ -216,8 +161,7 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
         }
         Tool::ChatImage => {
             let args: ImageArgs = parse(args)?;
-            let image = engine.image(&args.chat, &args.message, args.index).await?;
-            Ok(serde_json::to_value(image)?)
+            ok(engine.image(&args.chat, &args.message, args.index).await?)
         }
         Tool::SendMessage => send_message(engine, parse(args)?).await,
         Tool::EditQueuedMessage => {
@@ -247,12 +191,33 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
             Ok(json!({}))
         }
         Tool::CreateChat => create_chat(engine, parse(args)?).await,
-        Tool::InterruptChat => interrupt_chat(engine, parse(args)?).await,
-        Tool::TakeOverChat => take_over_chat(engine, parse(args)?).await,
+        Tool::InterruptChat => {
+            let args: ChatArgs = parse(args)?;
+            find(engine, &args.chat)?;
+            engine.interrupt(&args.chat).await?;
+            Ok(json!({"chatId": args.chat}))
+        }
+        Tool::TakeOverChat => {
+            let args: ChatArgs = parse(args)?;
+            engine.take_over(&args.chat).await?;
+            Ok(json!({"chatId": args.chat}))
+        }
         Tool::RespondToInput => respond_to_input(engine, parse(args)?).await,
-        Tool::RenameChat => rename_chat(engine, parse(args)?).await,
-        Tool::MoveChat => move_chat(engine, parse(args)?).await,
-        Tool::DeleteChat => delete_chat(engine, parse(args)?).await,
+        Tool::RenameChat => {
+            let args: RenameArgs = parse(args)?;
+            engine.rename(&args.chat, &args.title).await?;
+            Ok(json!({"chatId": args.chat, "title": args.title.trim()}))
+        }
+        Tool::MoveChat => {
+            let args: MoveArgs = parse(args)?;
+            engine.move_chat(&args.chat, &args.project).await?;
+            Ok(json!({"chatId": args.chat}))
+        }
+        Tool::DeleteChat => {
+            let args: ChatArgs = parse(args)?;
+            engine.delete(&args.chat).await?;
+            Ok(json!({"chatId": args.chat}))
+        }
         Tool::TurnChanges => turn_changes(engine, parse(args)?).await,
         Tool::ChatDetails => {
             let args: ChatArgs = parse(args)?;
@@ -278,61 +243,60 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
         }
         Tool::ChatChanges => {
             let args: ChatArgs = parse(args)?;
-            Ok(serde_json::to_value(
-                engine.chat_changes(&args.chat).await?,
-            )?)
+            ok(engine.chat_changes(&args.chat).await?)
         }
         Tool::ListModels => list_models(engine).await,
-        Tool::SetChatModel => set_chat_model(engine, parse(args)?).await,
+        Tool::SetChatModel => {
+            let args: SetModelArgs = parse(args)?;
+            find(engine, &args.chat)?;
+            let composer = engine
+                .set_model(&args.chat, args.model.as_deref(), args.reasoning.as_deref())
+                .await?;
+            Ok(settings(&composer))
+        }
         Tool::ComposerInfo => composer_info(engine, parse(args)?).await,
         Tool::ListSkills => list_skills(engine, parse(args)?).await,
-        Tool::PolishDictation => polish_dictation(engine, parse(args)?).await,
-        Tool::GetSettings => Ok(serde_json::to_value(engine.settings())?),
-        Tool::SetSettings => Ok(serde_json::to_value(
-            engine.set_settings(parse(args)?).await?,
-        )?),
-        // Piron sets up Cua Driver on macOS only.
-        #[cfg(target_os = "macos")]
-        Tool::AgentToolStatus => {
-            let ctx = engine.agent_tool_context();
-            let (web, browser, computer) = tokio::join!(
-                AgentTool::Web.status(&ctx),
-                AgentTool::Browser.status(&ctx),
-                AgentTool::Computer.status(&ctx),
-            );
-            Ok(json!({"web": web?, "browser": browser?, "computer": computer?}))
+        Tool::PolishDictation => {
+            let args: PolishArgs = parse(args)?;
+            Ok(json!({"text": engine.polish(&args.text).await?}))
         }
-        #[cfg(not(target_os = "macos"))]
+        Tool::GetSettings => ok(engine.settings()),
+        Tool::SetSettings => ok(engine.set_settings(parse(args)?).await?),
         Tool::AgentToolStatus => {
             let ctx = engine.agent_tool_context();
-            let (web, browser) =
-                tokio::join!(AgentTool::Web.status(&ctx), AgentTool::Browser.status(&ctx));
-            Ok(json!({"web": web?, "browser": browser?}))
+            #[cfg(target_os = "macos")]
+            let out = {
+                let (web, browser, computer) = tokio::join!(
+                    AgentTool::Web.status(&ctx),
+                    AgentTool::Browser.status(&ctx),
+                    AgentTool::Computer.status(&ctx),
+                );
+                json!({"web": web?, "browser": browser?, "computer": computer?})
+            };
+            #[cfg(not(target_os = "macos"))]
+            let out = {
+                let (web, browser) =
+                    tokio::join!(AgentTool::Web.status(&ctx), AgentTool::Browser.status(&ctx));
+                json!({"web": web?, "browser": browser?})
+            };
+            Ok(out)
         }
         Tool::SetUpAgentTool => {
             let args: AgentToolArgs = parse(args)?;
-            Ok(serde_json::to_value(
-                engine.set_up_agent_tool(args.tool).await,
-            )?)
+            ok(engine.set_up_agent_tool(args.tool).await)
         }
         Tool::SetWebAccess => {
             let args: SetWebAccessArgs = parse(args)?;
-            Ok(serde_json::to_value(
-                engine.set_web_access(args.enabled).await?,
-            )?)
+            ok(engine.set_web_access(args.enabled).await?)
         }
         Tool::CheckAgentToolUpdate => {
             let args: CheckAgentToolUpdateArgs = parse(args)?;
             let ctx = engine.agent_tool_context();
-            Ok(serde_json::to_value(
-                args.tool.check_update(&ctx, args.force).await,
-            )?)
+            ok(args.tool.check_update(&ctx, args.force).await)
         }
         Tool::UpdateAgentTool => {
             let args: AgentToolArgs = parse(args)?;
-            Ok(serde_json::to_value(
-                engine.update_agent_tool(args.tool).await,
-            )?)
+            ok(engine.update_agent_tool(args.tool).await)
         }
         Tool::ListResources => engine.resources(None).await,
         Tool::SetResource => engine.resources(Some(&parse(args)?)).await,
@@ -344,69 +308,53 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
             let args: PackageArgs = parse(args)?;
             engine.remove_package(&args.source).await
         }
-        Tool::GetInstructions => Ok(serde_json::to_value(engine.instructions().await?)?),
+        Tool::GetInstructions => ok(engine.instructions().await?),
         Tool::SaveInstructions => {
             let args: SaveInstructionsArgs = parse(args)?;
-            Ok(serde_json::to_value(
-                engine
-                    .save_instructions(args.content, args.expected)
-                    .await?,
-            )?)
+            ok(engine
+                .save_instructions(args.content, args.expected)
+                .await?)
         }
         Tool::LinkInstructions => {
             let args: LinkInstructionsArgs = parse(args)?;
-            Ok(serde_json::to_value(
-                engine.link_instructions(args.agent).await?,
-            )?)
+            ok(engine.link_instructions(args.agent).await?)
         }
-        Tool::ListMcpServers => Ok(serde_json::to_value(engine.mcp_servers().await?)?),
-        Tool::AddMcpServer => Ok(serde_json::to_value(
-            engine.add_mcp_server(parse(args)?).await?,
-        )?),
+        Tool::ListMcpServers => ok(engine.mcp_servers().await?),
+        Tool::AddMcpServer => ok(engine.add_mcp_server(parse(args)?).await?),
         Tool::SetMcpServer => {
             let args: SetMcpArgs = parse(args)?;
-            Ok(serde_json::to_value(
-                engine.set_mcp_server(&args.server, args.enabled).await?,
-            )?)
+            ok(engine.set_mcp_server(&args.server, args.enabled).await?)
         }
         Tool::McpSignIn => {
             let args: McpSignInArgs = parse(args)?;
-            Ok(serde_json::to_value(
-                engine.start_mcp_sign_in(&args.server, args.reauth)?,
-            )?)
+            ok(engine.start_mcp_sign_in(&args.server, args.reauth)?)
         }
         Tool::McpSignOut => {
             let args: McpServerArgs = parse(args)?;
-            Ok(serde_json::to_value(
-                engine.mcp_sign_out(&args.server).await?,
-            )?)
+            ok(engine.mcp_sign_out(&args.server).await?)
         }
         Tool::ListAccounts => engine.accounts().await,
         Tool::AccountQuota => engine.account_quota().await,
         Tool::SignIn => {
             let args: SignInArgs = parse(args)?;
-            Ok(serde_json::to_value(
-                engine.start_sign_in(&args.provider, args.api_key)?,
-            )?)
+            ok(engine.start_sign_in(&args.provider, args.api_key)?)
         }
         Tool::SignInState => {
             let args: SignInTargetArgs = parse(args)?;
-            Ok(serde_json::to_value(engine.sign_in(args.target).state())?)
+            ok(engine.sign_in(args.target).state())
         }
         Tool::AnswerSignIn => {
             let args: AnswerArgs = parse(args)?;
-            Ok(serde_json::to_value(
-                engine
-                    .sign_in(args.target)
-                    .answer(&args.prompt, &args.value)
-                    .await?,
-            )?)
+            ok(engine
+                .sign_in(args.target)
+                .answer(&args.prompt, &args.value)
+                .await?)
         }
         Tool::CancelSignIn => {
             let args: AttemptArgs = parse(args)?;
             let sign_in = engine.sign_in(args.target);
             sign_in.cancel(args.attempt);
-            Ok(serde_json::to_value(sign_in.state())?)
+            ok(sign_in.state())
         }
         Tool::SignOut => {
             let args: ProviderArgs = parse(args)?;
@@ -814,21 +762,14 @@ struct SetModelArgs {
     reasoning: Option<String>,
 }
 
-async fn set_chat_model(engine: &Engine, args: SetModelArgs) -> Result<Value> {
-    find(engine, &args.chat)?;
-    let (model, reasoning) = (args.model.as_deref(), args.reasoning.as_deref());
-    let composer = engine.set_model(&args.chat, model, reasoning).await?;
-    Ok(settings(&composer))
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ComposerInfoArgs {
+struct ChatOrProjectArgs {
     chat: Option<String>,
     project: Option<PathBuf>,
 }
 
-async fn composer_info(engine: &Engine, args: ComposerInfoArgs) -> Result<Value> {
+async fn composer_info(engine: &Engine, args: ChatOrProjectArgs) -> Result<Value> {
     let (cwd, composer) = match &args.chat {
         Some(id) => {
             let chat = find(engine, id)?;
@@ -852,14 +793,7 @@ async fn composer_info(engine: &Engine, args: ComposerInfoArgs) -> Result<Value>
     Ok(answer)
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ListSkillsArgs {
-    chat: Option<String>,
-    project: Option<PathBuf>,
-}
-
-async fn list_skills(engine: &Engine, args: ListSkillsArgs) -> Result<Value> {
+async fn list_skills(engine: &Engine, args: ChatOrProjectArgs) -> Result<Value> {
     let skills = match &args.chat {
         Some(id) => engine.skills(id).await?,
         None => engine.skills_in(args.project.as_deref()).await?,
@@ -877,10 +811,6 @@ async fn list_skills(engine: &Engine, args: ListSkillsArgs) -> Result<Value> {
 #[serde(deny_unknown_fields)]
 struct PolishArgs {
     text: String,
-}
-
-async fn polish_dictation(engine: &Engine, args: PolishArgs) -> Result<Value> {
-    Ok(json!({"text": engine.polish(&args.text).await?}))
 }
 
 fn settings(composer: &Composer) -> Value {
@@ -980,12 +910,6 @@ struct ChatArgs {
     chat: String,
 }
 
-async fn interrupt_chat(engine: &Engine, args: ChatArgs) -> Result<Value> {
-    find(engine, &args.chat)?;
-    engine.interrupt(&args.chat).await?;
-    Ok(json!({"chatId": args.chat}))
-}
-
 pub(crate) fn pending_input(question: &Question) -> Value {
     let dialog = match question.dialog {
         Dialog::Select => "select",
@@ -1039,31 +963,11 @@ struct RenameArgs {
     title: String,
 }
 
-async fn rename_chat(engine: &Engine, args: RenameArgs) -> Result<Value> {
-    engine.rename(&args.chat, &args.title).await?;
-    Ok(json!({"chatId": args.chat, "title": args.title.trim()}))
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MoveArgs {
     chat: String,
     project: PathBuf,
-}
-
-async fn move_chat(engine: &Engine, args: MoveArgs) -> Result<Value> {
-    engine.move_chat(&args.chat, &args.project).await?;
-    Ok(json!({"chatId": args.chat}))
-}
-
-async fn delete_chat(engine: &Engine, args: ChatArgs) -> Result<Value> {
-    engine.delete(&args.chat).await?;
-    Ok(json!({"chatId": args.chat}))
-}
-
-async fn take_over_chat(engine: &Engine, args: ChatArgs) -> Result<Value> {
-    engine.take_over(&args.chat).await?;
-    Ok(json!({"chatId": args.chat}))
 }
 
 fn find(engine: &Engine, id: &str) -> Result<ChatInfo> {

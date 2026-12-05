@@ -1,47 +1,27 @@
 import { expect, test } from "bun:test";
-import { createContext, runInContext } from "node:vm";
-import { Window } from "happy-dom";
+import { mountPhone } from "./harness.js";
 
-const app = await Bun.file(new URL("../assets/app.js", import.meta.url)).text();
-const sealing = await Bun.file(new URL("../assets/seal.js", import.meta.url)).text();
+const BOOT_MAC = "links.set('mac', link); store.machines = [{id: 'mac', name: 'Mac', status: {online: true}}]; route()";
 
 for (const fails of [false, true]) {
   test(`new chat shows its first message while starting, then ${fails ? "restores a failed draft" : "opens the chat"}`, async () => {
-    const window = new Window({ url: "https://relay.example/#/new" });
-    const { document } = window;
-    document.body.innerHTML = '<div id="app"></div><div id="toasts"></div>';
-    const context = createContext({
-      window, document, location: window.location, history: window.history,
-      navigator: window.navigator, localStorage: window.localStorage,
-      Event: window.Event, ResizeObserver: window.ResizeObserver,
-      matchMedia: window.matchMedia.bind(window),
-      setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
-      setInterval: () => 0, clearInterval() {},
-      crypto, TextEncoder, TextDecoder, btoa, atob, AbortSignal, AbortController,
-      PROVIDER_MARKS: {},
-    });
-    runInContext(sealing, context);
-    const seal = runInContext("Seal", context);
-    const link = await seal.derive("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8");
-    seal.links = () => new Promise(() => {});
     const creation = Promise.withResolvers();
     const calls = [];
-    context.fetch = async (path, options) => {
-      if (path.startsWith("/api/watch/")) return new Promise(() => {});
-      expect(path).toBe("/api/call/mac");
-      const { data } = JSON.parse(options.body);
-      const request = JSON.parse(await seal.open(link.key, seal.aad.call(), data));
-      calls.push(request);
-      const replies = { get_settings: {}, list_projects: { projects: [] }, list_models: { models: [] }, composer_info: {} };
-      const reply = request.tool === "create_chat" ? await creation.promise : { ok: replies[request.tool] };
-      const nonce = Uint8Array.from(atob(data.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)).slice(1, 13);
-      const sealed = await seal.seal(link.key, seal.aad.reply(nonce), JSON.stringify(reply));
-      return Response.json({ sealed: sealed.data });
-    };
+    const phone = await mountPhone({
+      url: "https://relay.example/#/new",
+      fetch: async (path, options, { openCall, reply }) => {
+        if (path.startsWith("/api/watch/")) return new Promise(() => {});
+        expect(path).toBe("/api/call/mac");
+        const { data, request } = await openCall(options);
+        calls.push(request);
+        const replies = { get_settings: {}, list_projects: { projects: [] }, list_models: { models: [] }, composer_info: {} };
+        const result = request.tool === "create_chat" ? await creation.promise : { ok: replies[request.tool] };
+        return reply(data, result);
+      },
+    });
     try {
-      runInContext(app, context);
-      context.link = link;
-      runInContext("links.set('mac', link); store.machines = [{id: 'mac', name: 'Mac', status: {online: true}}]; route()", context);
+      const { window, document } = phone;
+      phone.run(BOOT_MAC);
       const view = document.querySelector(".view");
       const textarea = view.querySelector('[aria-label="Message"]');
       const send = view.querySelector('[aria-label="Send"]');
@@ -57,16 +37,8 @@ for (const fails of [false, true]) {
       expect(send.disabled).toBe(true);
       send.click();
 
-      const finished = new Promise(resolve => {
-        const observer = new window.MutationObserver(() => {
-          // Wait for the routed view too: happy-dom fires hashchange after other mutations.
-          if (document.querySelector(".toast") || document.querySelector("#app .view:not(.leave)") !== view) {
-            observer.disconnect();
-            resolve();
-          }
-        });
-        observer.observe(document.body, { childList: true, subtree: true });
-      });
+      // Wait for the routed view too: happy-dom fires hashchange after other mutations.
+      const finished = phone.waitFor(() => document.querySelector(".toast") || document.querySelector("#app .view:not(.leave)") !== view);
       creation.resolve(fails ? { error: "pi couldn't start" } : { ok: { chatId: "chat", text: "Build a clock" } });
       await finished;
 
@@ -87,31 +59,12 @@ for (const fails of [false, true]) {
         expect(opened.querySelector(".msg.user .bubble")?.textContent).toBe("Build a clock");
       }
     } finally {
-      runInContext("current?.destroy()", context);
-      await window.happyDOM.close();
+      await phone.close();
     }
   });
 }
 
-
 test("chat details show PR states, the context used, and the provider's usage limits", async () => {
-  const window = new Window({ url: "https://relay.example/#/m/mac/chat/test/details" });
-  const { document } = window;
-  document.body.innerHTML = '<div id="app"></div><div id="toasts"></div>';
-  const context = createContext({
-    window, document, location: window.location, history: window.history,
-    navigator: window.navigator, localStorage: window.localStorage,
-    Event: window.Event, ResizeObserver: window.ResizeObserver,
-    matchMedia: window.matchMedia.bind(window),
-    setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
-    setInterval: () => 0, clearInterval() {},
-    crypto, TextEncoder, TextDecoder, btoa, atob, AbortSignal, AbortController,
-    PROVIDER_MARKS: {},
-  });
-  runInContext(sealing, context);
-  const seal = runInContext("Seal", context);
-  const link = await seal.derive("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8");
-  seal.links = () => new Promise(() => {});
   const details = {
     compactions: 0,
     pullRequests: [
@@ -125,27 +78,18 @@ test("chat details show PR states, the context used, and the provider's usage li
       { label: "Week", used: 0.8, resetsAt: Date.now() + 5 * 86400_000, spent: 160, limit: 200 },
     ],
   };
-  context.fetch = async (path, options) => {
-    if (path.startsWith("/api/watch/")) return new Promise(() => {});
-    const { data } = JSON.parse(options.body);
-    const request = JSON.parse(await seal.open(link.key, seal.aad.call(), data));
-    const nonce = Uint8Array.from(atob(data.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)).slice(1, 13);
-    const sealed = await seal.seal(link.key, seal.aad.reply(nonce), JSON.stringify({ ok: request.tool === "chat_details" ? details : {} }));
-    return Response.json({ sealed: sealed.data });
-  };
+  const phone = await mountPhone({
+    url: "https://relay.example/#/m/mac/chat/test/details",
+    fetch: async (path, options, { openCall, reply }) => {
+      if (path.startsWith("/api/watch/")) return new Promise(() => {});
+      const { data, request } = await openCall(options);
+      return reply(data, { ok: request.tool === "chat_details" ? details : {} });
+    },
+  });
   try {
-    runInContext(app, context);
-    context.link = link;
-    const drawn = new Promise(resolve => {
-      const observer = new window.MutationObserver(() => {
-        if (document.querySelector(".limit")) {
-          observer.disconnect();
-          resolve();
-        }
-      });
-      observer.observe(document.body, { childList: true, subtree: true });
-    });
-    runInContext("links.set('mac', link); store.machines = [{id: 'mac', name: 'Mac', status: {online: true}}]; route()", context);
+    const { document } = phone;
+    const drawn = phone.waitFor(() => document.querySelector(".limit"));
+    phone.run(BOOT_MAC);
     await drawn;
     expect([...document.querySelectorAll(".pr-link")].map(a => [a.textContent, a.querySelector(".pr-state")?.getAttribute("class")]))
       .toEqual([["acme/repo #7", "i pr-state merged"], ["acme/web #3", undefined]]);
@@ -158,72 +102,36 @@ test("chat details show PR states, the context used, and the provider's usage li
     expect([...document.querySelectorAll(".chat-details h2")].at(-1).textContent).toBe("Current session");
     expect([...document.querySelectorAll(".chat-details p")].at(-1).textContent).toBe("0 compactions · 1.5k/10k context · $0.50");
   } finally {
-    runInContext("current?.destroy()", context);
-    await window.happyDOM.close();
+    await phone.close();
   }
 });
 
 test("user and agent skill mentions share styling without becoming links on the phone", async () => {
-  const window = new Window({ url: "https://relay.example/#/m/mac/chat/test" });
-  const { document } = window;
-  document.body.innerHTML = '<div id="app"></div><div id="toasts"></div>';
-  const context = createContext({
-    window, document, location: window.location, history: window.history,
-    navigator: window.navigator, localStorage: window.localStorage,
-    Event: window.Event, ResizeObserver: window.ResizeObserver,
-    matchMedia: window.matchMedia.bind(window),
-    setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
-    setInterval: () => 0, clearInterval() {},
-    crypto, TextEncoder, TextDecoder, TextDecoderStream, btoa, atob, AbortSignal, AbortController,
-    PROVIDER_MARKS: {},
-  });
-  runInContext(sealing, context);
-  const seal = runInContext("Seal", context);
-  const link = await seal.derive("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8");
-  seal.links = () => new Promise(() => {});
   const source = "Use $review and $team:lint: with **$bold_skill**, $5 and `$literal` and [site $linked](https://example.org).\n\n```\n$block\n```";
   const calls = [];
-  context.fetch = async (path, options) => {
-    if (path.startsWith("/api/watch/")) {
-      const data = new URL(path, window.location).searchParams.get("data");
-      const nonce = Uint8Array.from(atob(data.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)).slice(1, 13);
-      const frame = {
-        reset: true, chat: { id: "test", name: "Skills", cwd: "/tmp", status: "idle" },
-        ids: ["user", "assistant"], turnChanges: [], queued: [], olderRemaining: 0,
-        messages: ["user", "assistant"].map(role => ({
-          id: role, role, status: "complete", createdAt: 0, endedAt: 0,
-          parts: [{ kind: "text", text: source }],
-        })),
-      };
-      const sealed = await seal.seal(link.key, seal.aad.frame(nonce, 0), JSON.stringify(frame));
-      return new Response(new ReadableStream({
-        start(controller) {
-          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ sealed: sealed.data })}\n\n`));
-          options.signal.addEventListener("abort", () => controller.close(), { once: true });
-        },
-      }));
-    }
-    const { data } = JSON.parse(options.body);
-    const request = JSON.parse(await seal.open(link.key, seal.aad.call(), data));
-    calls.push(request.tool);
-    const nonce = Uint8Array.from(atob(data.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)).slice(1, 13);
-    const replies = { get_settings: {}, list_models: { models: [] }, composer_info: {} };
-    const sealed = await seal.seal(link.key, seal.aad.reply(nonce), JSON.stringify({ ok: replies[request.tool] }));
-    return Response.json({ sealed: sealed.data });
-  };
+  const phone = await mountPhone({
+    url: "https://relay.example/#/m/mac/chat/test",
+    fetch: async (path, options, { openCall, reply, watch }) => {
+      if (path.startsWith("/api/watch/")) {
+        return watch(path, options, {
+          reset: true, chat: { id: "test", name: "Skills", cwd: "/tmp", status: "idle" },
+          ids: ["user", "assistant"], turnChanges: [], queued: [], olderRemaining: 0,
+          messages: ["user", "assistant"].map(role => ({
+            id: role, role, status: "complete", createdAt: 0, endedAt: 0,
+            parts: [{ kind: "text", text: source }],
+          })),
+        });
+      }
+      const { data, request } = await openCall(options);
+      calls.push(request.tool);
+      const replies = { get_settings: {}, list_models: { models: [] }, composer_info: {} };
+      return reply(data, { ok: replies[request.tool] });
+    },
+  });
   try {
-    runInContext(app, context);
-    context.link = link;
-    const drawn = new Promise(resolve => {
-      const observer = new window.MutationObserver(() => {
-        if (document.querySelector(".msg.assistant .skill-mention")) {
-          observer.disconnect();
-          resolve();
-        }
-      });
-      observer.observe(document.body, { childList: true, subtree: true });
-    });
-    runInContext("links.set('mac', link); store.machines = [{id: 'mac', name: 'Mac', status: {online: true}}]; route()", context);
+    const { window, document } = phone;
+    const drawn = phone.waitFor(() => document.querySelector(".msg.assistant .skill-mention"));
+    phone.run(BOOT_MAC);
     await drawn;
     for (const role of ["user", "assistant"]) {
       const message = document.querySelector(`.msg.${role}`);
@@ -239,29 +147,11 @@ test("user and agent skill mentions share styling without becoming links on the 
       expect(window.location.hash).toBe("#/m/mac/chat/test");
     }
   } finally {
-    runInContext("current?.destroy()", context);
-    await window.happyDOM.close();
+    await phone.close();
   }
 });
 
 test("model selector opens the effort card, drills into searchable models, and updates reasoning", async () => {
-  const window = new Window({ url: "https://relay.example/#/m/mac/chat/test" });
-  const { document } = window;
-  document.body.innerHTML = '<div id="app"></div><div id="sheet-root"></div><div id="toasts"></div>';
-  const context = createContext({
-    window, document, location: window.location, history: window.history,
-    navigator: window.navigator, localStorage: window.localStorage,
-    Event: window.Event, ResizeObserver: window.ResizeObserver,
-    matchMedia: window.matchMedia.bind(window),
-    setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
-    setInterval: () => 0, clearInterval() {},
-    crypto, TextEncoder, TextDecoder, TextDecoderStream, btoa, atob, AbortSignal, AbortController,
-    PROVIDER_MARKS: {},
-  });
-  runInContext(sealing, context);
-  const seal = runInContext("Seal", context);
-  const link = await seal.derive("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8");
-  seal.links = () => new Promise(() => {});
   const models = [
     { id: "anthropic/claude-sonnet-4-5", label: "Claude Sonnet 4.5", reasoningLevels: ["off", "low", "medium", "high", "xhigh"] },
     { id: "openai/gpt-5", label: "GPT-5", reasoningLevels: ["low", "medium", "high"] },
@@ -269,65 +159,40 @@ test("model selector opens the effort card, drills into searchable models, and u
   ];
   let current = { model: "anthropic/claude-sonnet-4-5", reasoning: "medium" };
   const modelCalls = [];
-  context.fetch = async (path, options) => {
-    if (path.startsWith("/api/watch/")) {
-      const data = new URL(path, window.location).searchParams.get("data");
-      const nonce = Uint8Array.from(atob(data.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)).slice(1, 13);
-      const frame = {
-        reset: true, chat: { id: "test", name: "Models", cwd: "/tmp", status: "idle" },
-        ids: [], turnChanges: [], queued: [], olderRemaining: 0, messages: [],
+  const phone = await mountPhone({
+    url: "https://relay.example/#/m/mac/chat/test",
+    html: '<div id="app"></div><div id="sheet-root"></div><div id="toasts"></div>',
+    fetch: async (path, options, { openCall, reply, watch }) => {
+      if (path.startsWith("/api/watch/")) {
+        return watch(path, options, {
+          reset: true, chat: { id: "test", name: "Models", cwd: "/tmp", status: "idle" },
+          ids: [], turnChanges: [], queued: [], olderRemaining: 0, messages: [],
+        });
+      }
+      const { data, request } = await openCall(options);
+      if (request.tool === "set_chat_model") {
+        modelCalls.push(request.args);
+        current = {
+          model: request.args.model || current.model,
+          reasoning: request.args.reasoning || current.reasoning,
+        };
+      }
+      const replies = {
+        get_settings: {},
+        list_models: { models, default: models[0].id, defaultReasoning: "medium" },
+        composer_info: current,
+        set_chat_model: current,
       };
-      const sealed = await seal.seal(link.key, seal.aad.frame(nonce, 0), JSON.stringify(frame));
-      return new Response(new ReadableStream({
-        start(controller) {
-          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ sealed: sealed.data })}\n\n`));
-          options.signal.addEventListener("abort", () => controller.close(), { once: true });
-        },
-      }));
-    }
-    const { data } = JSON.parse(options.body);
-    const request = JSON.parse(await seal.open(link.key, seal.aad.call(), data));
-    const nonce = Uint8Array.from(atob(data.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)).slice(1, 13);
-    if (request.tool === "set_chat_model") {
-      modelCalls.push(request.args);
-      current = {
-        model: request.args.model || current.model,
-        reasoning: request.args.reasoning || current.reasoning,
-      };
-    }
-    const replies = {
-      get_settings: {},
-      list_models: { models, default: models[0].id, defaultReasoning: "medium" },
-      composer_info: current,
-      set_chat_model: current,
-    };
-    const sealed = await seal.seal(link.key, seal.aad.reply(nonce), JSON.stringify({ ok: replies[request.tool] }));
-    return Response.json({ sealed: sealed.data });
-  };
+      return reply(data, { ok: replies[request.tool] });
+    },
+  });
   try {
-    runInContext(app, context);
-    context.link = link;
-    const chipReady = new Promise(resolve => {
-      const observer = new window.MutationObserver(() => {
-        if (document.querySelector(".model-chip .name")?.textContent === "Claude Sonnet 4.5") {
-          observer.disconnect();
-          resolve();
-        }
-      });
-      observer.observe(document.body, { childList: true, subtree: true });
-    });
-    runInContext("links.set('mac', link); store.machines = [{id: 'mac', name: 'Mac', status: {online: true}}]; route()", context);
+    const { window, document } = phone;
+    const chipReady = phone.waitFor(() => document.querySelector(".model-chip .name")?.textContent === "Claude Sonnet 4.5");
+    phone.run(BOOT_MAC);
     await chipReady;
 
-    const cardReady = new Promise(resolve => {
-      const observer = new window.MutationObserver(() => {
-        if (document.querySelector('#sheet-root input[type="range"]')) {
-          observer.disconnect();
-          resolve();
-        }
-      });
-      observer.observe(document.body, { childList: true, subtree: true });
-    });
+    const cardReady = phone.waitFor(() => document.querySelector('#sheet-root input[type="range"]'));
     document.querySelector(".model-chip").click();
     await cardReady;
 
@@ -343,15 +208,7 @@ test("model selector opens the effort card, drills into searchable models, and u
     expect(document.querySelector("#sheet-root .model-card-effort").textContent).toBe("X-High");
     expect(modelCalls).toHaveLength(0);
 
-    const saved = new Promise(resolve => {
-      const observer = new window.MutationObserver(() => {
-        if (document.querySelector(".model-chip .lvl")?.textContent === "X-High") {
-          observer.disconnect();
-          resolve();
-        }
-      });
-      observer.observe(document.body, { childList: true, subtree: true });
-    });
+    const saved = phone.waitFor(() => document.querySelector(".model-chip .lvl")?.textContent === "X-High");
     slider.dispatchEvent(new window.Event("change"));
     await saved;
     expect(modelCalls).toEqual([{ chat: "test", reasoning: "xhigh" }]);
@@ -376,20 +233,11 @@ test("model selector opens the effort card, drills into searchable models, and u
 
     search.value = "openai";
     search.dispatchEvent(new window.Event("input"));
-    const switched = new Promise(resolve => {
-      const observer = new window.MutationObserver(() => {
-        if (document.querySelector("#sheet-root .model-card-name")?.textContent === "GPT-5") {
-          observer.disconnect();
-          resolve();
-        }
-      });
-      observer.observe(document.body, { childList: true, subtree: true });
-    });
+    const switched = phone.waitFor(() => document.querySelector("#sheet-root .model-card-name")?.textContent === "GPT-5");
     document.querySelector("#sheet-root .item-row").click();
     await switched;
     expect(document.querySelectorAll("#sheet-root .pill-dots span")).toHaveLength(3);
   } finally {
-    runInContext("current?.destroy()", context);
-    await window.happyDOM.close();
+    await phone.close();
   }
 });

@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::fmt::Write as _;
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -38,7 +39,7 @@ impl Attachment {
                 .map_or(0, |i| i.data.len())
     }
 
-    fn path(&self, root: &Path, session: &str) -> Result<Option<PathBuf>> {
+    fn upload_target(&self, root: &Path, session: &str) -> Result<Option<(&str, PathBuf, &Image)>> {
         let Some(file) = &self.file else {
             return Ok(None);
         };
@@ -52,9 +53,11 @@ impl Attachment {
             "image/webp" => "webp",
             mime => bail!("unsupported attachment type {mime}"),
         };
-        Ok(Some(
+        Ok(Some((
+            &file.id,
             root.join(session.to_string()).join(format!("{id}.{ext}")),
-        ))
+            image,
+        )))
     }
 }
 
@@ -67,11 +70,10 @@ pub(crate) fn resolve(
 ) -> Result<String> {
     let mut text = text.to_owned();
     for (index, image) in images.iter().enumerate() {
-        let Some(path) = image.path(root, session)? else {
+        let Some((file_id, path, _)) = image.upload_target(root, session)? else {
             continue;
         };
-        let Some(file) = &image.file else { continue };
-        let marker = format!("](attachment:{})", file.id);
+        let marker = format!("](attachment:{file_id})");
         let target = format!("](<{}>)", path.display());
         if text.contains(&marker) {
             text = text.replace(&marker, &target);
@@ -79,7 +81,7 @@ pub(crate) fn resolve(
             if !text.is_empty() {
                 text.push('\n');
             }
-            text.push_str(&format!("[Image {}{target}", index + 1));
+            let _ = write!(text, "[Image {}{target}", index + 1);
         }
     }
     Ok(text)
@@ -90,14 +92,9 @@ pub(crate) fn save(root: &Path, session: &str, images: Vec<Attachment>) -> Resul
     let files = images
         .iter()
         .map(|image| -> Result<_> {
-            let Some(path) = image.path(root, session)? else {
+            let Some((_, path, data)) = image.upload_target(root, session)? else {
                 return Ok(None);
             };
-            let data = image
-                .file
-                .as_ref()
-                .and_then(|f| f.original.as_ref())
-                .unwrap_or(&image.image);
             let bytes = BASE64
                 .decode(&data.data)
                 .context("invalid attachment image data")?;

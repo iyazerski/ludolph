@@ -14,25 +14,14 @@ use webauthn_rs::prelude::{AuthenticationResult, CredentialID, Passkey};
 
 pub const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 
-#[derive(Clone, Default, Serialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct Data {
+    #[serde(default)]
     users: Vec<UserRecord>,
+    #[serde(default)]
     sessions: Vec<SessionRecord>,
+    #[serde(default)]
     machines: Vec<MachineRecord>,
-}
-
-#[derive(Default, Deserialize)]
-struct StoredData {
-    #[serde(default)]
-    users: Vec<UserRecord>,
-    #[serde(default)]
-    sessions: Vec<StoredSessionRecord>,
-    #[serde(default)]
-    machines: Vec<StoredMachineRecord>,
-    /// Legacy single-tenant fields, migrated on first load.
-    user: Option<Uuid>,
-    #[serde(default)]
-    passkeys: Vec<Passkey>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -49,25 +38,10 @@ struct SessionRecord {
     expires: u64,
 }
 
-#[derive(Deserialize)]
-struct StoredSessionRecord {
-    hash: String,
-    user: Option<Uuid>,
-    expires: u64,
-}
-
 #[derive(Clone, Serialize, Deserialize)]
 struct MachineRecord {
     id: String,
     user: Uuid,
-    name: String,
-    token_hash: String,
-}
-
-#[derive(Deserialize)]
-struct StoredMachineRecord {
-    id: String,
-    user: Option<Uuid>,
     name: String,
     token_hash: String,
 }
@@ -100,17 +74,12 @@ impl Store {
     pub fn open(dir: &Path) -> Result<Self> {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         let path = dir.join("state.json");
-        let stored: StoredData = json_file::load(&path)?.unwrap_or_default();
-        let (data, migrated) = migrate(stored);
-        let store = Self {
+        let data = json_file::load(&path)?.unwrap_or_default();
+        Ok(Self {
             path,
             data: Mutex::new(data),
             rng: SystemRandom::new(),
-        };
-        if migrated {
-            store.save(&store.lock())?;
-        }
-        Ok(store)
+        })
     }
 
     pub fn has_any_passkey(&self) -> bool {
@@ -127,22 +96,16 @@ impl Store {
     }
 
     pub fn find_passkey(&self, user: Option<Uuid>, cred_id: &[u8]) -> Option<(Uuid, Passkey)> {
-        let data = self.lock();
-        if let Some(uid) = user {
-            let record = data.users.iter().find(|u| u.id == uid)?;
-            let passkey = record
-                .passkeys
-                .iter()
-                .find(|p| p.cred_id().as_slice() == cred_id)?
-                .clone();
-            return Some((uid, passkey));
-        }
-        data.users.iter().find_map(|u| {
-            u.passkeys
-                .iter()
-                .find(|p| p.cred_id().as_slice() == cred_id)
-                .map(|p| (u.id, p.clone()))
-        })
+        self.lock()
+            .users
+            .iter()
+            .filter(|u| user.is_none_or(|uid| u.id == uid))
+            .find_map(|u| {
+                u.passkeys
+                    .iter()
+                    .find(|p| p.cred_id().as_slice() == cred_id)
+                    .map(|p| (u.id, p.clone()))
+            })
     }
 
     pub fn add_passkey(&self, user: Uuid, passkey: Passkey) -> Result<()> {
@@ -295,82 +258,6 @@ impl Store {
     }
 }
 
-fn migrate(stored: StoredData) -> (Data, bool) {
-    if stored.users.is_empty()
-        && let Some(legacy_user) = stored.user
-    {
-        let has_state = !stored.passkeys.is_empty()
-            || !stored.sessions.is_empty()
-            || !stored.machines.is_empty();
-        let users = if has_state {
-            vec![UserRecord {
-                id: legacy_user,
-                passkeys: stored.passkeys,
-            }]
-        } else {
-            Vec::new()
-        };
-        let sessions = stored
-            .sessions
-            .into_iter()
-            .map(|s| SessionRecord {
-                hash: s.hash,
-                user: s.user.unwrap_or(legacy_user),
-                expires: s.expires,
-            })
-            .collect();
-        let machines = stored
-            .machines
-            .into_iter()
-            .map(|m| MachineRecord {
-                id: m.id,
-                user: m.user.unwrap_or(legacy_user),
-                name: m.name,
-                token_hash: m.token_hash,
-            })
-            .collect();
-        return (
-            Data {
-                users,
-                sessions,
-                machines,
-            },
-            true,
-        );
-    }
-    let sessions = stored
-        .sessions
-        .into_iter()
-        .filter_map(|s| {
-            Some(SessionRecord {
-                hash: s.hash,
-                user: s.user?,
-                expires: s.expires,
-            })
-        })
-        .collect();
-    let machines = stored
-        .machines
-        .into_iter()
-        .filter_map(|m| {
-            Some(MachineRecord {
-                id: m.id,
-                user: m.user?,
-                name: m.name,
-                token_hash: m.token_hash,
-            })
-        })
-        .collect();
-    (
-        Data {
-            users: stored.users,
-            sessions,
-            machines,
-        },
-        false,
-    )
-}
-
 fn hash(token: &str) -> String {
     B64.encode(digest(&SHA256, token.as_bytes()))
 }
@@ -432,31 +319,5 @@ mod tests {
         store.end_session(&alice_session).unwrap();
         assert_eq!(store.session_user(&alice_session), None);
         assert_eq!(store.session_user(&bob_session), Some(bob));
-    }
-
-    #[test]
-    fn legacy_single_tenant_state_migrates_cleanly() {
-        let dir = tempfile::tempdir().unwrap();
-        let legacy_user = Uuid::new_v4();
-        let session_token = "legacy-session-token";
-        let machine_token = "legacy-machine-token";
-        let legacy_json = serde_json::json!({
-            "user": legacy_user,
-            "passkeys": [],
-            "sessions": [{ "hash": hash(session_token), "expires": now() + 3600 }],
-            "machines": [{ "id": "mac-1", "name": "Work Mac", "token_hash": hash(machine_token) }],
-        });
-        std::fs::write(
-            dir.path().join("state.json"),
-            serde_json::to_vec_pretty(&legacy_json).unwrap(),
-        )
-        .unwrap();
-
-        let store = Store::open(dir.path()).unwrap();
-        assert_eq!(store.session_user(session_token), Some(legacy_user));
-        let mac = store.machine_for_token(machine_token).unwrap();
-        assert_eq!(mac.id, "mac-1");
-        assert_eq!(mac.user, legacy_user);
-        assert_eq!(store.machines_for(legacy_user), vec![mac]);
     }
 }

@@ -1,6 +1,3 @@
-//! Installs and removes pi packages, the way extensions and skills are shared, with `pi install`
-//! and `pi remove`, so pi decides where they go and terminal pi loads them too.
-
 use std::path::Path;
 
 use anyhow::{Result, anyhow, bail};
@@ -8,8 +5,6 @@ use serde_json::Value;
 
 use crate::agent_tools::{CommandFailed, ToolContext, pi_command, run};
 
-/// The source to give `pi install` for what the user typed or pasted: a source pi takes, an install
-/// command copied from pi.dev or skills.sh, `owner/repo` for GitHub, or an npm package name.
 pub fn source(input: &str, home: &Path) -> Result<String> {
     let input = input.trim().trim_start_matches("$ ");
     // pi installs a whole repository, so the skills command's options, such as `--skill`, go.
@@ -53,17 +48,17 @@ pub fn source(input: &str, home: &Path) -> Result<String> {
     }
 }
 
-/// The sources in pi's settings, as pi saved them: it saves a local path relative to the file.
 pub fn configured(agent_dir: &Path) -> Vec<String> {
-    let settings = std::fs::read_to_string(agent_dir.join("settings.json"))
+    let Some(settings) = std::fs::read_to_string(agent_dir.join("settings.json"))
         .ok()
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
-    let packages = settings
-        .as_ref()
-        .and_then(|s| s["packages"].as_array())
-        .map_or(&[][..], Vec::as_slice);
-    packages
-        .iter()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+    else {
+        return Vec::new();
+    };
+    settings["packages"]
+        .as_array()
+        .into_iter()
+        .flatten()
         .filter_map(|entry| entry.as_str().or_else(|| entry["source"].as_str()))
         .map(str::to_owned)
         .collect()

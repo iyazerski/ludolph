@@ -1,31 +1,28 @@
 use rune::color::hex;
-use rune::{El, Link, ScrollSpec, Span, TextStyle, Tx, col, icon, rich, row, text};
+use rune::{El, Link, ScrollSpec, TextStyle, Tx, col, icon, rich, row, text};
 use rune_kit::{IconButton, IconButtonVariant, Kit};
 
 use super::icons;
-use super::widgets::{busy, head, head_titles, hide_button};
+use super::widgets::{busy, diff_stats, head, head_titles, hide_button};
 use crate::app::{Existing, State, Window};
 use crate::data::{ChatDetails, PrState, QuotaWindow};
 use crate::labels::{context_readout, quota_reset, quota_used};
 
 pub fn toggle(s: &State, k: &Kit) -> El {
     let shown = s.window == Window::Main && s.prefs.borrow().show_details;
+    let tip = if shown {
+        "Hide chat details"
+    } else {
+        "Show chat details"
+    };
     IconButton::new(&icons::INFO)
         .variant(if shown {
             IconButtonVariant::Neutral
         } else {
             IconButtonVariant::GhostMuted
         })
-        .label(if shown {
-            "Hide chat details"
-        } else {
-            "Show chat details"
-        })
-        .help(if shown {
-            "Hide chat details"
-        } else {
-            "Show chat details"
-        })
+        .label(tip)
+        .help(tip)
         .expanded(shown)
         .on_press(State::toggle_details)
         .build(k)
@@ -97,8 +94,6 @@ pub fn card(chat: &Existing, k: &Kit) -> El {
 
 fn content(mut body: El, details: &ChatDetails, k: &Kit) -> El {
     if let Some(counts) = details.changes.as_ref().filter(|c| c.files > 0) {
-        let stats = format!("+{} −{}", counts.additions, counts.deletions);
-        let split = stats.find(' ').unwrap_or(stats.len());
         let line = row()
             .w_full()
             .h(30.0)
@@ -116,19 +111,7 @@ fn content(mut body: El, details: &ChatDetails, k: &Kit) -> El {
                     .group_color(k.c.text_base)
                     .grow(1.0),
             )
-            .child(
-                rich(
-                    stats.clone(),
-                    vec![
-                        Span::new(0, split).color(k.c.success.fg),
-                        Span::new(split + 1, stats.len()).color(k.c.danger.fg),
-                    ],
-                )
-                .font(TextStyle {
-                    size: 11.0,
-                    ..k.ty.mono
-                }),
-            );
+            .child(diff_stats(k, counts.additions, counts.deletions));
         body = body.child(
             line.radius(6.0)
                 .hover_group()

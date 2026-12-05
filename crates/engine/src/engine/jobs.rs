@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -139,8 +139,12 @@ impl Jobs {
         })))
     }
 
+    fn lock(&self) -> MutexGuard<'_, Registry> {
+        self.0.lock().expect("jobs lock poisoned")
+    }
+
     pub(super) fn cancel_chat(&self, chat: &str) {
-        let mut registry = self.0.lock().expect("jobs lock poisoned");
+        let mut registry = self.lock();
         for job in registry.jobs.iter_mut().filter(|job| job.chat == chat) {
             if let Some(cancel) = job.cancel.take() {
                 let _ = cancel.send(());
@@ -150,7 +154,7 @@ impl Jobs {
 
     pub(super) async fn shutdown(&self) {
         let pending = {
-            let mut registry = self.0.lock().expect("jobs lock poisoned");
+            let mut registry = self.lock();
             registry.stopping = true;
             registry
                 .jobs
@@ -169,7 +173,7 @@ impl Jobs {
     }
 
     fn output(&self, id: &str, bytes: &[u8]) {
-        let mut registry = self.0.lock().expect("jobs lock poisoned");
+        let mut registry = self.lock();
         let Some(job) = registry.jobs.iter_mut().find(|job| job.info.id == id) else {
             return;
         };
@@ -180,7 +184,7 @@ impl Jobs {
     }
 
     fn finish(&self, id: &str, pid: u32, outcome: Outcome, hook: Option<Outcome>) -> bool {
-        let mut registry = self.0.lock().expect("jobs lock poisoned");
+        let mut registry = self.lock();
         if let Err(error) = registry.runtime.remove(id, pid) {
             eprintln!("job {id}: recording completion: {error:#}");
         }
@@ -200,8 +204,7 @@ impl Jobs {
 
 impl Engine {
     pub(crate) fn background_job(&self, chat: &str, request: Request) -> Result<Value> {
-        let jobs = &self.0.jobs;
-        let mut registry = jobs.0.lock().expect("jobs lock poisoned");
+        let mut registry = self.0.jobs.lock();
         match request {
             Request::List => {
                 let listed: Vec<_> = registry
@@ -322,7 +325,7 @@ impl Engine {
                     let mut last_pid = pid;
                     let hook = if let Some(command) = command {
                         let started = {
-                            let mut registry = jobs.0.lock().expect("jobs lock poisoned");
+                            let mut registry = jobs.lock();
                             if registry
                                 .jobs
                                 .iter()

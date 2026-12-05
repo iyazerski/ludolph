@@ -33,10 +33,10 @@ use auth::Auth;
 use hub::Hub;
 use pair::{ClaimError, Code, Pairings};
 use push::{Payload, Push, Subscription};
+use store::{Machine, Store};
 
 /// Allow photos plus base64 and sealing overhead; the engine accepts 24 MiB frames.
 const MAX_CALL: usize = 20 << 20;
-use store::{Machine, Store};
 
 const ASSETS: &[(&str, &str, &[u8])] = &[
     (
@@ -297,12 +297,8 @@ async fn pairing(State(app): State<App>, jar: CookieJar, Json(body): Json<PairCo
     let Some(code) = app.pairings.code(&body.code) else {
         return failure(StatusCode::NOT_FOUND, "this code expired");
     };
-    let current = session_user(&app, &jar);
-    let signed_in = match (code.owner, current) {
-        (Some(owner), Some(user)) => owner == user,
-        (None, Some(_)) => true,
-        (_, None) => false,
-    };
+    let signed_in =
+        session_user(&app, &jar).is_some_and(|user| code.owner.is_none_or(|owner| owner == user));
     Json(json!({
         "name": code.name,
         "known": code.known,

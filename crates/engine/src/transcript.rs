@@ -478,11 +478,7 @@ impl Scan {
     fn parse<T: serde::de::DeserializeOwned>(&self, path: &Path, i: usize) -> Result<T> {
         let meta = &self.entries[i];
         let mut file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
-        file.seek(SeekFrom::Start(meta.start))?;
-        let mut buf = vec![0; usize::try_from(meta.len).context("a line longer than memory")?];
-        file.read_exact(&mut buf)
-            .with_context(|| format!("reading {}", path.display()))?;
-        fix_surrogates(&mut buf);
+        let buf = read_entry_bytes(&mut file, path, meta)?;
         serde_json::from_slice(&buf)
             .with_context(|| format!("{}: parsing entry {}", path.display(), meta.id))
     }
@@ -748,13 +744,7 @@ impl Scan {
                 File::open(path).with_context(|| format!("opening {}", path.display()))?,
             )),
         };
-        reader.seek(SeekFrom::Start(meta.start))?;
-        let len = usize::try_from(meta.len).context("a line longer than memory")?;
-        let mut buf = vec![0; len];
-        reader
-            .read_exact(&mut buf)
-            .with_context(|| format!("reading {}", path.display()))?;
-        fix_surrogates(&mut buf);
+        let buf = read_entry_bytes(reader, path, meta)?;
         match serde_json::from_slice::<EntryView>(&buf) {
             Ok(entry) => Ok(Some(Piece::file(&meta.id, entry))),
             Err(e) => {
@@ -763,6 +753,16 @@ impl Scan {
             }
         }
     }
+}
+
+fn read_entry_bytes(reader: &mut (impl Read + Seek), path: &Path, meta: &Meta) -> Result<Vec<u8>> {
+    reader.seek(SeekFrom::Start(meta.start))?;
+    let mut buf = vec![0; usize::try_from(meta.len).context("a line longer than memory")?];
+    reader
+        .read_exact(&mut buf)
+        .with_context(|| format!("reading {}", path.display()))?;
+    fix_surrogates(&mut buf);
+    Ok(buf)
 }
 
 /// Group assistant work through the next prompt; keep a continued compaction inside its turn.
@@ -1018,7 +1018,9 @@ fn output(content: &Value) -> (String, Vec<Image>) {
     if let Some(text) = content.as_str() {
         return (text.to_owned(), Vec::new());
     }
-    let blocks = content.as_array().map_or(&[][..], Vec::as_slice);
+    let Some(blocks) = content.as_array() else {
+        return (String::new(), Vec::new());
+    };
     let texts: Vec<&str> = blocks
         .iter()
         .filter(|b| b["type"] == "text")
@@ -1036,11 +1038,7 @@ fn capped(mut text: String) -> (String, bool) {
     if text.len() <= MAX_OUTPUT {
         return (text, false);
     }
-    let mut end = MAX_OUTPUT;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text.truncate(end);
+    text.truncate(text.floor_char_boundary(MAX_OUTPUT));
     (text, true)
 }
 
@@ -1098,23 +1096,12 @@ fn render(mut pieces: Vec<Piece>) -> Option<Message> {
         status: MessageStatus::Complete,
         parts: Vec::new(),
     };
-    let single = matches!(
-        (
-            first.entry.kind.as_str(),
-            first.entry.message.as_ref().map(|m| m.role.as_str())
-        ),
-        ("message", Some("user" | "bashExecution" | "custom"))
-            | ("custom_message" | "compaction" | "branch_summary", _)
-    );
-    if !single {
-        message.role = Role::Assistant;
-        render_turn(pieces, &mut message);
-        return Some(message);
-    }
-    let first = pieces.swap_remove(0);
-    let entry = first.entry;
-    match (entry.kind.as_str(), entry.message) {
-        ("message", Some(m)) if m.role == "user" => {
+    match (
+        first.entry.kind.as_str(),
+        first.entry.message.as_ref().map(|m| m.role.as_str()),
+    ) {
+        ("message", Some("user")) => {
+            let m = pieces.swap_remove(0).entry.message.expect("matched above");
             message.role = Role::User;
             message.parts = content_parts(m.content);
             for part in &mut message.parts {
@@ -1125,7 +1112,9 @@ fn render(mut pieces: Vec<Piece>) -> Option<Message> {
                 }
             }
         }
-        ("message", Some(m)) if m.role == "bashExecution" => {
+        ("message", Some("bashExecution")) => {
+            let first = pieces.swap_remove(0);
+            let m = first.entry.message.expect("matched above");
             message.role = Role::User;
             let failed = m.cancelled || m.exit_code.is_some_and(|code| code != 0);
             message.parts = vec![Part::Tool {
@@ -1140,20 +1129,28 @@ fn render(mut pieces: Vec<Piece>) -> Option<Message> {
                 calls: Vec::new(),
             }];
         }
-        ("message", Some(m)) if m.role == "custom" => message.parts = content_parts(m.content),
-        ("custom_message", _) => message.parts = content_parts(entry.content),
+        ("message", Some("custom")) => {
+            let m = pieces.swap_remove(0).entry.message.expect("matched above");
+            message.parts = content_parts(m.content);
+        }
+        ("custom_message", _) => {
+            message.parts = content_parts(pieces.swap_remove(0).entry.content);
+        }
         ("compaction", _) => {
             message.parts = vec![Part::Text {
                 text: COMPACTED.to_owned(),
             }];
         }
         ("branch_summary", _) => {
-            let summary = entry.summary.as_deref().unwrap_or_default();
+            let summary = first.entry.summary.as_deref().unwrap_or_default();
             message.parts = vec![Part::Text {
                 text: format!("Came back from another branch: {summary}"),
             }];
         }
-        _ => unreachable!(),
+        _ => {
+            message.role = Role::Assistant;
+            render_turn(pieces, &mut message);
+        }
     }
     Some(message)
 }

@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::{OsStr, OsString};
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -126,7 +126,7 @@ pub struct Live {
 }
 
 enum LiveTrees {
-    SavedOnly,
+    SavedOnly(Vec<(i64, Run)>),
     Empty,
     Ready {
         scratch: Scratch,
@@ -217,7 +217,7 @@ impl Turns {
                 .filter(|entry| entry.mode != GITLINK)
                 .map(|entry| entry.oid.as_str())
                 .collect();
-            let list: String = blobs.iter().map(|oid| format!("{oid}\n")).collect();
+            let list: String = blobs.into_iter().flat_map(|oid| [oid, "\n"]).collect();
             let mut pack = git(&["pack-objects", "--quiet"]);
             pack.arg(store.join("objects/pack/pack"));
             run(pack, &[], Some(list.into_bytes())).await?;
@@ -260,38 +260,38 @@ impl Turns {
 
     /// Every run's changes in one diff: each path from before its first run to after its last.
     pub async fn chat(&self, session: &str, live: Option<&Live>) -> Result<Diff> {
-        if let Some(live) = live {
-            let saved = self.runs_with_keys(session)?;
-            match self.live_trees(session, saved, live).await? {
-                LiveTrees::SavedOnly => {}
-                LiveTrees::Empty => return Ok(Diff::default()),
-                LiveTrees::Ready {
-                    scratch,
-                    alternates,
-                    before,
-                    after,
-                } => {
-                    return compare(
-                        |args| git_in(&live.before.0.repo, &scratch, &alternates, args),
-                        &before,
-                        &after,
-                    )
-                    .await;
+        let saved = match live {
+            Some(live) => {
+                let saved = self.runs_with_keys(session)?;
+                match self.live_trees(session, saved, live).await? {
+                    LiveTrees::SavedOnly(saved) => saved,
+                    LiveTrees::Empty => return Ok(Diff::default()),
+                    LiveTrees::Ready {
+                        scratch,
+                        alternates,
+                        before,
+                        after,
+                    } => {
+                        return compare(
+                            |args| git_in(&live.before.0.repo, &scratch, &alternates, args),
+                            &before,
+                            &after,
+                        )
+                        .await;
+                    }
                 }
             }
-        }
-        let changes = net(self
-            .runs_with_keys(session)?
-            .into_iter()
-            .map(|(_, run)| run.changes));
+            None => self.runs_with_keys(session)?,
+        };
+        let changes = net(saved.into_iter().map(|(_, run)| run.changes));
         self.diff(session, &changes).await
     }
 
     pub async fn chat_counts(&self, session: &str, live: Option<&Live>) -> Result<Counts> {
-        if let Some(live) = live {
+        let saved = if let Some(live) = live {
             let saved = self.runs_with_keys(session)?;
             match self.live_trees(session, saved, live).await? {
-                LiveTrees::SavedOnly => {}
+                LiveTrees::SavedOnly(saved) => Some(saved),
                 LiveTrees::Empty => return Ok(Counts::default()),
                 LiveTrees::Ready {
                     scratch,
@@ -312,7 +312,9 @@ impl Turns {
                     });
                 }
             }
-        }
+        } else {
+            None
+        };
         let saves = {
             let cache = self.lock();
             if let Some(counts) = cache.chats.get(session) {
@@ -320,10 +322,11 @@ impl Turns {
             }
             cache.saves
         };
-        let changes = net(self
-            .runs_with_keys(session)?
-            .into_iter()
-            .map(|(_, run)| run.changes));
+        let saved = match saved {
+            Some(saved) => saved,
+            None => self.runs_with_keys(session)?,
+        };
+        let changes = net(saved.into_iter().map(|(_, run)| run.changes));
         let counts = if changes.is_empty() {
             Counts::default()
         } else {
@@ -431,12 +434,12 @@ impl Turns {
             .key
             .is_some_and(|key| saved.iter().any(|(k, _)| *k == key))
         {
-            return Ok(LiveTrees::SavedOnly);
+            return Ok(LiveTrees::SavedOnly(saved));
         }
         let scratch = Scratch::new(&self.dir.join("runs"))?;
         let current = live_tree(&live.before.0.repo, &scratch).await?;
         if live.before.0.tree == current {
-            return Ok(LiveTrees::SavedOnly);
+            return Ok(LiveTrees::SavedOnly(saved));
         }
         let before_objects = live.before.0.store.0.join("objects");
         if saved.is_empty() {
@@ -611,7 +614,7 @@ async fn write_tree<'a>(
     }
     let mut info = Vec::new();
     for (path, entry) in entries {
-        info.extend(format!("{} {}\t{path}\0", entry.mode, entry.oid).into_bytes());
+        let _ = write!(info, "{} {}\t{path}\0", entry.mode, entry.oid);
     }
     let index = scratch.0.join(index);
     let mut update = git(&["update-index", "-z", "--index-info"]);
@@ -627,10 +630,12 @@ fn net(runs: impl IntoIterator<Item = BTreeMap<String, Change>>) -> BTreeMap<Str
     let mut net: BTreeMap<String, Change> = BTreeMap::new();
     for run in runs {
         for (path, change) in run {
-            match net.get_mut(&path) {
-                Some(kept) => kept.after = change.after,
-                None => {
-                    net.insert(path, change);
+            match net.entry(path) {
+                std::collections::btree_map::Entry::Occupied(mut entry) => {
+                    entry.get_mut().after = change.after;
+                }
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    entry.insert(change);
                 }
             }
         }
@@ -734,11 +739,8 @@ async fn compare(git: impl Fn(&[&str]) -> Command, before: &str, after: &str) ->
     let truncated = patch.len() > PATCH_LIMIT;
     if truncated {
         // Truncate at a line boundary so the partial patch still parses.
-        let mut end = PATCH_LIMIT;
-        while !patch.is_char_boundary(end) {
-            end -= 1;
-        }
-        end = patch[..end].rfind('\n').map_or(0, |at| at + 1);
+        let end = patch.floor_char_boundary(PATCH_LIMIT);
+        let end = patch[..end].rfind('\n').map_or(0, |at| at + 1);
         patch.truncate(end);
     }
     Ok(Diff {
