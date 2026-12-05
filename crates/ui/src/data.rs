@@ -563,7 +563,26 @@ pub struct Resource {
     pub name: String,
     pub path: String,
     pub group: String,
+    /// Installed with `pi install`, so `group` is the source that removes it.
+    pub package: bool,
     pub enabled: bool,
+}
+
+/// pi's global instructions. Paths start with `~`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Instructions {
+    pub path: String,
+    pub target: Option<String>,
+    /// None until the file exists.
+    pub content: Option<String>,
+    /// Other agents' instructions pi can use while it has none.
+    pub others: Vec<OtherInstructions>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct OtherInstructions {
+    pub agent: String,
+    pub path: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

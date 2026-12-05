@@ -3193,6 +3193,55 @@ async fn mcp_servers_toggle_sign_in_reauth_and_sign_out() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn packages_install_and_remove_and_one_without_resources_is_taken_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+    let groups = |list: &Value| -> Vec<String> {
+        let list = list.as_array().unwrap();
+        list.iter()
+            .map(|r| r["group"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    let installed = tool(
+        &engine,
+        "install_package",
+        json!({"source": "$ pi install npm:pi-tools"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(groups(&installed), ["npm:pi-tools"]);
+
+    let empty = tool(&engine, "install_package", json!({"source": "owner/empty"}))
+        .await
+        .unwrap_err();
+    assert!(
+        empty.to_string().contains("no extensions or skills"),
+        "{empty}"
+    );
+    let broken = tool(
+        &engine,
+        "install_package",
+        json!({"source": "owner/broken"}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        broken.to_string(),
+        "Couldn't install git:github.com/owner/broken: git clone git:github.com/owner/broken failed with code 128"
+    );
+    let listed = tool(&engine, "list_resources", json!({})).await.unwrap();
+    assert_eq!(groups(&listed), ["npm:pi-tools"]);
+
+    let removed = tool(&engine, "remove_package", json!({"source": "npm:pi-tools"}))
+        .await
+        .unwrap();
+    assert!(groups(&removed).is_empty());
+
+    engine.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn delete_racing_with_send_does_not_poison_engine() {
     let dir = tempfile::tempdir().unwrap();
     let repo = dir.path().join("repo");

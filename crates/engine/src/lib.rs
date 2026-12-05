@@ -8,6 +8,7 @@ pub mod attachments;
 pub mod engine;
 pub mod feed;
 pub mod index;
+pub mod instructions;
 mod jsonl;
 pub mod live;
 pub mod login;
@@ -16,6 +17,7 @@ pub mod models;
 #[cfg_attr(target_os = "macos", path = "notify/libsystem.rs")]
 #[cfg_attr(not(target_os = "macos"), path = "notify/none.rs")]
 mod notify;
+pub mod packages;
 pub mod pi;
 pub mod pi_setup;
 #[cfg_attr(target_os = "macos", path = "power/iokit.rs")]

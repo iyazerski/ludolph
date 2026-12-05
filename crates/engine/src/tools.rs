@@ -62,6 +62,11 @@ pub enum Tool {
     UpdateAgentTool,
     ListResources,
     SetResource,
+    InstallPackage,
+    RemovePackage,
+    GetInstructions,
+    SaveInstructions,
+    LinkInstructions,
     ListMcpServers,
     AddMcpServer,
     SetMcpServer,
@@ -96,6 +101,11 @@ impl Tool {
                 | Self::UpdateAgentTool
                 | Self::ListResources
                 | Self::SetResource
+                | Self::InstallPackage
+                | Self::RemovePackage
+                | Self::GetInstructions
+                | Self::SaveInstructions
+                | Self::LinkInstructions
                 | Self::ListMcpServers
                 | Self::AddMcpServer
                 | Self::SetMcpServer
@@ -157,6 +167,11 @@ impl FromStr for Tool {
             "update_agent_tool" => Self::UpdateAgentTool,
             "list_resources" => Self::ListResources,
             "set_resource" => Self::SetResource,
+            "install_package" => Self::InstallPackage,
+            "remove_package" => Self::RemovePackage,
+            "get_instructions" => Self::GetInstructions,
+            "save_instructions" => Self::SaveInstructions,
+            "link_instructions" => Self::LinkInstructions,
             "list_mcp_servers" => Self::ListMcpServers,
             "add_mcp_server" => Self::AddMcpServer,
             "set_mcp_server" => Self::SetMcpServer,
@@ -321,6 +336,29 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
         }
         Tool::ListResources => engine.resources(None).await,
         Tool::SetResource => engine.resources(Some(&parse(args)?)).await,
+        Tool::InstallPackage => {
+            let args: PackageArgs = parse(args)?;
+            engine.install_package(&args.source).await
+        }
+        Tool::RemovePackage => {
+            let args: PackageArgs = parse(args)?;
+            engine.remove_package(&args.source).await
+        }
+        Tool::GetInstructions => Ok(serde_json::to_value(engine.instructions().await?)?),
+        Tool::SaveInstructions => {
+            let args: SaveInstructionsArgs = parse(args)?;
+            Ok(serde_json::to_value(
+                engine
+                    .save_instructions(args.content, args.expected)
+                    .await?,
+            )?)
+        }
+        Tool::LinkInstructions => {
+            let args: LinkInstructionsArgs = parse(args)?;
+            Ok(serde_json::to_value(
+                engine.link_instructions(args.agent).await?,
+            )?)
+        }
         Tool::ListMcpServers => Ok(serde_json::to_value(engine.mcp_servers().await?)?),
         Tool::AddMcpServer => Ok(serde_json::to_value(
             engine.add_mcp_server(parse(args)?).await?,
@@ -453,6 +491,26 @@ struct AttemptArgs {
 #[serde(deny_unknown_fields)]
 struct ProviderArgs {
     provider: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PackageArgs {
+    source: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SaveInstructionsArgs {
+    content: String,
+    /// What the user started editing; None when there was no file.
+    expected: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LinkInstructionsArgs {
+    agent: String,
 }
 
 #[derive(Deserialize)]

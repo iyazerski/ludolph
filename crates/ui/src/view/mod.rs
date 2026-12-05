@@ -251,6 +251,13 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
             s.close_add_mcp_server();
             return true;
         }
+        if key.key == Key::Escape
+            && page.section == Section::Resources
+            && page.add_package.is_some()
+        {
+            s.close_add_package();
+            return true;
+        }
         if key.key == Key::Escape || key.is_command('[') {
             s.close_settings();
             return true;

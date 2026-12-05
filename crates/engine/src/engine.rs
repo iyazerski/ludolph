@@ -16,10 +16,12 @@ use tokio::time::Instant;
 use crate::agent_tools;
 use crate::attachments::{self, Attachment};
 use crate::index::{self, Index};
+use crate::instructions::{self, Instructions};
 use crate::live::{self, Live};
 use crate::login;
 use crate::mcp;
 use crate::models::{Available, Catalog, Model, Sources};
+use crate::packages;
 use crate::pi::{Event, Options, Pi, Session};
 use crate::pi_setup;
 use crate::pull_requests;
@@ -1232,6 +1234,71 @@ impl Engine {
         let _one = self.0.resources.lock().await;
         self.pi_setup(json!({"topic": "resources", "change": change}))
             .await
+    }
+
+    /// Installs a package of extensions and skills, or takes nothing back when it brought neither,
+    /// since a package that lists nothing here couldn't be removed here either.
+    pub async fn install_package(&self, input: &str) -> Result<Value> {
+        let source = packages::source(input, &self.0.config.home)?;
+        let _one = self.0.resources.lock().await;
+        let ctx = self.agent_tool_context();
+        let before = packages::configured(&ctx.agent_dir);
+        packages::install(&ctx, &source).await?;
+        let list = self.pi_setup(json!({"topic": "resources"})).await?;
+        let after = packages::configured(&ctx.agent_dir);
+        // pi replaces a package it already has, maybe under another spelling, so only a longer
+        // list holds a new one.
+        let added: Vec<&String> = if after.len() > before.len() {
+            after.iter().filter(|s| !before.contains(s)).collect()
+        } else {
+            Vec::new()
+        };
+        let listed = |group: &str| {
+            list.as_array().is_some_and(|list| {
+                list.iter()
+                    .any(|r| r["package"] == true && r["group"] == group)
+            })
+        };
+        if !added.is_empty() && !added.iter().any(|s| listed(s)) {
+            packages::remove(&ctx, &source).await?;
+            bail!("{source} has no extensions or skills for pi, so it wasn't kept.");
+        }
+        Ok(list)
+    }
+
+    pub async fn remove_package(&self, source: &str) -> Result<Value> {
+        let _one = self.0.resources.lock().await;
+        let ctx = self.agent_tool_context();
+        // pi saves a local path relative to its settings, but reads one given to it from its cwd.
+        let source = if source.starts_with('.') {
+            ctx.agent_dir.join(source).display().to_string()
+        } else {
+            source.to_owned()
+        };
+        packages::remove(&ctx, &source).await?;
+        self.pi_setup(json!({"topic": "resources"})).await
+    }
+
+    pub async fn instructions(&self) -> Result<Instructions> {
+        let (dir, home) = (self.0.config.agent_dir(), self.0.config.home.clone());
+        tokio::task::spawn_blocking(move || instructions::read(&dir, &home)).await?
+    }
+
+    pub async fn save_instructions(
+        &self,
+        content: String,
+        expected: Option<String>,
+    ) -> Result<Instructions> {
+        let (dir, home) = (self.0.config.agent_dir(), self.0.config.home.clone());
+        tokio::task::spawn_blocking(move || {
+            instructions::save(&dir, &home, &content, expected.as_deref())
+        })
+        .await?
+    }
+
+    pub async fn link_instructions(&self, agent: String) -> Result<Instructions> {
+        let (dir, home) = (self.0.config.agent_dir(), self.0.config.home.clone());
+        tokio::task::spawn_blocking(move || instructions::link(&dir, &home, &agent)).await?
     }
 
     pub async fn accounts(&self) -> Result<Value> {
