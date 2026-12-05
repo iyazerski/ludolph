@@ -14,20 +14,18 @@ impl State {
                 chat.details_open = true;
                 chat.invalidate_details();
             }
-            self.load_details();
-            self.sync_tick();
-            return;
+        } else {
+            let shown = self.prefs.borrow().show_details;
+            self.prefs.borrow_mut().show_details = !shown;
+            if !shown && let Some(chat) = self.chat_mut().and_then(ChatPage::existing_mut) {
+                chat.invalidate_details();
+            }
+            self.save_prefs();
+            self.api.peer().update(|s, _| {
+                s.load_details();
+                s.sync_tick();
+            });
         }
-        let shown = self.prefs.borrow().show_details;
-        self.prefs.borrow_mut().show_details = !shown;
-        if !shown && let Some(chat) = self.chat_mut().and_then(|page| page.existing_mut()) {
-            chat.invalidate_details();
-        }
-        self.save_prefs();
-        self.api.peer().update(|s, _| {
-            s.load_details();
-            s.sync_tick();
-        });
         self.load_details();
         self.sync_tick();
     }
