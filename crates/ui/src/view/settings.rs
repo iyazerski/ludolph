@@ -8,7 +8,7 @@ use rune_kit::{
 };
 
 use super::model_selector::{ModelOption, ModelSelector, model_options};
-use super::widgets::{self, busy, dot};
+use super::widgets::{self, busy, dot, markdown_spans};
 use super::{icons, theme};
 use crate::app::{
     AddMcpForm, AddMcpKind, AddPackage, Catalog, ModelSelectorState, Outcome, PiState, QR_SIZE,
@@ -18,6 +18,7 @@ use crate::data::{
     Account, AgentTool, LinkStatus, McpServer, McpState, Model, Notify, Pairing, PromptKind,
     RelayLink, ResourceKind, ReviewModel, SendBehavior, SignInPrompt, ToolStatus, levels_of,
 };
+use crate::markup::{self, Shade};
 use crate::prefs::{Accent, TextSize};
 
 const MAX_WIDTH: f32 = 640.0;
@@ -926,13 +927,6 @@ fn resources(page: &SettingsPage, k: &Kit) -> El {
     let mut out = col().w_full().gap(28.0);
     for (kind, label, kind_id, add_label) in kinds {
         let groups = group_by(list.iter().filter(|r| r.kind == kind), |r| r.group.as_str());
-        let total: usize = groups.iter().map(|(_, items)| items.len()).sum();
-        let active: usize = groups
-            .iter()
-            .flat_map(|(_, items)| items.iter())
-            .filter(|r| r.enabled)
-            .count();
-
         let mut blocks = col().w_full().gap(20.0).pt(12.0);
         let form = page.add_package.as_ref().filter(|form| form.kind == kind);
         if let Some(form) = form {
@@ -1022,8 +1016,7 @@ fn resources(page: &SettingsPage, k: &Kit) -> El {
                 .build(k)
                 .key(format!("add-{kind_id}"))
         });
-        let meta = (total > 0).then(|| format!("{active} of {total} active"));
-        out = out.child(section(k, label, meta, add, blocks));
+        out = out.child(section(k, label, None, add, blocks));
     }
     out
 }
@@ -1188,7 +1181,11 @@ fn instructions(page: &SettingsPage, k: &Kit) -> El {
         Some(target) => format!("{} → {target}", saved.path),
         None => saved.path.clone(),
     };
+    // `$word` is a skill only in a message.
+    let mut shades = markup::analyze(&editor.text.text).shades;
+    shades.retain(|(_, shade)| *shade != Shade::Skill);
     let area = TextArea::new(&editor.text)
+        .spans(markdown_spans(k, shades))
         .label("Instructions")
         .placeholder("Use uv for Python.\nRun the tests before you commit.")
         .width(None)
