@@ -64,6 +64,7 @@ pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>
         line_height: 26.0,
         ..k.ty.body_medium
     };
+    let (heading_title, _, section_page_key, _) = section_meta(page.section);
     let heading = (page.section != Section::About).then(|| {
         row()
             .w_full()
@@ -71,7 +72,7 @@ pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>
             .center_y()
             .gap(12.0)
             .child(
-                text(title(page.section))
+                text(heading_title)
                     .font(title_font)
                     .color(k.c.text_base)
                     .grow(1.0),
@@ -95,7 +96,7 @@ pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>
                 stick_bottom: false,
             })
             .child(row().w_full().justify_center().child(body)),
-        page_key(page.section),
+        section_page_key,
     )
 }
 
@@ -111,72 +112,61 @@ pub fn sidebar(page: &SettingsPage, k: &Kit) -> El {
         .fold(
             Sidebar::new().label("Settings").header(back),
             |bar, section| {
+                let (title, key, _, icon) = section_meta(section);
                 bar.child(
-                    SidebarRow::new(title(section))
-                        .icon(section_icon(section))
+                    SidebarRow::new(title)
+                        .icon(icon)
                         .selected(page.section == section)
                         .on_select(move |s: &mut State, _| s.show_settings_section(section))
                         .build(k)
-                        .key(key(section)),
+                        .key(key),
                 )
             },
         )
         .build(k)
 }
 
-fn title(section: Section) -> &'static str {
+fn section_meta(section: Section) -> (&'static str, &'static str, &'static str, &'static Icon) {
     match section {
-        Section::General => "General",
-        Section::Appearance => "Appearance",
-        Section::Providers => "Model providers",
-        Section::AgentTools => "Agent tools",
-        Section::Instructions => "Instructions",
-        Section::Resources => "Skills and extensions",
-        Section::Mcp => "MCP servers",
-        Section::Phone => "Phone",
-        Section::About => "About",
-    }
-}
-
-fn key(section: Section) -> &'static str {
-    match section {
-        Section::General => "general",
-        Section::Appearance => "appearance",
-        Section::Providers => "providers",
-        Section::AgentTools => "agent-tools",
-        Section::Instructions => "instructions",
-        Section::Resources => "resources",
-        Section::Mcp => "mcp",
-        Section::Phone => "phone",
-        Section::About => "about",
-    }
-}
-
-fn page_key(section: Section) -> &'static str {
-    match section {
-        Section::General => "settings-general-page",
-        Section::Appearance => "settings-appearance-page",
-        Section::Providers => "settings-providers-page",
-        Section::AgentTools => "settings-agent-tools-page",
-        Section::Instructions => "settings-instructions-page",
-        Section::Resources => "settings-resources-page",
-        Section::Mcp => "settings-mcp-page",
-        Section::Phone => "settings-phone-page",
-        Section::About => "settings-about-page",
-    }
-}
-
-fn section_icon(section: Section) -> &'static Icon {
-    match section {
-        Section::General => &icons::SLIDERS,
-        Section::Appearance => &icons::APPEARANCE,
-        Section::Providers => &icons::MODELS,
-        Section::AgentTools => &icons::EXTENSIONS,
-        Section::Instructions => &icons::READ,
-        Section::Resources => &icons::SKILL,
-        Section::Mcp => &icons::MCP,
-        Section::Phone => &icons::PHONE,
-        Section::About => &icons::INFO,
+        Section::General => (
+            "General",
+            "general",
+            "settings-general-page",
+            &icons::SLIDERS,
+        ),
+        Section::Appearance => (
+            "Appearance",
+            "appearance",
+            "settings-appearance-page",
+            &icons::APPEARANCE,
+        ),
+        Section::Providers => (
+            "Model providers",
+            "providers",
+            "settings-providers-page",
+            &icons::MODELS,
+        ),
+        Section::AgentTools => (
+            "Agent tools",
+            "agent-tools",
+            "settings-agent-tools-page",
+            &icons::EXTENSIONS,
+        ),
+        Section::Instructions => (
+            "Instructions",
+            "instructions",
+            "settings-instructions-page",
+            &icons::READ,
+        ),
+        Section::Resources => (
+            "Skills and extensions",
+            "resources",
+            "settings-resources-page",
+            &icons::SKILL,
+        ),
+        Section::Mcp => ("MCP servers", "mcp", "settings-mcp-page", &icons::MCP),
+        Section::Phone => ("Phone", "phone", "settings-phone-page", &icons::PHONE),
+        Section::About => ("About", "about", "settings-about-page", &icons::INFO),
     }
 }
 
@@ -301,32 +291,37 @@ fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
     out
 }
 
-fn featured_provider_row(page: &SettingsPage, account: &Account, k: &Kit) -> El {
+fn sign_in_buttons(account: &Account, choose: Option<String>, k: &Kit) -> El {
+    let press = |api_key: bool| {
+        let id = choose.clone();
+        move |s: &mut State, tx: &mut Tx| {
+            if let Some(id) = &id {
+                s.choose_provider(id);
+            }
+            start_sign_in(s, tx, api_key);
+        }
+    };
     let oauth = account.oauth.then(|| {
-        let id = account.provider.clone();
         Button::new("Sign in")
             .variant(ButtonVariant::Neutral)
-            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
-                s.choose_provider(&id);
-                start_sign_in(s, tx, false);
-            })
+            .on_press_tx(press(false))
             .build(k)
     });
     let key = account.api_key.then(|| {
-        let id = account.provider.clone();
         Button::new("Use API key")
             .variant(if account.oauth {
                 ButtonVariant::Outline
             } else {
                 ButtonVariant::Neutral
             })
-            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
-                s.choose_provider(&id);
-                start_sign_in(s, tx, true);
-            })
+            .on_press_tx(press(true))
             .build(k)
     });
-    let actions = row().center_y().gap(8.0).children(key).children(oauth);
+    row().center_y().gap(8.0).children(key).children(oauth)
+}
+
+fn featured_provider_row(page: &SettingsPage, account: &Account, k: &Kit) -> El {
+    let actions = sign_in_buttons(account, Some(account.provider.clone()), k);
     provider_head_row(page, &account.provider, None, Some(actions), k)
         .key(format!("featured-provider-{}", account.provider))
 }
@@ -368,14 +363,11 @@ fn providers(
             layer,
         )
     });
-    let mut list_col = col().w_full().gap(18.0);
-    for (i, item) in sections.into_iter().enumerate() {
-        if i > 0 {
-            list_col = list_col.child(hairline(k));
-        }
-        list_col = list_col.child(item);
-    }
-    let body = col().w_full().gap(24.0).children(pending).child(list_col);
+    let body = col()
+        .w_full()
+        .gap(24.0)
+        .children(pending)
+        .child(divided_rows(k, sections).gap(18.0));
     (body, add)
 }
 
@@ -598,15 +590,12 @@ fn sign_out_control(page: &SettingsPage, account: &Account, k: &Kit) -> Option<E
         return None;
     }
     let provider = account.provider.clone();
-    Some(action_link(
-        k,
-        "Sign out",
-        "Sign out",
-        true,
-        signing_out.is_some(),
-        None,
-        move |s, _| s.sign_out(&provider),
-    ))
+    Some(
+        ActionLink::new("Sign out", move |s, _| s.sign_out(&provider))
+            .subtle()
+            .disabled(signing_out.is_some())
+            .build(k),
+    )
 }
 
 fn limits(page: &SettingsPage, provider: &str, k: &Kit) -> Option<El> {
@@ -623,13 +612,7 @@ fn limits(page: &SettingsPage, provider: &str, k: &Kit) -> Option<El> {
     if cards.len() == 1 {
         return Some(col().w_full().pb(4.0).children(cards));
     }
-    let mut grid = col().w_full().gap(12.0).pb(4.0);
-    let mut iter = cards.into_iter();
-    while let Some(left) = iter.next() {
-        let right = iter.next().unwrap_or_else(|| el().grow(1.0).min_w(0.0));
-        grid = grid.child(row().w_full().gap(18.0).child(left).child(right));
-    }
-    Some(grid)
+    Some(two_col_grid(cards, 12.0, 18.0).pb(4.0))
 }
 
 fn empty_providers(
@@ -713,15 +696,11 @@ fn start_sign_in(s: &mut State, tx: &mut Tx, api_key: bool) {
 fn pending_provider(page: &SettingsPage, chosen: &Account, k: &Kit) -> El {
     let flow = &page.accounts.sign_in;
     let state = &flow.state;
-    let dismiss = action_link(
-        k,
-        "Cancel",
-        format!("Cancel adding {}", chosen.name),
-        true,
-        false,
-        Some("Cancel".to_owned()),
-        |s, _| s.dismiss_provider(),
-    );
+    let dismiss = ActionLink::new("Cancel", |s, _| s.dismiss_provider())
+        .a11y_label(format!("Cancel adding {}", chosen.name))
+        .subtle()
+        .help("Cancel")
+        .build(k);
     let mut rows = Vec::new();
     if flow.is_running() {
         rows.extend(sign_in(page, k));
@@ -731,22 +710,6 @@ fn pending_provider(page: &SettingsPage, chosen: &Account, k: &Kit) -> El {
             busy(16.0, k),
         ));
     } else {
-        let account = chosen.oauth.then(|| {
-            Button::new("Sign in")
-                .variant(ButtonVariant::Neutral)
-                .on_press_tx(|s: &mut State, tx: &mut Tx| start_sign_in(s, tx, false))
-                .build(k)
-        });
-        let key = chosen.api_key.then(|| {
-            Button::new("Use API key")
-                .variant(if chosen.oauth {
-                    ButtonVariant::Outline
-                } else {
-                    ButtonVariant::Neutral
-                })
-                .on_press_tx(|s: &mut State, tx: &mut Tx| start_sign_in(s, tx, true))
-                .build(k)
-        });
         let says = match state.result.as_ref() {
             Some(failed) => {
                 let why = failed.error.as_deref().unwrap_or("pi didn't say why");
@@ -761,10 +724,7 @@ fn pending_provider(page: &SettingsPage, chosen: &Account, k: &Kit) -> El {
                 line(k, how.to_owned(), k.c.text_muted)
             }
         };
-        rows.push(inline_row(
-            says,
-            row().gap(8.0).children(key).children(account),
-        ));
+        rows.push(inline_row(says, sign_in_buttons(chosen, None, k)));
     }
     provider_section(
         page,
@@ -790,9 +750,9 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
     let flow = &page.accounts.sign_in;
     let state = &flow.state;
     let cancel = || {
-        action_link(k, "Cancel", "Cancel", true, false, None, |s, _| {
-            s.close_sign_in();
-        })
+        ActionLink::new("Cancel", |s, _| s.close_sign_in())
+            .subtle()
+            .build(k)
     };
     let mut rows: Vec<El> = state
         .note
@@ -868,15 +828,7 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
             .center_y()
             .gap(12.0)
             .child(cancel())
-            .child(action_link(
-                k,
-                "Open page",
-                "Open page",
-                false,
-                false,
-                None,
-                move |_, tx| drop(tx.open_url(&url)),
-            ))
+            .child(ActionLink::new("Open page", move |_, tx| drop(tx.open_url(&url))).build(k))
             .child(
                 Button::new("Copy code")
                     .variant(ButtonVariant::Neutral)
@@ -889,11 +841,10 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
     let (says, paste) = match &state.browser {
         Some(_) => (
             "Finish signing in in your browser.",
-            state.prompt.is_some().then(|| {
-                action_link(k, "Paste code", "Paste code", false, false, None, |s, _| {
-                    s.paste_sign_in_code();
-                })
-            }),
+            state
+                .prompt
+                .is_some()
+                .then(|| ActionLink::new("Paste code", |s, _| s.paste_sign_in_code()).build(k)),
         ),
         None => ("Signing in…", None),
     };
@@ -967,15 +918,12 @@ fn resources(page: &SettingsPage, k: &Kit) -> El {
                     return busy(14.0, k);
                 }
                 let package = source.to_owned();
-                action_link(
-                    k,
-                    "Remove",
-                    format!("Remove {source}"),
-                    true,
-                    page.resource_saving,
-                    Some("Uninstall this package's extensions and skills".to_owned()),
-                    move |s, _| s.remove_package(&package),
-                )
+                ActionLink::new("Remove", move |s, _| s.remove_package(&package))
+                    .a11y_label(format!("Remove {source}"))
+                    .subtle()
+                    .disabled(page.resource_saving)
+                    .help("Uninstall this package's extensions and skills")
+                    .build(k)
             });
             let source_bar = row()
                 .w_full()
@@ -1065,24 +1013,16 @@ fn package_add_rows(form: &AddPackage, k: &Kit) -> Vec<El> {
                 .color(k.c.text_faint),
         ),
         |links, (i, &(label, url))| {
-            links
-                .children((i > 0).then(|| link_sep(k)))
-                .child(action_link(
-                    k,
-                    label,
-                    label,
-                    false,
-                    false,
-                    Some(url.to_owned()),
-                    move |_, tx| {
-                        drop(tx.open_url(url));
-                    },
-                ))
+            links.children((i > 0).then(|| link_sep(k))).child(
+                ActionLink::new(label, move |_, tx| drop(tx.open_url(url)))
+                    .help(url)
+                    .build(k),
+            )
         },
     );
-    let cancel = action_link(k, "Cancel", "Cancel", true, false, None, |s, _| {
-        s.close_add_package();
-    });
+    let cancel = ActionLink::new("Cancel", |s, _| s.close_add_package())
+        .subtle()
+        .build(k);
     let install = Button::new("Install")
         .variant(ButtonVariant::Neutral)
         .disabled(form.source.text.trim().is_empty())
@@ -1219,17 +1159,11 @@ fn instructions(page: &SettingsPage, k: &Kit) -> El {
         None => el().grow(1.0),
     };
     let discard = changed.then(|| {
-        action_link(
-            k,
-            "Discard",
-            "Discard changes",
-            true,
-            editor.busy,
-            None,
-            |s, _| {
-                s.load_instructions();
-            },
-        )
+        ActionLink::new("Discard", |s, _| s.load_instructions())
+            .a11y_label("Discard changes")
+            .subtle()
+            .disabled(editor.busy)
+            .build(k)
     });
     let save = Button::new("Save")
         .variant(ButtonVariant::Neutral)
@@ -1388,19 +1322,42 @@ fn mcp_add_rows(form: &AddMcpForm, saving: bool, busy_all: bool, k: &Kit) -> Vec
             .segment_state(1, rune_kit::State::Disabled);
     }
 
-    let name_field = TextInput::new(&form.name)
-        .label("Server name")
-        .placeholder(match form.kind {
+    let input = |state, label, placeholder, key, edit: fn(&mut State) -> &mut rune::TextEdit| {
+        TextInput::new(state)
+            .label(label)
+            .placeholder(placeholder)
+            .width(Some(CONTROL))
+            .disabled(saving)
+            .on_edit(edit)
+            .on_change(|s: &mut State, _| s.clear_add_mcp_error())
+            .on_submit(|s: &mut State, _| s.add_mcp_server())
+            .build(k)
+            .key(key)
+    };
+    let area = |state, label, placeholder, key, edit: fn(&mut State) -> &mut rune::TextEdit| {
+        TextArea::new(state)
+            .label(label)
+            .placeholder(placeholder)
+            .width(Some(CONTROL))
+            .auto_grow(2, 5)
+            .disabled(saving)
+            .on_edit(edit)
+            .on_change(|s: &mut State, _| s.clear_add_mcp_error())
+            .on_submit(|s: &mut State, _| s.add_mcp_server())
+            .build(k)
+            .key(key)
+    };
+
+    let name_field = input(
+        &form.name,
+        "Server name",
+        match form.kind {
             AddMcpKind::Http => "sentry",
             AddMcpKind::Command => "filesystem",
-        })
-        .width(Some(CONTROL))
-        .disabled(saving)
-        .on_edit(|s: &mut State| &mut add_mcp_form(s).name)
-        .on_change(|s: &mut State, _| s.clear_add_mcp_error())
-        .on_submit(|s: &mut State, _| s.add_mcp_server())
-        .build(k)
-        .key("mcp-add-name");
+        },
+        "mcp-add-name",
+        |s| &mut add_mcp_form(s).name,
+    );
 
     let mut fields = col()
         .w_full()
@@ -1414,75 +1371,57 @@ fn mcp_add_rows(form: &AddMcpForm, saving: bool, busy_all: bool, k: &Kit) -> Vec
 
     match form.kind {
         AddMcpKind::Http => {
-            let url_field = TextInput::new(&form.url)
-                .label("Server URL")
-                .placeholder("https://example.com/mcp")
-                .width(Some(CONTROL))
-                .disabled(saving)
-                .on_edit(|s: &mut State| &mut add_mcp_form(s).url)
-                .on_change(|s: &mut State, _| s.clear_add_mcp_error())
-                .on_submit(|s: &mut State, _| s.add_mcp_server())
-                .build(k)
-                .key("mcp-add-url");
-            let headers_field = TextArea::new(&form.headers)
-                .label("HTTP headers")
-                .placeholder("Authorization: Bearer ${API_TOKEN}")
-                .width(Some(CONTROL))
-                .auto_grow(2, 5)
-                .disabled(saving)
-                .on_edit(|s: &mut State| &mut add_mcp_form(s).headers)
-                .on_change(|s: &mut State, _| s.clear_add_mcp_error())
-                .on_submit(|s: &mut State, _| s.add_mcp_server())
-                .build(k)
-                .key("mcp-add-headers");
             fields = fields
                 .child(wide_row(
                     k,
                     "URL",
                     Some("Streamable HTTP endpoint."),
-                    url_field,
+                    input(
+                        &form.url,
+                        "Server URL",
+                        "https://example.com/mcp",
+                        "mcp-add-url",
+                        |s| &mut add_mcp_form(s).url,
+                    ),
                 ))
                 .child(wide_row(
                     k,
                     "Headers",
                     Some("Optional. One Name: value per line. Leave blank for OAuth."),
-                    headers_field,
+                    area(
+                        &form.headers,
+                        "HTTP headers",
+                        "Authorization: Bearer ${API_TOKEN}",
+                        "mcp-add-headers",
+                        |s| &mut add_mcp_form(s).headers,
+                    ),
                 ));
         }
         AddMcpKind::Command => {
-            let command_field = TextInput::new(&form.command)
-                .label("Server command")
-                .placeholder("npx -y @modelcontextprotocol/server-filesystem .")
-                .width(Some(CONTROL))
-                .disabled(saving)
-                .on_edit(|s: &mut State| &mut add_mcp_form(s).command)
-                .on_change(|s: &mut State, _| s.clear_add_mcp_error())
-                .on_submit(|s: &mut State, _| s.add_mcp_server())
-                .build(k)
-                .key("mcp-add-command");
-            let env_field = TextArea::new(&form.env)
-                .label("Environment variables")
-                .placeholder("API_KEY=${MY_API_KEY}")
-                .width(Some(CONTROL))
-                .auto_grow(2, 5)
-                .disabled(saving)
-                .on_edit(|s: &mut State| &mut add_mcp_form(s).env)
-                .on_change(|s: &mut State, _| s.clear_add_mcp_error())
-                .on_submit(|s: &mut State, _| s.add_mcp_server())
-                .build(k)
-                .key("mcp-add-env");
             fields = fields
                 .child(wide_row(
                     k,
                     "Command",
                     Some("Executable and arguments."),
-                    command_field,
+                    input(
+                        &form.command,
+                        "Server command",
+                        "npx -y @modelcontextprotocol/server-filesystem .",
+                        "mcp-add-command",
+                        |s| &mut add_mcp_form(s).command,
+                    ),
                 ))
                 .child(wide_row(
                     k,
                     "Environment",
                     Some("Optional. One KEY=VALUE per line."),
-                    env_field,
+                    area(
+                        &form.env,
+                        "Environment variables",
+                        "API_KEY=${MY_API_KEY}",
+                        "mcp-add-env",
+                        |s| &mut add_mcp_form(s).env,
+                    ),
                 ));
         }
     }
@@ -1503,9 +1442,9 @@ fn mcp_add_rows(form: &AddMcpForm, saving: bool, busy_all: bool, k: &Kit) -> Vec
                 AddMcpKind::Http => !form.url.text.trim().is_empty(),
                 AddMcpKind::Command => !form.command.text.trim().is_empty(),
             };
-        let cancel = action_link(k, "Cancel", "Cancel", true, false, None, |s, _| {
-            s.close_add_mcp_server();
-        });
+        let cancel = ActionLink::new("Cancel", |s, _| s.close_add_mcp_server())
+            .subtle()
+            .build(k);
         let submit = Button::new("Add server")
             .variant(ButtonVariant::Neutral)
             .disabled(!can_submit)
@@ -1578,65 +1517,38 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
 
     let mut controls = row().center_y().gap(12.0);
     if server.oauth && server.auth_provider.is_none() {
+        let sign_out = || {
+            let name = server.name.clone();
+            ActionLink::new("Sign out", move |s, _| s.mcp_sign_out(&name))
+                .subtle()
+                .disabled(busy_all)
+                .build(k)
+        };
         if signing_out_this {
             controls = controls.child(busy(16.0, k));
         } else if !signing_in_this {
             if server.enabled && server.state == McpState::NeedsAuth {
                 if server.has_stored_auth {
-                    let name = server.name.clone();
-                    controls = controls.child(action_link(
-                        k,
-                        "Sign out",
-                        "Sign out",
-                        true,
-                        busy_all,
-                        None,
-                        move |s, _| s.mcp_sign_out(&name),
-                    ));
+                    controls = controls.child(sign_out());
                 }
                 let name = server.name.clone();
-                controls = controls.child(action_link(
-                    k,
-                    "Sign in",
-                    "Sign in",
-                    false,
-                    busy_all,
-                    None,
-                    move |s, _| s.start_mcp_sign_in(&name, false),
-                ));
-            } else if server.enabled && server.has_stored_auth {
-                let reauth_name = server.name.clone();
-                let out_name = server.name.clone();
-                controls = controls
-                    .child(action_link(
-                        k,
-                        "Re-auth",
-                        "Re-auth",
-                        true,
-                        busy_all,
-                        Some("Sign in again in your browser".to_owned()),
-                        move |s, _| s.start_mcp_sign_in(&reauth_name, true),
-                    ))
-                    .child(action_link(
-                        k,
-                        "Sign out",
-                        "Sign out",
-                        true,
-                        busy_all,
-                        None,
-                        move |s, _| s.mcp_sign_out(&out_name),
-                    ));
-            } else if !server.enabled && server.has_stored_auth {
-                let name = server.name.clone();
-                controls = controls.child(action_link(
-                    k,
-                    "Sign out",
-                    "Sign out",
-                    true,
-                    busy_all,
-                    None,
-                    move |s, _| s.mcp_sign_out(&name),
-                ));
+                controls = controls.child(
+                    ActionLink::new("Sign in", move |s, _| s.start_mcp_sign_in(&name, false))
+                        .disabled(busy_all)
+                        .build(k),
+                );
+            } else if server.has_stored_auth {
+                if server.enabled {
+                    let name = server.name.clone();
+                    controls = controls.child(
+                        ActionLink::new("Re-auth", move |s, _| s.start_mcp_sign_in(&name, true))
+                            .subtle()
+                            .disabled(busy_all)
+                            .help("Sign in again in your browser")
+                            .build(k),
+                    );
+                }
+                controls = controls.child(sign_out());
             }
         }
     }
@@ -1714,9 +1626,9 @@ fn mcp_sign_in_rows(page: &SettingsPage, server: &str, k: &Kit) -> Vec<El> {
     }
 
     let cancel = || {
-        action_link(k, "Cancel", "Cancel", true, false, None, |s, _| {
-            s.close_mcp_sign_in();
-        })
+        ActionLink::new("Cancel", |s, _| s.close_mcp_sign_in())
+            .subtle()
+            .build(k)
     };
     if flow.paste
         && let Some(prompt) = &state.prompt
@@ -1757,25 +1669,13 @@ fn mcp_sign_in_rows(page: &SettingsPage, server: &str, k: &Kit) -> Vec<El> {
     let mut buttons = row().center_y().gap(10.0);
     let says = if let Some(url) = &state.browser {
         let page_url = url.clone();
-        buttons = buttons.child(action_link(
-            k,
-            "Open page",
-            "Open page",
-            false,
-            false,
-            None,
-            move |_, tx| drop(tx.open_url(&page_url)),
-        ));
+        buttons = buttons.child(
+            ActionLink::new("Open page", move |_, tx| drop(tx.open_url(&page_url))).build(k),
+        );
         if state.prompt.is_some() {
-            buttons = buttons.child(link_sep(k)).child(action_link(
-                k,
-                "Paste URL",
-                "Paste URL",
-                false,
-                false,
-                None,
-                |s, _| s.paste_mcp_redirect_url(),
-            ));
+            buttons = buttons
+                .child(link_sep(k))
+                .child(ActionLink::new("Paste URL", |s, _| s.paste_mcp_redirect_url()).build(k));
         }
         buttons = buttons.child(link_sep(k));
         "Finish signing in in your browser."
@@ -2148,21 +2048,17 @@ fn reviewer(
     })
     .on_choose_reasoning(move |s: &mut State, level| set_thinking(s, index, level))
     .build(k, layer);
-    let remove = action_link(
-        k,
-        "Remove",
-        format!("Remove {name}"),
-        true,
-        false,
-        Some("Remove".to_owned()),
-        move |s, _| {
-            s.change_settings(|v| {
-                if index < v.second_opinion_reviewers.len() {
-                    v.second_opinion_reviewers.remove(index);
-                }
-            });
-        },
-    );
+    let remove = ActionLink::new("Remove", move |s, _| {
+        s.change_settings(|v| {
+            if index < v.second_opinion_reviewers.len() {
+                v.second_opinion_reviewers.remove(index);
+            }
+        });
+    })
+    .a11y_label(format!("Remove {name}"))
+    .subtle()
+    .help("Remove")
+    .build(k);
     row()
         .w_full()
         .min_h(34.0)
@@ -2411,15 +2307,11 @@ fn agent_tool(page: &SettingsPage, k: &Kit, tool: AgentTool) -> Vec<El> {
         let buttons = row()
             .center_y()
             .gap(12.0)
-            .child(action_link(
-                k,
-                "Cancel",
-                "Cancel",
-                true,
-                false,
-                None,
-                |s, _| s.cancel_agent_tool_setup(),
-            ))
+            .child(
+                ActionLink::new("Cancel", |s, _| s.cancel_agent_tool_setup())
+                    .subtle()
+                    .build(k),
+            )
             .child(
                 Button::new("Install")
                     .variant(ButtonVariant::Neutral)
@@ -2443,15 +2335,11 @@ fn agent_tool(page: &SettingsPage, k: &Kit, tool: AgentTool) -> Vec<El> {
         let buttons = row()
             .center_y()
             .gap(12.0)
-            .child(action_link(
-                k,
-                "Cancel",
-                "Cancel",
-                true,
-                false,
-                None,
-                |s, _| s.cancel_agent_tool_setup(),
-            ))
+            .child(
+                ActionLink::new("Cancel", |s, _| s.cancel_agent_tool_setup())
+                    .subtle()
+                    .build(k),
+            )
             .child(
                 Button::new("Copy code")
                     .variant(ButtonVariant::Neutral)
@@ -2496,17 +2384,7 @@ fn agent_tool(page: &SettingsPage, k: &Kit, tool: AgentTool) -> Vec<El> {
                 .wrap()
                 .grow(1.0)
                 .min_w(0.0);
-            let copy = log.clone().map(|log| {
-                action_link(
-                    k,
-                    "Copy log",
-                    "Copy log",
-                    false,
-                    false,
-                    None,
-                    move |_, tx| tx.copy(&log),
-                )
-            });
+            let copy = copy_log_link(k, false, log);
             extra.push(inline_row(why, row().children(copy)));
         }
         _ => {}
@@ -2568,15 +2446,11 @@ fn phone(page: &SettingsPage, k: &Kit) -> El {
             ));
 
             let add_phone = (!state.phones.is_empty()).then(|| {
-                action_link(
-                    k,
-                    "+ Link phone",
-                    "Link phone",
-                    false,
-                    pairing.is_some(),
-                    Some("Show a QR code to scan with another phone".to_owned()),
-                    |s, _| s.link_phone(),
-                )
+                ActionLink::new("+ Link phone", |s, _| s.link_phone())
+                    .a11y_label("Link phone")
+                    .disabled(pairing.is_some())
+                    .help("Show a QR code to scan with another phone")
+                    .build(k)
             });
 
             let mut phones_body = col().w_full().pt(4.0);
@@ -2686,15 +2560,11 @@ fn linked_phone(k: &Kit, id: &str, confirm: bool) -> El {
         row()
             .center_y()
             .gap(12.0)
-            .child(action_link(
-                k,
-                "Cancel",
-                "Cancel",
-                true,
-                false,
-                None,
-                |s, _| s.confirm_unlink(None),
-            ))
+            .child(
+                ActionLink::new("Cancel", |s, _| s.confirm_unlink(None))
+                    .subtle()
+                    .build(k),
+            )
             .child(
                 Button::new("Unlink")
                     .variant(ButtonVariant::Danger)
@@ -2702,15 +2572,11 @@ fn linked_phone(k: &Kit, id: &str, confirm: bool) -> El {
                     .build(k),
             )
     } else {
-        row().child(action_link(
-            k,
-            "Unlink",
-            "Unlink",
-            true,
-            false,
-            None,
-            move |s, _| s.confirm_unlink(Some(phone.clone())),
-        ))
+        row().child(
+            ActionLink::new("Unlink", move |s, _| s.confirm_unlink(Some(phone.clone())))
+                .subtle()
+                .build(k),
+        )
     };
     entity_row(info, buttons)
         .key(format!("phone-{id}"))
@@ -2745,9 +2611,9 @@ fn relay_field(page: &SettingsPage, editable: bool, k: &Kit) -> El {
 }
 
 fn pairing_block(page: &SettingsPage, pairing: &Pairing, k: &Kit) -> El {
-    let cancel = action_link(k, "Cancel", "Cancel", true, false, None, |s, _| {
-        s.stop_linking_phone();
-    });
+    let cancel = ActionLink::new("Cancel", |s, _| s.stop_linking_phone())
+        .subtle()
+        .build(k);
     let body = match pairing {
         Pairing::Waiting { url } => {
             // White around the code, like paper, so cameras find it in dark mode too.
@@ -2878,17 +2744,12 @@ fn piron_update(page: &SettingsPage, k: &Kit) -> El {
             row()
                 .center_y()
                 .gap(12.0)
-                .child(action_link(
-                    k,
-                    "Release notes",
-                    "Release notes",
-                    false,
-                    false,
-                    None,
-                    move |s, tx| {
+                .child(
+                    ActionLink::new("Release notes", move |s, tx| {
                         s.open_release_notes(&notes, tx);
-                    },
-                ))
+                    })
+                    .build(k),
+                )
                 .child(
                     Button::new("Update now")
                         .variant(ButtonVariant::Neutral)
@@ -2896,52 +2757,66 @@ fn piron_update(page: &SettingsPage, k: &Kit) -> El {
                         .build(k),
                 )
         }
-        Update::Latest | Update::Failed { .. } => row().child(action_link(
-            k,
-            "Check for updates",
-            "Check for updates",
-            true,
-            false,
-            Some("Checks for new versions of Piron, pi, and enabled tools.".to_owned()),
-            |s, _| s.check_updates(),
-        )),
+        Update::Latest | Update::Failed { .. } => row().child(
+            ActionLink::new("Check for updates", |s, _| s.check_updates())
+                .subtle()
+                .help("Checks for new versions of Piron, pi, and enabled tools.")
+                .build(k),
+        ),
         Update::Checking | Update::Installing(_) => row().child(busy(16.0, k)),
     };
     state_row(k, title, hint, actions)
 }
 
+fn update_status_row(
+    k: &Kit,
+    state: Option<&Update>,
+    update_label: String,
+    on_update: impl Fn(&mut State) + 'static,
+    on_retry: impl Fn(&mut State) + 'static,
+) -> (Option<Hint>, El) {
+    match state {
+        None => (None, row()),
+        Some(Update::Checking) => (
+            Some(Hint::Plain("Checking for updates…".to_owned())),
+            row().child(busy(16.0, k)),
+        ),
+        Some(Update::Latest) => (Some(Hint::Plain("Up to date".to_owned())), row()),
+        Some(Update::Available(version)) => (
+            Some(Hint::Plain(format!("Version {version} is available."))),
+            row().child(
+                Button::new(update_label)
+                    .variant(ButtonVariant::Neutral)
+                    .on_press(on_update)
+                    .build(k),
+            ),
+        ),
+        Some(Update::Installing(version)) => (
+            Some(Hint::Plain(format!("Updating to {version}…"))),
+            row().child(busy(16.0, k)),
+        ),
+        Some(Update::Failed { message, log }) => (
+            Some(Hint::Error(message.clone())),
+            row()
+                .center_y()
+                .gap(12.0)
+                .children(copy_log_link(k, true, log))
+                .child(ActionLink::new("Try again", move |s, _| on_retry(s)).build(k)),
+        ),
+    }
+}
+
 fn pi_about(s: &State, k: &Kit) -> El {
     let check_again = || {
-        action_link(
-            k,
-            "Check again",
-            "Check again",
-            true,
-            false,
-            None,
-            |s, _| {
-                s.check_pi_info();
-            },
-        )
+        ActionLink::new("Check again", |s, _| s.check_pi_info())
+            .subtle()
+            .build(k)
     };
     let install = || {
         Button::new("Install pi")
             .variant(ButtonVariant::Neutral)
             .on_press(State::install_pi)
             .build(k)
-    };
-    let copy_log = |log: &Option<String>| {
-        log.clone().map(|log| {
-            action_link(
-                k,
-                "Copy log",
-                "Copy log",
-                true,
-                false,
-                None,
-                move |_, tx| tx.copy(&log),
-            )
-        })
     };
     match &s.setup.pi {
         PiState::Unknown | PiState::Checking => state_row(
@@ -2951,45 +2826,13 @@ fn pi_about(s: &State, k: &Kit) -> El {
             row().child(busy(16.0, k)),
         ),
         PiState::Installed(info) => {
-            let (hint, actions) = match &s.setup.pi_update {
-                None => (None, row()),
-                Some(Update::Checking) => (
-                    Some(Hint::Plain("Checking for updates…".to_owned())),
-                    row().child(busy(16.0, k)),
-                ),
-                Some(Update::Latest) => (Some(Hint::Plain("Up to date".to_owned())), row()),
-                Some(Update::Available(version)) => (
-                    Some(Hint::Plain(format!("Version {version} is available."))),
-                    row().child(
-                        Button::new("Update pi")
-                            .variant(ButtonVariant::Neutral)
-                            .on_press(State::update_pi)
-                            .build(k),
-                    ),
-                ),
-                Some(Update::Installing(version)) => (
-                    Some(Hint::Plain(format!("Updating to {version}…"))),
-                    row().child(busy(16.0, k)),
-                ),
-                Some(Update::Failed { message, log }) => (
-                    Some(Hint::Error(message.clone())),
-                    row()
-                        .center_y()
-                        .gap(12.0)
-                        .children(copy_log(log))
-                        .child(action_link(
-                            k,
-                            "Try again",
-                            "Try again",
-                            false,
-                            false,
-                            None,
-                            |s, _| {
-                                s.check_pi_update();
-                            },
-                        )),
-                ),
-            };
+            let (hint, actions) = update_status_row(
+                k,
+                s.setup.pi_update.as_ref(),
+                "Update pi".to_owned(),
+                State::update_pi,
+                State::check_pi_update,
+            );
             state_row(k, format!("pi {}", info.version), hint, actions)
         }
         PiState::Missing => state_row(
@@ -3017,7 +2860,7 @@ fn pi_about(s: &State, k: &Kit) -> El {
             row()
                 .center_y()
                 .gap(12.0)
-                .children(copy_log(log))
+                .children(copy_log_link(k, true, log))
                 .child(check_again())
                 .child(install()),
         ),
@@ -3031,40 +2874,13 @@ fn agent_tool_about(page: &SettingsPage, tool: AgentTool, k: &Kit) -> El {
         AgentTool::Computer => "cua-driver",
     };
     let open_agent_tools = || {
-        row().child(action_link(
-            k,
-            "Agent tools",
-            "Open Agent tools",
-            false,
-            false,
-            None,
-            |s, _| s.show_settings_section(Section::AgentTools),
-        ))
-    };
-    let retry_actions = |log: &Option<String>| {
-        row()
-            .center_y()
-            .gap(12.0)
-            .children(log.clone().map(|log| {
-                action_link(
-                    k,
-                    "Copy log",
-                    "Copy log",
-                    true,
-                    false,
-                    None,
-                    move |_, tx| tx.copy(&log),
-                )
-            }))
-            .child(action_link(
-                k,
-                "Try again",
-                "Try again",
-                false,
-                false,
-                None,
-                move |s, _| s.check_agent_tool_update(tool, true),
-            ))
+        row().child(
+            ActionLink::new("Agent tools", |s, _| {
+                s.show_settings_section(Section::AgentTools)
+            })
+            .a11y_label("Open Agent tools")
+            .build(k),
+        )
     };
     let entry = page.tools.update(tool);
     if entry.missing {
@@ -3081,7 +2897,16 @@ fn agent_tool_about(page: &SettingsPage, tool: AgentTool, k: &Kit) -> El {
                 k,
                 name.to_owned(),
                 Some(Hint::Error(message.clone())),
-                retry_actions(log),
+                row()
+                    .center_y()
+                    .gap(12.0)
+                    .children(copy_log_link(k, true, log))
+                    .child(
+                        ActionLink::new("Try again", move |s, _| {
+                            s.check_agent_tool_update(tool, true)
+                        })
+                        .build(k),
+                    ),
             ),
             _ => state_row(
                 k,
@@ -3091,35 +2916,22 @@ fn agent_tool_about(page: &SettingsPage, tool: AgentTool, k: &Kit) -> El {
             ),
         };
     };
-    let (hint, actions) = match &entry.state {
-        None => (None, row()),
-        Some(Update::Checking) => (
-            Some(Hint::Plain("Checking for updates…".to_owned())),
-            row().child(busy(16.0, k)),
-        ),
-        Some(Update::Latest) if entry.needs_permissions => (
+    let (hint, actions) = if matches!(entry.state, Some(Update::Latest)) && entry.needs_permissions
+    {
+        (
             Some(Hint::Plain(
                 "Up to date. Re-grant permissions in Agent tools.".to_owned(),
             )),
             open_agent_tools(),
-        ),
-        Some(Update::Latest) => (Some(Hint::Plain("Up to date".to_owned())), row()),
-        Some(Update::Available(next)) => (
-            Some(Hint::Plain(format!("Version {next} is available."))),
-            row().child(
-                Button::new(format!("Update {name}"))
-                    .variant(ButtonVariant::Neutral)
-                    .on_press(move |s: &mut State| s.update_agent_tool(tool))
-                    .build(k),
-            ),
-        ),
-        Some(Update::Installing(next)) => (
-            Some(Hint::Plain(format!("Updating to {next}…"))),
-            row().child(busy(16.0, k)),
-        ),
-        Some(Update::Failed { message, log }) => {
-            (Some(Hint::Error(message.clone())), retry_actions(log))
-        }
+        )
+    } else {
+        update_status_row(
+            k,
+            entry.state.as_ref(),
+            format!("Update {name}"),
+            move |s| s.update_agent_tool(tool),
+            move |s| s.check_agent_tool_update(tool, true),
+        )
     };
     state_row(k, format!("{name} {version}"), hint, actions)
 }
@@ -3175,43 +2987,88 @@ fn link_sep(k: &Kit) -> El {
     text("·").font(k.ty.ui).color(k.c.text_faint)
 }
 
-fn action_link(
-    k: &Kit,
+struct ActionLink<F> {
     label: &'static str,
-    a11y_label: impl Into<String>,
+    a11y_label: Option<String>,
     subtle: bool,
     disabled: bool,
     help: Option<String>,
-    on_press: impl Fn(&mut State, &mut Tx) + 'static,
-) -> El {
-    let font = if subtle {
-        k.ty.text_xsmall
-    } else {
-        k.ty.text_small
-    };
-    let color = if disabled || subtle {
-        k.c.text_faint
-    } else {
-        k.c.text_muted
-    };
-    let base = text(label)
-        .font(font)
-        .color(color)
-        .role("button")
-        .label(a11y_label);
-    if disabled {
-        return base.disabled(true);
+    on_press: F,
+}
+
+impl<F: Fn(&mut State, &mut Tx) + 'static> ActionLink<F> {
+    fn new(label: &'static str, on_press: F) -> Self {
+        Self {
+            label,
+            a11y_label: None,
+            subtle: false,
+            disabled: false,
+            help: None,
+            on_press,
+        }
     }
-    let mut link = Link::new(0..label.len(), label).hover(
-        LinkPaint::new()
-            .color(k.c.text_base)
-            .underline(k.c.text_base),
-    );
-    if let Some(tip) = help {
-        link = link.help(tip);
+
+    fn a11y_label(mut self, label: impl Into<String>) -> Self {
+        self.a11y_label = Some(label.into());
+        self
     }
-    base.link(link)
-        .on_link(move |s: &mut State, _, tx| on_press(s, tx))
+
+    fn subtle(mut self) -> Self {
+        self.subtle = true;
+        self
+    }
+
+    fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    fn help(mut self, tip: impl Into<String>) -> Self {
+        self.help = Some(tip.into());
+        self
+    }
+
+    fn build(self, k: &Kit) -> El {
+        let font = if self.subtle {
+            k.ty.text_xsmall
+        } else {
+            k.ty.text_small
+        };
+        let color = if self.disabled || self.subtle {
+            k.c.text_faint
+        } else {
+            k.c.text_muted
+        };
+        let base = text(self.label)
+            .font(font)
+            .color(color)
+            .role("button")
+            .label(self.a11y_label.unwrap_or_else(|| self.label.to_owned()));
+        if self.disabled {
+            return base.disabled(true);
+        }
+        let mut link = Link::new(0..self.label.len(), self.label).hover(
+            LinkPaint::new()
+                .color(k.c.text_base)
+                .underline(k.c.text_base),
+        );
+        if let Some(tip) = self.help {
+            link = link.help(tip);
+        }
+        let on_press = self.on_press;
+        base.link(link)
+            .on_link(move |s: &mut State, _, tx| on_press(s, tx))
+    }
+}
+
+fn copy_log_link(k: &Kit, subtle: bool, log: &Option<String>) -> Option<El> {
+    log.clone().map(|log| {
+        let mut link = ActionLink::new("Copy log", move |_, tx| tx.copy(&log));
+        if subtle {
+            link = link.subtle();
+        }
+        link.build(k)
+    })
 }
 
 enum Hint {
@@ -3302,14 +3159,18 @@ fn inset(k: &Kit, rows: Vec<El>) -> El {
         .child(col().grow(1.0).min_w(0.0).gap(10.0).children(rows))
 }
 
-fn toggle_grid(items: Vec<El>) -> El {
-    let mut grid = col().w_full().gap(2.0);
+fn two_col_grid(items: Vec<El>, row_gap: f32, col_gap: f32) -> El {
+    let mut grid = col().w_full().gap(row_gap);
     let mut iter = items.into_iter();
     while let Some(left) = iter.next() {
         let right = iter.next().unwrap_or_else(|| el().grow(1.0).min_w(0.0));
-        grid = grid.child(row().w_full().gap(16.0).child(left).child(right));
+        grid = grid.child(row().w_full().gap(col_gap).child(left).child(right));
     }
     grid
+}
+
+fn toggle_grid(items: Vec<El>) -> El {
+    two_col_grid(items, 2.0, 16.0)
 }
 
 fn toggle_item(
@@ -3369,13 +3230,17 @@ fn toggle_item(
     item
 }
 
-fn setting_row(k: &Kit, label: &str, hint: Option<&str>, control: El) -> El {
+fn labeled_row(k: &Kit, label: &str, hint: Option<&str>, shrink: bool, control: El) -> El {
     let hint = hint.map(|h| {
         text(h.to_owned())
             .font(k.ty.text_small)
             .color(k.c.text_muted)
             .wrap()
     });
+    let mut text_col = col().grow(1.0).min_w(0.0).gap(2.0);
+    if shrink {
+        text_col = text_col.shrink();
+    }
     row()
         .w_full()
         .py(10.0)
@@ -3383,10 +3248,7 @@ fn setting_row(k: &Kit, label: &str, hint: Option<&str>, control: El) -> El {
         .center_y()
         .gap(16.0)
         .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
+            text_col
                 .child(
                     text(label.to_owned())
                         .font(k.ty.ui)
@@ -3398,34 +3260,12 @@ fn setting_row(k: &Kit, label: &str, hint: Option<&str>, control: El) -> El {
         .child(control)
 }
 
+fn setting_row(k: &Kit, label: &str, hint: Option<&str>, control: El) -> El {
+    labeled_row(k, label, hint, false, control)
+}
+
 fn wide_row(k: &Kit, label: &str, hint: Option<&str>, control: El) -> El {
-    let hint = hint.map(|h| {
-        text(h.to_owned())
-            .font(k.ty.text_small)
-            .color(k.c.text_muted)
-            .wrap()
-    });
-    row()
-        .w_full()
-        .py(10.0)
-        .min_h(42.0)
-        .center_y()
-        .gap(16.0)
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .shrink()
-                .gap(2.0)
-                .child(
-                    text(label.to_owned())
-                        .font(k.ty.ui)
-                        .color(k.c.text_base)
-                        .wrap(),
-                )
-                .children(hint),
-        )
-        .child(row().justify_end().child(control))
+    labeled_row(k, label, hint, true, row().justify_end().child(control))
 }
 
 fn entity_row(info: El, controls: El) -> El {

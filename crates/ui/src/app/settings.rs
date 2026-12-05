@@ -318,6 +318,7 @@ impl Update {
     }
 }
 
+#[derive(Default)]
 pub struct Phone {
     pub state: Option<PhoneLink>,
     pub relay: TextEdit,
@@ -337,12 +338,17 @@ impl Phone {
 }
 
 impl SettingsPage {
-    pub fn for_tour() -> Self {
+    fn new(
+        section: Section,
+        shortcut: ShortcutRecorderState,
+        update: Update,
+        previous: Option<String>,
+    ) -> Self {
         Self {
-            section: Section::Providers,
+            section,
             settings: None,
             error: None,
-            shortcut: ShortcutRecorderState::new(None),
+            shortcut,
             model: ModelSelectorState::default(),
             gui_model: ModelSelectorState::default(),
             reviewers: Vec::new(),
@@ -354,16 +360,19 @@ impl SettingsPage {
             instructions: InstructionsEditor::default(),
             mcp: Mcp::default(),
             accounts: Accounts::default(),
-            phone: Phone {
-                state: None,
-                relay: TextEdit::default(),
-                qr: None,
-                confirm_unlink: None,
-                error: None,
-            },
-            update: Update::Latest,
-            previous: None,
+            phone: Phone::default(),
+            update,
+            previous,
         }
+    }
+
+    pub fn for_tour() -> Self {
+        Self::new(
+            Section::Providers,
+            ShortcutRecorderState::new(None),
+            Update::Latest,
+            None,
+        )
     }
 
     pub fn close_open_picker(&mut self) -> bool {
@@ -436,32 +445,12 @@ impl State {
             }
             self.leave_page();
             self.nav += 1;
-            self.page = Page::Settings(Box::new(SettingsPage {
-                section: Section::default(),
-                settings: None,
-                error: None,
+            self.page = Page::Settings(Box::new(SettingsPage::new(
+                Section::default(),
                 shortcut,
-                model: ModelSelectorState::default(),
-                gui_model: ModelSelectorState::default(),
-                reviewers: Vec::new(),
-                tools: Tools::default(),
-                resources: None,
-                resource_saving: false,
-                add_package: None,
-                removing: None,
-                instructions: InstructionsEditor::default(),
-                mcp: Mcp::default(),
-                accounts: Accounts::default(),
-                phone: Phone {
-                    state: None,
-                    relay: TextEdit::default(),
-                    qr: None,
-                    confirm_unlink: None,
-                    error: None,
-                },
-                update: Update::Checking,
+                Update::Checking,
                 previous,
-            }));
+            )));
             self.check_update();
             self.check_pi_info();
             self.load_settings();
@@ -1281,34 +1270,26 @@ impl State {
         let Some(page) = self.settings_page() else {
             return;
         };
-        let check = |tool: AgentTool| {
-            let entry = page.tools.update(tool);
-            force || (entry.state.is_none() && !entry.missing)
-        };
-        let web = page
-            .tools
-            .status
-            .is_some_and(|status| status.web == ToolStatus::Ready)
-            && check(AgentTool::Web);
-        let browser = page
-            .settings
-            .as_ref()
-            .is_some_and(|settings| settings.browser_use)
-            && check(AgentTool::Browser);
-        let computer = cfg!(target_os = "macos")
-            && page
-                .settings
-                .as_ref()
-                .is_some_and(|settings| settings.computer_use)
-            && check(AgentTool::Computer);
-        if web {
-            self.check_agent_tool_update(AgentTool::Web, force);
-        }
-        if browser {
-            self.check_agent_tool_update(AgentTool::Browser, force);
-        }
-        if computer {
-            self.check_agent_tool_update(AgentTool::Computer, force);
+        let to_check: Vec<AgentTool> = [AgentTool::Web, AgentTool::Browser, AgentTool::Computer]
+            .into_iter()
+            .filter(|&tool| {
+                let enabled = match tool {
+                    AgentTool::Web => page
+                        .tools
+                        .status
+                        .is_some_and(|s| s.web == ToolStatus::Ready),
+                    AgentTool::Browser => page.settings.as_ref().is_some_and(|s| s.browser_use),
+                    AgentTool::Computer => {
+                        cfg!(target_os = "macos")
+                            && page.settings.as_ref().is_some_and(|s| s.computer_use)
+                    }
+                };
+                let entry = page.tools.update(tool);
+                enabled && (force || (entry.state.is_none() && !entry.missing))
+            })
+            .collect();
+        for tool in to_check {
+            self.check_agent_tool_update(tool, force);
         }
     }
 
@@ -1736,20 +1717,16 @@ impl State {
             move |s, result: Result<ToolStatus, String>, _| {
                 if let Some(page) = s.settings_state_mut() {
                     page.tools.running = None;
-                }
-                match result {
-                    Ok(status) => {
-                        if let Some(page) = s.settings_state_mut() {
-                            if let Some(all) = page.tools.status.as_mut() {
-                                all.web = status;
-                            }
-                            page.resources = None;
+                    if let Ok(status) = result {
+                        if let Some(all) = page.tools.status.as_mut() {
+                            all.web = status;
                         }
+                        page.resources = None;
                     }
-                    Err(error) => {
-                        s.fail("Couldn't change Web access", error);
-                        s.load_tools();
-                    }
+                }
+                if let Err(error) = result {
+                    s.fail("Couldn't change Web access", error);
+                    s.load_tools();
                 }
             },
         );
@@ -1816,17 +1793,13 @@ impl State {
                 };
                 let done = matches!(outcome, Outcome::Done);
                 page.tools.outcome = Some((tool, outcome));
-                if tool == AgentTool::Web {
-                    if done {
-                        page.resources = None;
-                    } else {
-                        s.load_tools();
-                    }
-                } else if done {
-                    s.change_settings(|v| v.set_gui_tool(tool, true));
-                } else {
+                if !done {
                     // A failed setup may still have installed the tool.
                     s.load_tools();
+                } else if tool == AgentTool::Web {
+                    page.resources = None;
+                } else {
+                    s.change_settings(|v| v.set_gui_tool(tool, true));
                 }
             },
         );
