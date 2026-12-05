@@ -8,16 +8,17 @@ use rune_kit::{
 };
 
 use super::model_selector::{ModelOption, ModelSelector, model_options};
-use super::widgets::{self, busy, dot};
+use super::widgets::{self, busy, dot, markdown_spans};
 use super::{icons, theme};
 use crate::app::{
-    AddMcpForm, AddMcpKind, Catalog, ModelSelectorState, Outcome, PiState, QR_SIZE, Section,
-    SettingsPage, State, Update,
+    AddMcpForm, AddMcpKind, AddPackage, Catalog, ModelSelectorState, Outcome, PiState, QR_SIZE,
+    Section, SettingsPage, State, Update,
 };
 use crate::data::{
     Account, AgentTool, LinkStatus, McpServer, McpState, Model, Notify, Pairing, PromptKind,
     RelayLink, ResourceKind, ReviewModel, SendBehavior, SignInPrompt, ToolStatus, levels_of,
 };
+use crate::markup::{self, Shade};
 use crate::prefs::{Accent, TextSize};
 
 const MAX_WIDTH: f32 = 640.0;
@@ -48,6 +49,7 @@ pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>
             body
         }),
         Section::AgentTools => loaded(page, k, || agent_tools(page, k, Some((s, layer)))),
+        Section::Instructions => instructions(page, k),
         Section::Resources => resources(page, k),
         Section::Mcp => {
             let (body, refresh) = mcp(page, k);
@@ -128,6 +130,7 @@ fn title(section: Section) -> &'static str {
         Section::Appearance => "Appearance",
         Section::Providers => "Model providers",
         Section::AgentTools => "Agent tools",
+        Section::Instructions => "Instructions",
         Section::Resources => "Skills and extensions",
         Section::Mcp => "MCP servers",
         Section::Phone => "Phone",
@@ -141,6 +144,7 @@ fn key(section: Section) -> &'static str {
         Section::Appearance => "appearance",
         Section::Providers => "providers",
         Section::AgentTools => "agent-tools",
+        Section::Instructions => "instructions",
         Section::Resources => "resources",
         Section::Mcp => "mcp",
         Section::Phone => "phone",
@@ -154,6 +158,7 @@ fn page_key(section: Section) -> &'static str {
         Section::Appearance => "settings-appearance-page",
         Section::Providers => "settings-providers-page",
         Section::AgentTools => "settings-agent-tools-page",
+        Section::Instructions => "settings-instructions-page",
         Section::Resources => "settings-resources-page",
         Section::Mcp => "settings-mcp-page",
         Section::Phone => "settings-phone-page",
@@ -167,6 +172,7 @@ fn section_icon(section: Section) -> &'static Icon {
         Section::Appearance => &icons::APPEARANCE,
         Section::Providers => &icons::MODELS,
         Section::AgentTools => &icons::EXTENSIONS,
+        Section::Instructions => &icons::READ,
         Section::Resources => &icons::SKILL,
         Section::Mcp => &icons::MCP,
         Section::Phone => &icons::PHONE,
@@ -910,25 +916,35 @@ fn resources(page: &SettingsPage, k: &Kit) -> El {
         Some(Ok(list)) => list,
     };
     let kinds = [
-        (ResourceKind::Skills, "Skills", "skills"),
-        (ResourceKind::Extensions, "Extensions", "extensions"),
+        (ResourceKind::Skills, "Skills", "skills", "Add skills"),
+        (
+            ResourceKind::Extensions,
+            "Extensions",
+            "extensions",
+            "Add extension",
+        ),
     ];
     let mut out = col().w_full().gap(28.0);
-    let mut any = false;
-    for (kind, label, kind_id) in kinds {
+    for (kind, label, kind_id, add_label) in kinds {
         let groups = group_by(list.iter().filter(|r| r.kind == kind), |r| r.group.as_str());
-        if groups.is_empty() {
-            continue;
-        }
-        any = true;
-        let total: usize = groups.iter().map(|(_, items)| items.len()).sum();
-        let active: usize = groups
-            .iter()
-            .flat_map(|(_, items)| items.iter())
-            .filter(|r| r.enabled)
-            .count();
-
         let mut blocks = col().w_full().gap(20.0).pt(12.0);
+        let form = page.add_package.as_ref().filter(|form| form.kind == kind);
+        if let Some(form) = form {
+            blocks = blocks.child(
+                col()
+                    .w_full()
+                    .key("package-add-form")
+                    .child(inset(k, package_add_rows(form, k))),
+            );
+        } else if groups.is_empty() {
+            let empty = match kind {
+                ResourceKind::Skills => "No skills yet. Skills teach pi how to do a kind of task.",
+                ResourceKind::Extensions => {
+                    "No extensions yet. Extensions add tools and commands to pi."
+                }
+            };
+            blocks = blocks.child(failed(k, empty.to_owned()));
+        }
         for (source, items) in groups {
             let enabled = items.iter().filter(|r| r.enabled).count();
             let toggles: Vec<El> = items
@@ -946,6 +962,21 @@ fn resources(page: &SettingsPage, k: &Kit) -> El {
                     .key(r.path.clone())
                 })
                 .collect();
+            let remove = items.first().is_some_and(|r| r.package).then(|| {
+                if page.removing.as_deref() == Some(source) {
+                    return busy(14.0, k);
+                }
+                let package = source.to_owned();
+                action_link(
+                    k,
+                    "Remove",
+                    format!("Remove {source}"),
+                    true,
+                    page.resource_saving,
+                    Some("Uninstall this package's extensions and skills".to_owned()),
+                    move |s, _| s.remove_package(&package),
+                )
+            });
             let source_bar = row()
                 .w_full()
                 .center_y()
@@ -960,8 +991,10 @@ fn resources(page: &SettingsPage, k: &Kit) -> El {
                 .child(
                     text(format!("{enabled} of {}", items.len()))
                         .font(k.ty.text_xsmall)
-                        .color(k.c.text_faint),
-                );
+                        .color(k.c.text_faint)
+                        .grow(1.0),
+                )
+                .children(remove);
             blocks = blocks.child(
                 col()
                     .key(format!("resource-{kind_id}-{source}"))
@@ -971,18 +1004,256 @@ fn resources(page: &SettingsPage, k: &Kit) -> El {
                     .child(toggle_grid(toggles)),
             );
         }
-        out = out.child(section(
-            k,
-            label,
-            Some(format!("{active} of {total} active")),
-            None,
-            blocks,
-        ));
-    }
-    if !any {
-        return failed(k, "No skills or extensions found.".to_owned());
+        let add = page.add_package.is_none().then(|| {
+            Button::new(add_label)
+                .icon(&icons::PLUS)
+                .variant(ButtonVariant::Ghost)
+                .disabled(page.resource_saving)
+                .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                    s.open_add_package(kind);
+                    tx.scroll_into_view("package-add-form");
+                })
+                .build(k)
+                .key(format!("add-{kind_id}"))
+        });
+        out = out.child(section(k, label, None, add, blocks));
     }
     out
+}
+
+fn package_add_rows(form: &AddPackage, k: &Kit) -> Vec<El> {
+    let (placeholder, hint, browse): (_, _, &[_]) = match form.kind {
+        ResourceKind::Skills => (
+            "anthropics/skills",
+            "A GitHub repo or npm package with a skills folder. pi installs all of it, and packages can run code, so pick ones you trust.",
+            &[
+                ("skills.sh", "https://skills.sh"),
+                ("pi.dev", "https://pi.dev/packages"),
+            ],
+        ),
+        ResourceKind::Extensions => (
+            "npm:pi-subagents",
+            "An npm package, a git URL, or a GitHub owner/repo. Extensions run code on your computer, so pick ones you trust.",
+            &[("pi.dev", "https://pi.dev/packages")],
+        ),
+    };
+    let field = TextInput::new(&form.source)
+        .label("Package")
+        .placeholder(placeholder)
+        .width(Some(CONTROL))
+        .disabled(form.installing)
+        .on_edit(|s: &mut State| &mut add_package_form(s).source)
+        .on_change(|s: &mut State, _| add_package_form(s).error = None)
+        .on_submit(|s: &mut State, _| s.install_package())
+        .build(k)
+        .key("package-add-source");
+    let mut rows = vec![wide_row(k, "Package", Some(hint), field)];
+    if let Some(why) = &form.error {
+        rows.push(row().w_full().child(line(k, why.clone(), k.c.danger.fg)));
+    }
+    if form.installing {
+        rows.push(inline_row(
+            line(k, "Installing…".to_owned(), k.c.text_muted),
+            busy(16.0, k),
+        ));
+        return rows;
+    }
+    let links = browse.iter().enumerate().fold(
+        row().grow(1.0).min_w(0.0).center_y().gap(6.0).child(
+            text("Find more on")
+                .font(k.ty.text_small)
+                .color(k.c.text_faint),
+        ),
+        |links, (i, &(label, url))| {
+            links
+                .children((i > 0).then(|| link_sep(k)))
+                .child(action_link(
+                    k,
+                    label,
+                    label,
+                    false,
+                    false,
+                    Some(url.to_owned()),
+                    move |_, tx| {
+                        drop(tx.open_url(url));
+                    },
+                ))
+        },
+    );
+    let cancel = action_link(k, "Cancel", "Cancel", true, false, None, |s, _| {
+        s.close_add_package();
+    });
+    let install = Button::new("Install")
+        .variant(ButtonVariant::Neutral)
+        .disabled(form.source.text.trim().is_empty())
+        .on_press(State::install_package)
+        .build(k)
+        .key("package-add-submit");
+    rows.push(inline_row(
+        links,
+        row().center_y().gap(12.0).child(cancel).child(install),
+    ));
+    rows
+}
+
+fn add_package_form(s: &mut State) -> &mut AddPackage {
+    s.settings_page_mut()
+        .expect("the field is on the settings page")
+        .add_package
+        .as_mut()
+        .expect("the add package form is open")
+}
+
+fn instructions(page: &SettingsPage, k: &Kit) -> El {
+    let editor = &page.instructions;
+    let saved = match &editor.loaded {
+        None => return loading(k),
+        Some(Err(why)) => {
+            return col()
+                .w_full()
+                .gap(12.0)
+                .child(failed(k, format!("Couldn't read pi's instructions: {why}")))
+                .child(
+                    row().child(
+                        Button::new("Try again")
+                            .variant(ButtonVariant::Outline)
+                            .disabled(editor.busy)
+                            .on_press(State::load_instructions)
+                            .build(k),
+                    ),
+                );
+        }
+        Some(Ok(saved)) => saved,
+    };
+    let mut out = col().w_full().gap(28.0).child(
+        text("pi adds these instructions to every chat, in every project. A project's own AGENTS.md adds to them.")
+            .font(k.ty.ui)
+            .color(k.c.text_muted)
+            .wrap(),
+    );
+
+    if saved.content.is_none() && !saved.others.is_empty() {
+        let rows = saved
+            .others
+            .iter()
+            .map(|other| {
+                let agent = other.agent.clone();
+                let info = col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(2.0)
+                    .child(
+                        text(other.agent.as_str())
+                            .font(k.ty.ui)
+                            .color(k.c.text_base),
+                    )
+                    .child(
+                        text(other.path.as_str())
+                            .font(k.ty.mono)
+                            .color(k.c.text_faint)
+                            .truncate(),
+                    );
+                let use_it = Button::new("Use")
+                    .variant(ButtonVariant::Outline)
+                    .disabled(editor.busy)
+                    .on_press(move |s: &mut State| s.use_instructions(&agent))
+                    .build(k);
+                entity_row(info, use_it).key(format!("instructions-{}", other.agent))
+            })
+            .collect();
+        let body = col()
+            .w_full()
+            .child(
+                col().w_full().pt(10.0).child(
+                    text("pi reads the file you pick, so edits here change it for both agents.")
+                        .font(k.ty.text_small)
+                        .color(k.c.text_muted)
+                        .wrap(),
+                ),
+            )
+            .child(divided_rows(k, rows));
+        out = out.child(
+            section(k, "Found from other agents", None, None, body).key("instructions-others"),
+        );
+    }
+
+    let path = match &saved.target {
+        Some(target) => format!("{} → {target}", saved.path),
+        None => saved.path.clone(),
+    };
+    // `$word` is a skill only in a message.
+    let mut shades = markup::analyze(&editor.text.text).shades;
+    shades.retain(|(_, shade)| *shade != Shade::Skill);
+    let area = TextArea::new(&editor.text)
+        .spans(markdown_spans(k, shades))
+        .label("Instructions")
+        .placeholder("Use uv for Python.\nRun the tests before you commit.")
+        .plain()
+        .width(None)
+        .rows(14)
+        .max_height(480.0)
+        .scroll_bar(true)
+        .on_edit(|s: &mut State| {
+            &mut s
+                .settings_page_mut()
+                .expect("the editor is on the settings page")
+                .instructions
+                .text
+        })
+        .on_key(|s: &mut State, key, _| {
+            let save = key.is_command('s');
+            if save {
+                s.save_instructions();
+            }
+            save
+        })
+        .build(k);
+    let area = widgets::input_box(k)
+        .key("instructions-text")
+        .padding(4.0)
+        .child(area);
+    let changed = editor.changed();
+    let status = match &editor.error {
+        Some(why) => line(k, why.clone(), k.c.danger.fg),
+        None if editor.busy => row().grow(1.0).child(busy(14.0, k)),
+        None => el().grow(1.0),
+    };
+    let discard = changed.then(|| {
+        action_link(
+            k,
+            "Discard",
+            "Discard changes",
+            true,
+            editor.busy,
+            None,
+            |s, _| {
+                s.load_instructions();
+            },
+        )
+    });
+    let save = Button::new("Save")
+        .variant(ButtonVariant::Neutral)
+        .disabled(!changed || editor.busy)
+        .on_press(State::save_instructions)
+        .build(k)
+        .key("instructions-save");
+    let body = col()
+        .w_full()
+        .gap(12.0)
+        .pt(12.0)
+        .child(
+            text(path.clone())
+                .font(k.ty.mono)
+                .color(k.c.text_faint)
+                .truncate()
+                .help(path),
+        )
+        .child(area)
+        .child(inline_row(
+            status,
+            row().center_y().gap(12.0).children(discard).child(save),
+        ));
+    out.child(section(k, "Global instructions", None, None, body))
 }
 
 fn mcp(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {

@@ -70,6 +70,23 @@ def agent_dir():
     return os.path.dirname(os.environ.get("FAKE_PI_SESSIONS", ""))
 
 
+def packages():
+    path = os.path.join(agent_dir(), "settings.json")
+    return path, (json.load(open(path)).get("packages", []) if os.path.isfile(path) else [])
+
+
+def packages_cli(command, source):
+    """Answer like `pi install` and `pi remove`. A source with "broken" fails."""
+    path, sources = packages()
+    if "broken" in source:
+        print(f"Installing {source}...\nError: git clone {source} failed with code 128")
+        sys.exit(1)
+    sources = [s for s in sources if s != source] + ([source] if command == "install" else [])
+    with open(path, "w") as f:
+        json.dump({"packages": sources}, f)
+    sys.exit(0)
+
+
 def mcp_key(name, url):
     norm = url if url.endswith("/") or url.count("/") >= 3 else url + "/"
     return f"mcp__{name.replace('-', '_')}|{norm}"
@@ -138,6 +155,10 @@ def setup(command):
         respond(command)
 
     topic = request["topic"]
+    if topic == "resources":
+        # Each package has one skill, unless its source says it's empty.
+        return reply({"ok": [{"kind": "skills", "name": "skill", "path": f"/{s}/SKILL.md", "group": s,
+                              "package": True, "enabled": True} for s in packages()[1] if "empty" not in s]})
     if topic == "accounts":
         return reply({"ok": [{"provider": p, "name": p.title(), "oauth": True, "apiKey": True,
                                "source": "stored"} for p in stored]})
@@ -207,6 +228,9 @@ def setup(command):
 
 if len(sys.argv) > 1 and sys.argv[1] == "mcp":
     mcp_cli(sys.argv[2:])
+
+if len(sys.argv) == 3 and sys.argv[1] in ("install", "remove"):
+    packages_cli(sys.argv[1], sys.argv[2])
 
 if "-p" in sys.argv:
     prompt_arg = sys.argv[sys.argv.index("--system-prompt") + 1]

@@ -299,9 +299,9 @@ pub enum Setup {
 }
 
 #[derive(Debug)]
-struct CommandFailed {
+pub(crate) struct CommandFailed {
     status: ExitStatus,
-    log: String,
+    pub(crate) log: String,
 }
 
 impl fmt::Display for CommandFailed {
@@ -630,7 +630,7 @@ enum WebPackageKind {
     Git { rel_path: PathBuf },
 }
 
-fn pi_command(ctx: &ToolContext) -> Command {
+pub(crate) fn pi_command(ctx: &ToolContext) -> Command {
     let mut cmd = Command::new(&ctx.pi);
     cmd.env("PI_CODING_AGENT_DIR", &ctx.agent_dir);
     cmd
@@ -873,7 +873,7 @@ fn on_path(command: &str) -> Option<PathBuf> {
         .find(|program| program.is_file())
 }
 
-async fn run(command: &mut Command) -> Result<String> {
+pub(crate) async fn run(command: &mut Command) -> Result<String> {
     let child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

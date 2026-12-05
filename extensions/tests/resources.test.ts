@@ -13,7 +13,7 @@ test("lists user skills and built-in extensions, and switches them as pi config 
 		await writeFile(join(agentDir, "settings.json"), "{}");
 
 		const listed = await resources(agentDir, root);
-		expect(listed.find(r => r.path === skill)).toMatchObject({ kind: "skills", name: "review", enabled: true });
+		expect(listed.find(r => r.path === skill)).toMatchObject({ kind: "skills", name: "review", package: false, enabled: true });
 		expect(listed.filter(r => r.group === "Built-in").map(r => r.name)).toEqual(["mcp", "llama.cpp", "codemode", "tool-search"]);
 
 		const off = await resources(agentDir, root, { kind: "skills", path: skill, enabled: false });
@@ -51,7 +51,7 @@ test("enables and disables an installed npm package extension in pi's settings",
 
 		expect(await setPackageEnabled(agentDir, root, "pi-web-access", false)).toBe(true);
 		const afterOff = await resources(agentDir, root);
-		expect(afterOff.find(r => r.group === "npm:pi-web-access")?.enabled).toBe(false);
+		expect(afterOff.find(r => r.group === "npm:pi-web-access")).toMatchObject({ package: true, enabled: false });
 
 		expect(await setPackageEnabled(agentDir, root, "pi-web-access", true)).toBe(true);
 		const afterOn = await resources(agentDir, root);

@@ -19,6 +19,8 @@ export interface Resource {
 	name: string;
 	path: string;
 	group: string;
+	/** Installed by `pi install`; `group` is its source. */
+	package: boolean;
 	enabled: boolean;
 }
 
@@ -75,7 +77,14 @@ export async function resources(agentDir: string, cwd: string, change?: Change):
 	return kinds.flatMap(kind =>
 		resolved[kind]
 			.filter(r => r.metadata.scope === "user")
-			.map(r => ({ kind, name: name(kind, r), path: r.path, group: group(r, agentDir), enabled: r.enabled })),
+			.map(r => ({
+				kind,
+				name: name(kind, r),
+				path: r.path,
+				group: group(r, agentDir),
+				package: r.metadata.origin === "package",
+				enabled: r.enabled,
+			})),
 	);
 }
 
