@@ -1,7 +1,3 @@
-//! pi's own setup for Settings: providers and their sign-in, and which skills and extensions load.
-//! `pi-setup.js` answers from inside pi, so pi's resolver and settings writer decide what loads, as
-//! `pi config` does.
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -43,8 +39,7 @@ struct Reply {
     error: Option<String>,
 }
 
-/// A pi that runs `pi-setup.js`, from a folder with no project resources, since Settings aren't
-/// tied to a project.
+/// Run `pi-setup.js` from `/` so project-local resources don't affect global Settings.
 pub(crate) fn start(program: &Path, extensions: &Path) -> Result<(Pi, mpsc::Receiver<Event>)> {
     Pi::start(&Options {
         program: program.to_owned(),

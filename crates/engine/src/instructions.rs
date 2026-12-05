@@ -1,6 +1,3 @@
-//! pi's global instructions: the context file pi loads from its agent folder into every chat.
-//! Settings edits it, or links another agent's file there so both agents read one file.
-
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -16,7 +13,6 @@ const NAMES: [&str; 5] = [
     "CLAUDE.MD",
 ];
 
-/// Global instructions other agents read, relative to the home folder.
 const OTHERS: [(&str, &str); 3] = [
     ("Shared", ".agents/AGENTS.md"),
     ("Codex", ".codex/AGENTS.md"),
@@ -27,13 +23,9 @@ const OTHERS: [(&str, &str); 3] = [
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Instructions {
-    /// The file pi loads, or the one saving creates.
     pub path: String,
-    /// The file `path` links to.
     pub target: Option<String>,
-    /// None until the file exists.
     pub content: Option<String>,
-    /// Other agents' instructions that can be linked while pi has none.
     pub others: Vec<Other>,
 }
 
@@ -112,7 +104,6 @@ pub fn save(
     read(agent_dir, home)
 }
 
-/// Links another agent's instructions as pi's, while pi has none.
 pub fn link(agent_dir: &Path, home: &Path, agent: &str) -> Result<Instructions> {
     if let Some(path) = find(agent_dir) {
         bail!("pi already has instructions at {}.", path.display());

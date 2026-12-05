@@ -1,6 +1,3 @@
-//! Sign-in runs pi's own login in a pi with `pi-setup.js`, which reports pi's steps as notifications
-//! and asks pi's questions as dialogs. That pi has no terminal or browser, so Piron opens pages.
-
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -31,12 +28,9 @@ pub struct State {
     /// Strictly increases on every state update so clients ignore older snapshots.
     pub revision: u64,
     pub provider: Option<String>,
-    /// The page pi signs in on. The app opens it, since the browser is where the app is, which
-    /// isn't this computer when the engine runs in WSL.
     pub browser: Option<String>,
     pub device_code: Option<DeviceCode>,
     pub prompt: Option<Prompt>,
-    /// Something pi says to do outside Piron, such as a command to run.
     pub note: Option<String>,
     pub result: Option<Outcome>,
 }
@@ -46,7 +40,6 @@ pub struct State {
 pub struct DeviceCode {
     pub code: String,
     pub url: String,
-    /// pi asks to open `url` in the browser, which the app does.
     pub open: bool,
 }
 
@@ -257,8 +250,12 @@ impl SignIn {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().expect("lock poisoned")
+        lock(&self.inner)
     }
+}
+
+fn lock(inner: &Mutex<Inner>) -> std::sync::MutexGuard<'_, Inner> {
+    inner.lock().expect("lock poisoned")
 }
 
 struct Relay {
@@ -376,7 +373,7 @@ impl Relay {
     }
 
     fn update(&self, ended: bool, change: impl FnOnce(&mut State)) {
-        let mut inner = self.inner.lock().expect("lock poisoned");
+        let mut inner = lock(&self.inner);
         if inner.state.attempt != self.attempt || inner.running.is_none() {
             return;
         }
